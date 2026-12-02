@@ -116,7 +116,7 @@ struct ConversationView: View {
     @AppStorage(SettingsKeys.undoSendSeconds) private var undoSendSeconds = 0
     /// A reply waiting out the undo delay, and the task that sends it when the
     /// delay ends. Undo cancels the task and puts the reply back in the bar.
-    @State private var heldReply: (taken: ReplyComposer<StagedAttachment>, until: Date)?
+    @State private var heldReply: (taken: ReplyComposer<StagedAttachment>, until: Date, thread: ZirbeCore.Thread)?
     @State private var heldReplyTask: Task<Void, Never>?
     @State private var removedAddresses: Set<String> = []
     @State private var showRecipients = false
@@ -364,9 +364,16 @@ struct ConversationView: View {
         // drop it: leaving the conversation or backgrounding the app sends any
         // that are still waiting, so the only way to cancel one is an explicit
         // undo while it's on screen.
-        .onDisappear { reactions.flush() }
+        .onAppear { draft = ReplyDraft.kept(for: summary.key) }
+        .onDisappear {
+            reactions.flush()
+            sendHeldReplyNow()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { reactions.flush() }
+            if phase != .active {
+                reactions.flush()
+                sendHeldReplyNow()
+            }
         }
     }
 
@@ -768,7 +775,7 @@ struct ConversationView: View {
             return
         }
         let delay = TimeInterval(undoSendSeconds)
-        heldReply = (taken, Date().addingTimeInterval(delay))
+        heldReply = (taken, Date().addingTimeInterval(delay), thread)
         heldReplyTask = Task {
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
@@ -792,6 +799,17 @@ struct ConversationView: View {
             seenBubbles = []
             await model.markSeen(seen)
         }
+    }
+
+    /// Send a reply still waiting out the undo delay at once, when the
+    /// conversation is left or Zirbe goes to the background: like a pending
+    /// reaction, it is cancelled only by an explicit Undo while it is on screen.
+    private func sendHeldReplyNow() {
+        guard let held = heldReply else { return }
+        heldReplyTask?.cancel()
+        heldReplyTask = nil
+        heldReply = nil
+        deliver(held.taken, into: held.thread)
     }
 
     /// Take back a reply still waiting out the undo delay: it goes back in the bar
@@ -1295,6 +1313,17 @@ struct ReplyBar: View {
 @Observable
 final class ReplyDraft {
     var composer = ReplyComposer<StagedAttachment>()
+
+    /// Each conversation's draft while Zirbe runs, so leaving a conversation and
+    /// coming back finds what was typed.
+    @MainActor private static var drafts: [ThreadKey: ReplyDraft] = [:]
+
+    @MainActor static func kept(for key: ThreadKey) -> ReplyDraft {
+        if let draft = drafts[key] { return draft }
+        let draft = ReplyDraft()
+        drafts[key] = draft
+        return draft
+    }
 }
 
 /// Reads the draft itself, so typing redraws this and not the conversation.
