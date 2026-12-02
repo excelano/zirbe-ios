@@ -518,7 +518,7 @@ public enum Threader {
             let branch: Branch
             if let parent = parents[index], !visiting.contains(parent) {
                 let message = messages[index]
-                if !message.isReaction, message.invite == nil,
+                if !message.isReaction, message.invite?.isAnswer != true,
                    Self.splitsOff(audiences[index], from: audiences[parent]) {
                     branch = .from(index)
                 } else {

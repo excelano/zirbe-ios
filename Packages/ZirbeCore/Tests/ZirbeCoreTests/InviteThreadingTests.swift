@@ -208,11 +208,14 @@ final class InviteThreadingTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
-    func testAMeetingMessageIsNeverAPrivateReply() {
+    func testAMeetingAnswerIsNeverAPrivateReply() {
         let invitation = meeting("<invite>", from: pat, minutes: 1)
-        var own = meeting("<own>", from: eve, minutes: 3, uid: "evt-2", organizer: "eve@y.net", inReplyTo: "<invite>")
-        own.to = [me]
-        XCTAssertEqual(conversations([invitation, own]), [["mid:<invite>", "mid:<own>"]])
+        var answer = meeting("<own>", from: eve, minutes: 3, method: .reply, uid: "evt-2", organizer: "eve@y.net", inReplyTo: "<invite>")
+        answer.to = [me]
+        XCTAssertEqual(conversations([invitation, answer]), [["mid:<invite>", "mid:<own>"]])
+        var request = answer
+        request.invite?.method = .request
+        XCTAssertEqual(conversations([invitation, request]), [["mid:<invite>"], ["mid:<own>"]])
     }
 
     func testTheListRuleStillComesFirst() {

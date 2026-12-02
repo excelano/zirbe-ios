@@ -258,6 +258,17 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(privately?.messages.compactMap(\.messageID), ["<b>"])
     }
 
+    func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {
+        let start = msg(id: "<a>", from: "ben@x.com", to: [me, "ana@x.com"], minutes: 1)
+        var invite = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["ana@x.com"], minutes: 2)
+        invite.invite = Invite(uid: "lunch@x", method: .request)
+
+        let threads = Threader.thread([start, invite], ownAddresses: [me])
+
+        XCTAssertEqual(shapes(threads), [["<a>"], ["<a>", "<b>"]])
+    }
+
+
     // MARK: - Replies that lost their threading headers
 
     func testAReplyThatLostItsHeadersJoinsItsConversation() {
