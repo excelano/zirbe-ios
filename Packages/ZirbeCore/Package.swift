@@ -12,8 +12,8 @@ import PackageDescription
 let package = Package(
     name: "ZirbeCore",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14), // Observation (the @Observable view model) needs macOS 14.
+        .iOS(.v18),
+        .macOS(.v15),
     ],
     products: [
         .library(name: "ZirbeCore", targets: ["ZirbeCore"]),

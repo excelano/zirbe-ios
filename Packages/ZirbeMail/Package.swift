@@ -10,18 +10,16 @@ import PackageDescription
 let package = Package(
     name: "ZirbeMail",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v13),
+        .iOS(.v18),
+        .macOS(.v15),
     ],
     products: [
         .library(name: "ZirbeMail", targets: ["ZirbeMail"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/Cocoanetics/SwiftMail", exact: "1.9.2"),
-        // swift-nio-imap 0.5.0 declares iOS 18 as its floor, above SwiftMail's own
-        // iOS 15 target, which Xcode refuses. 0.3.0 is the version SwiftMail 1.9.2
-        // is built and tested against.
-        .package(url: "https://github.com/apple/swift-nio-imap", exact: "0.3.0"),
+        // SwiftMail 1.18.0, by its commit: it pins swift-nio-imap to an unreleased
+        // revision, which SwiftPM refuses beneath a version requirement.
+        .package(url: "https://github.com/Cocoanetics/SwiftMail", revision: "3b09f6e7de8273c19fb5c8f296cd2bdecc55c99e"),
         // Klartext reduces an HTML body to text (MailEngine's fetch path). Content
         // only, on-device, SwiftSoup-backed.
         .package(url: "https://github.com/excelano/klartext", from: "1.7.0"),
