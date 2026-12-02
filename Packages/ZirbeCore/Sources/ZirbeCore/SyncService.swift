@@ -171,10 +171,11 @@ public actor SyncService {
 
     private func rebuildInvites(in mailbox: String) async {
         do {
-            let missing = try await store.meetingsMissingInvites(accountID: account.id, mailboxName: mailbox)
-            guard !missing.isEmpty else { return }
-            let fetched = try await engine.fetchTextBodies(in: mailbox, messages: missing)
+            let pending = try await store.invitesToRebuild(accountID: account.id, mailboxName: mailbox)
+            guard !pending.isEmpty else { return }
+            let fetched = try await engine.fetchTextBodies(in: mailbox, messages: pending)
             try await store.storeBodies(fetched.mapValues { FetchedBody($0) }, accountID: account.id)
+            try await store.invitesRebuilt(pending.map(\.id), accountID: account.id)
         } catch {}
     }
 

@@ -44,13 +44,6 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     /// re-reading the header, and so the unread and notification queries can filter
     /// reactions out at the database.
     var reaction: String?
-    /// The one-line preview derived from `bodyText`, computed once when the body is
-    /// stored rather than on each rethread. Deriving it means folding quotes and
-    /// stripping signatures through Klartext, which is far and away the most
-    /// expensive thing a rethread used to do — and it recomputed an identical answer
-    /// every time, three times per sync, because a stored body never changes. Nil
-    /// while the body is (a header-only row), and whenever the body yields nothing
-    /// worth showing.
     var snippet: String?
     @Readable var invite: Invite?
     var transcript: String?
@@ -997,14 +990,31 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    public func meetingsMissingInvites(accountID: String, mailboxName: String) async throws -> [(id: String, uid: UInt32)] {
-        try await database.read { db in
-            try Row.fetchAll(db, sql: """
-                SELECT id, uid FROM message
-                WHERE accountID = ? AND mailboxName = ? AND uid IS NOT NULL AND invite IS NULL AND bodyText IS NOT NULL
-                  AND (kinds LIKE '%"\(MessageKind.invitations.rawValue)"%' OR kinds LIKE '%"\(MessageKind.invitationReplies.rawValue)"%')
+    public func invitesToRebuild(accountID: String, mailboxName: String) async throws -> [(id: String, uid: UInt32)] {
+        try await database.write { db in
+            try db.execute(sql: """
+                DELETE FROM inviteRebuild WHERE accountID = ? AND NOT EXISTS (
+                    SELECT 1 FROM message
+                    WHERE message.accountID = inviteRebuild.accountID AND message.id = inviteRebuild.id
+                      AND message.invite IS NULL AND message.uid IS NOT NULL
+                )
+                """, arguments: [accountID])
+            return try Row.fetchAll(db, sql: """
+                SELECT message.id, message.uid FROM message
+                JOIN inviteRebuild ON inviteRebuild.accountID = message.accountID AND inviteRebuild.id = message.id
+                WHERE message.accountID = ? AND message.mailboxName = ?
                 """, arguments: [accountID, mailboxName])
                 .map { (id: $0["id"], uid: UInt32(truncatingIfNeeded: $0["uid"] as Int64)) }
+        }
+    }
+
+    public func invitesRebuilt(_ ids: [String], accountID: String) async throws {
+        guard !ids.isEmpty else { return }
+        try await database.write { db in
+            try db.execute(
+                sql: "DELETE FROM inviteRebuild WHERE accountID = ? AND id IN (\(databaseQuestionMarks(count: ids.count)))",
+                arguments: StatementArguments([accountID] + ids)
+            )
         }
     }
 
@@ -1887,6 +1897,12 @@ public final class MailStore: @unchecked Sendable {
             }
         }
         migrator.registerMigration("v32-invite-moments") { db in
+            try db.create(table: "inviteRebuild", options: .ifNotExists) { t in
+                t.column("accountID", .text).notNull()
+                t.column("id", .text).notNull()
+                t.primaryKey(["accountID", "id"])
+            }
+            try db.execute(sql: "INSERT OR IGNORE INTO inviteRebuild (accountID, id) SELECT accountID, id FROM message WHERE invite IS NOT NULL")
             try db.execute(sql: "UPDATE message SET invite = NULL WHERE invite IS NOT NULL")
         }
         return migrator

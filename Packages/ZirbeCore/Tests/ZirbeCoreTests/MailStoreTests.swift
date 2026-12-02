@@ -935,28 +935,77 @@ extension MailStoreTests {
             }
         }
 
+        let bodyFetches = await server.calls(.fetchTextBodies).count
         let upgraded = try MailStore(path: dbPath)
         _ = try await upgraded.threadSummaries(accountID: account.id)
-        let summaries = try await SyncService(account: account, store: upgraded, engine: server, sender: FakeMailSender()).syncInbox(login: .password("pw"))
+        let upgradedSync = SyncService(account: account, store: upgraded, engine: server, sender: FakeMailSender())
+        let summaries = try await upgradedSync.syncInbox(login: .password("pw"))
+        try await upgradedSync.syncInbox(login: .password("pw"))
         let thread = try await upgraded.thread(id: XCTUnwrap(summaries.first?.id), accountID: account.id)
         let invite = thread?.messages.first?.invite
         XCTAssertEqual(invite?.start, .at(Date(timeIntervalSince1970: 1_796_144_400)))
         XCTAssertEqual(invite?.ics.isEmpty, false)
+        let refetches = await server.calls(.fetchTextBodies).count - bodyFetches
+        XCTAssertEqual(refetches, 0, "the envelope rebuilt it, so it leaves the rebuild list unfetched")
+        let pending = try await upgraded.invitesToRebuild(accountID: account.id, mailboxName: "INBOX")
+        XCTAssertTrue(pending.isEmpty)
     }
 
     func testAHeldInvitationOutsideTheWindowIsRebuiltOnceByTheNextSync() async throws {
+        try await assertRebuiltOutsideTheWindow(clearingKinds: false)
+    }
+
+    func testAnInvitationStoredWithoutKindsIsRebuiltOutsideTheWindow() async throws {
+        try await assertRebuiltOutsideTheWindow(clearingKinds: true)
+    }
+
+    func testARecordedCalendarThatDoesNotParseIsFetchedOnce() async throws {
+        let calendar = "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:task-1\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+        let envelope = MailEnvelope(
+            subject: "Task", from: "Pat <pat@example.com>", to: ["me@example.org"], date: Date(timeIntervalSince1970: 0), messageID: "<task@example.com>",
+            parts: [EnvelopePart(mimeType: "text/calendar", calendar: calendar)]
+        )
+        try await assertRecordedRowIsFetchedOnce(
+            envelope: envelope,
+            body: MessageBody(text: "", hasHTML: false, calendar: calendar),
+            recording: Self.oldShapeInvite,
+            clearingKinds: false
+        ) { invite in XCTAssertNil(invite) }
+    }
+
+    private func assertRebuiltOutsideTheWindow(clearingKinds: Bool, line: UInt = #line) async throws {
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        try await assertRecordedRowIsFetchedOnce(envelope: envelope, body: body, recording: nil, clearingKinds: clearingKinds) { invite in
+            XCTAssertEqual(invite?.uid, "xec4d31499df0a0b0", line: line)
+        }
+    }
+
+    private func assertRecordedRowIsFetchedOnce(
+        envelope: MailEnvelope,
+        body: MessageBody,
+        recording invite: String?,
+        clearingKinds: Bool,
+        line: UInt = #line,
+        check: (Invite?) -> Void
+    ) async throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-window-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let dbPath = directory.appendingPathComponent("mail.sqlite").path
         let account = Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
         let server = FakeMailServer()
-        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
         let uid = await server.add(envelope, body: body)
         await server.add(
             MailEnvelope(subject: "Later", from: "Pat <pat@example.com>", to: ["me@example.org"], date: envelope.date?.addingTimeInterval(3_600), messageID: "<later@example.com>"),
             body: MessageBody(text: "Later", hasHTML: false)
         )
+        func fetchesOfTheRecordedRow() async -> Int {
+            await server.calls(.fetchTextBodies).filter {
+                if case .fetchTextBodies(_, let uids) = $0 { return uids.contains(uid) }
+                return false
+            }.count
+        }
+        let id = try "mid:\(XCTUnwrap(envelope.messageID))"
 
         do {
             let store = try MailStore(path: dbPath)
@@ -965,23 +1014,23 @@ extension MailStoreTests {
         }
         let database = try DatabaseQueue(path: dbPath)
         try await database.write { db in
-            try db.execute(sql: "UPDATE message SET invite = NULL")
+            if let invite { try db.execute(sql: "UPDATE message SET invite = ? WHERE id = ?", arguments: [invite, id]) }
+            if clearingKinds { try db.execute(sql: "UPDATE message SET kinds = NULL") }
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v32-invite-moments'")
         }
+        let before = await fetchesOfTheRecordedRow()
 
         let store = try MailStore(path: dbPath)
         let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
         _ = try await sync.syncInbox(login: .password("pw"), limit: 1)
         _ = try await sync.syncInbox(login: .password("pw"), limit: 1)
+        _ = try await sync.syncInbox(login: .password("pw"), limit: 1)
 
-        let id = try "mid:\(XCTUnwrap(envelope.messageID))"
         let threadID = try await store.threadID(ofMessage: id, accountID: account.id)
         let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
-        XCTAssertEqual(thread?.messages.first { $0.id == id }?.invite?.uid, "xec4d31499df0a0b0")
-        let refetches = await server.calls(.fetchTextBodies).filter {
-            if case .fetchTextBodies(_, let uids) = $0 { return uids.contains(uid) }
-            return false
-        }
-        XCTAssertEqual(refetches.count, 2, "one backfill on the first sync, one rebuild after")
+        check(thread?.messages.first { $0.id == id }?.invite)
+        let after = await fetchesOfTheRecordedRow()
+        XCTAssertEqual(after - before, 1, "one fetch after the migration, whatever it read", line: line)
     }
 
     func testAnInviteThatNoLongerDecodesReadsAsNone() async throws {
