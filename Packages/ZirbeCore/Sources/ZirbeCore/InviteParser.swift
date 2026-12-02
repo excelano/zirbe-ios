@@ -7,7 +7,7 @@
 // their answers, a readable rendering of RRULE, and a meeting join link from
 // the Microsoft, Google, and Zoom conventions. Outlook names time zones in
 // Windows form ("Eastern Standard Time"), so a Windows-to-Olson table rides
-// along. Never throws: an unreadable property is dropped, not fatal, and only a
+// along (WindowsZones.swift). Never throws: an unreadable property is dropped, not fatal, and only a
 // VEVENT without a UID yields nothing, since nothing could be threaded by it.
 //
 // This lives in ZirbeCore rather than Klartext on purpose: Klartext admits a
@@ -230,19 +230,60 @@ public enum InviteParser {
         return (calendar.date(from: components), zoneID)
     }
 
-    /// Resolve a TZID: an Olson identifier as is, else Outlook's Windows name
-    /// through the table, else nil (the caller falls back to the default zone).
+    /// A date property's value as the invitation meant it: UTC as written, a
+    /// day for a date value, an instant in a named or file-defined zone, and
+    /// otherwise a wall-clock time with no zone. A nonexistent wall time takes
+    /// the offset of the day before, an ambiguous one the first offset.
+    static func resolve(_ value: String, tzid: String?, isDate: Bool, zones: ZoneRules) -> Moment? {
+        let value = value.trimmingCharacters(in: .whitespaces)
+        if let last = value.last, last == "Z" || last == "z" {
+            guard let wall = ZoneRules.wallComponents(String(value.dropLast())),
+                  let seconds = ZoneRules.wallSeconds(wall) else { return nil }
+            return .at(Date(timeIntervalSince1970: TimeInterval(seconds)))
+        }
+        if isDate { return ZoneRules.dayComponents(value).map(Moment.day) }
+        guard let wall = ZoneRules.wallComponents(value) else { return nil }
+        let name = tzid?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !name.isEmpty else { return .floating(wall) }
+        let instant = timeZone(named: name).flatMap { zoneInstant(wall, in: $0) } ?? zones.instant(wall, tzid: name)
+        return instant.map(Moment.at) ?? .floating(wall)
+    }
+
+    private static func zoneInstant(_ wall: DateComponents, in zone: TimeZone) -> Date? {
+        guard let seconds = ZoneRules.wallSeconds(wall) else { return nil }
+        let wallSeconds = TimeInterval(seconds)
+        let before = zone.secondsFromGMT(for: Date(timeIntervalSince1970: wallSeconds - 86400))
+        let after = zone.secondsFromGMT(for: Date(timeIntervalSince1970: wallSeconds + 86400))
+        let holding = Set([before, after]).filter {
+            zone.secondsFromGMT(for: Date(timeIntervalSince1970: wallSeconds - TimeInterval($0))) == $0
+        }
+        let offset = holding.max() ?? before
+        return Date(timeIntervalSince1970: wallSeconds - TimeInterval(offset))
+    }
+
+    /// Resolve a TZID: an IANA identifier ignoring case, else a Windows name
+    /// (with or without `tzone://Microsoft/`) through the CLDR table, else a
+    /// vendor-prefixed path ("/mozilla.org/.../Europe/Berlin"), else nil.
     static func timeZone(named tzid: String) -> TimeZone? {
         let trimmed = tzid.trimmingCharacters(in: .whitespaces)
-        if let zone = TimeZone(identifier: trimmed) { return zone }
-        if let olson = windowsZones[trimmed], let zone = TimeZone(identifier: olson) { return zone }
-        // Some servers prefix a vendor path ("/mozilla.org/.../Europe/Berlin").
-        if let slash = trimmed.range(of: "/", options: .backwards),
-           let region = trimmed[..<slash.lowerBound].split(separator: "/").last {
-            let candidate = "\(region)/\(trimmed[slash.upperBound...])"
-            if let zone = TimeZone(identifier: candidate) { return zone }
+        if let zone = ianaZone(trimmed) { return zone }
+        let prefix = "tzone://Microsoft/"
+        let windows = trimmed.lowercased().hasPrefix(prefix.lowercased()) ? String(trimmed.dropFirst(prefix.count)) : trimmed
+        if let iana = WindowsZones.table[windows.lowercased()], let zone = TimeZone(identifier: iana) { return zone }
+        let parts = trimmed.split(separator: "/")
+        for start in parts.indices.dropFirst() {
+            if let zone = ianaZone(parts[start...].joined(separator: "/")) { return zone }
         }
         return nil
+    }
+
+    private static let ianaZones = Dictionary(
+        TimeZone.knownTimeZoneIdentifiers.map { ($0.lowercased(), $0) },
+        uniquingKeysWith: { first, _ in first }
+    )
+
+    private static func ianaZone(_ name: String) -> TimeZone? {
+        ianaZones[name.lowercased()].flatMap { TimeZone(identifier: $0) }
     }
 
     /// An RFC 5545 DURATION (`P1DT2H30M`, `PT45M`, `P2W`) in seconds.
@@ -395,153 +436,6 @@ public enum InviteParser {
         }
         return nil
     }
-
-    // MARK: Windows time zones
-
-    /// Outlook's Windows zone names mapped to their territory-001 Olson zone,
-    /// from CLDR's windowsZones table. The names Outlook actually emits in
-    /// TZID; an unknown one falls back to the default zone.
-    static let windowsZones: [String: String] = [
-        "Dateline Standard Time": "Etc/GMT+12",
-        "UTC-11": "Etc/GMT+11",
-        "Aleutian Standard Time": "America/Adak",
-        "Hawaiian Standard Time": "Pacific/Honolulu",
-        "Marquesas Standard Time": "Pacific/Marquesas",
-        "Alaskan Standard Time": "America/Anchorage",
-        "UTC-09": "Etc/GMT+9",
-        "Pacific Standard Time (Mexico)": "America/Tijuana",
-        "UTC-08": "Etc/GMT+8",
-        "Pacific Standard Time": "America/Los_Angeles",
-        "US Mountain Standard Time": "America/Phoenix",
-        "Mountain Standard Time (Mexico)": "America/Mazatlan",
-        "Mountain Standard Time": "America/Denver",
-        "Yukon Standard Time": "America/Whitehorse",
-        "Central America Standard Time": "America/Guatemala",
-        "Central Standard Time": "America/Chicago",
-        "Easter Island Standard Time": "Pacific/Easter",
-        "Central Standard Time (Mexico)": "America/Mexico_City",
-        "Canada Central Standard Time": "America/Regina",
-        "SA Pacific Standard Time": "America/Bogota",
-        "Eastern Standard Time (Mexico)": "America/Cancun",
-        "Eastern Standard Time": "America/New_York",
-        "Haiti Standard Time": "America/Port-au-Prince",
-        "Cuba Standard Time": "America/Havana",
-        "US Eastern Standard Time": "America/Indianapolis",
-        "Turks And Caicos Standard Time": "America/Grand_Turk",
-        "Paraguay Standard Time": "America/Asuncion",
-        "Atlantic Standard Time": "America/Halifax",
-        "Venezuela Standard Time": "America/Caracas",
-        "Central Brazilian Standard Time": "America/Cuiaba",
-        "SA Western Standard Time": "America/La_Paz",
-        "Pacific SA Standard Time": "America/Santiago",
-        "Newfoundland Standard Time": "America/St_Johns",
-        "Tocantins Standard Time": "America/Araguaina",
-        "E. South America Standard Time": "America/Sao_Paulo",
-        "SA Eastern Standard Time": "America/Cayenne",
-        "Argentina Standard Time": "America/Buenos_Aires",
-        "Greenland Standard Time": "America/Godthab",
-        "Montevideo Standard Time": "America/Montevideo",
-        "Magallanes Standard Time": "America/Punta_Arenas",
-        "Saint Pierre Standard Time": "America/Miquelon",
-        "Bahia Standard Time": "America/Bahia",
-        "UTC-02": "Etc/GMT+2",
-        "Azores Standard Time": "Atlantic/Azores",
-        "Cape Verde Standard Time": "Atlantic/Cape_Verde",
-        "UTC": "Etc/UTC",
-        "GMT Standard Time": "Europe/London",
-        "Greenwich Standard Time": "Atlantic/Reykjavik",
-        "Sao Tome Standard Time": "Africa/Sao_Tome",
-        "Morocco Standard Time": "Africa/Casablanca",
-        "W. Europe Standard Time": "Europe/Berlin",
-        "Central Europe Standard Time": "Europe/Budapest",
-        "Romance Standard Time": "Europe/Paris",
-        "Central European Standard Time": "Europe/Warsaw",
-        "W. Central Africa Standard Time": "Africa/Lagos",
-        "GTB Standard Time": "Europe/Bucharest",
-        "Middle East Standard Time": "Asia/Beirut",
-        "Egypt Standard Time": "Africa/Cairo",
-        "E. Europe Standard Time": "Europe/Chisinau",
-        "West Bank Standard Time": "Asia/Hebron",
-        "South Africa Standard Time": "Africa/Johannesburg",
-        "FLE Standard Time": "Europe/Kiev",
-        "Israel Standard Time": "Asia/Jerusalem",
-        "South Sudan Standard Time": "Africa/Juba",
-        "Kaliningrad Standard Time": "Europe/Kaliningrad",
-        "Sudan Standard Time": "Africa/Khartoum",
-        "Libya Standard Time": "Africa/Tripoli",
-        "Namibia Standard Time": "Africa/Windhoek",
-        "Jordan Standard Time": "Asia/Amman",
-        "Arabic Standard Time": "Asia/Baghdad",
-        "Syria Standard Time": "Asia/Damascus",
-        "Turkey Standard Time": "Europe/Istanbul",
-        "Arab Standard Time": "Asia/Riyadh",
-        "Belarus Standard Time": "Europe/Minsk",
-        "Russian Standard Time": "Europe/Moscow",
-        "E. Africa Standard Time": "Africa/Nairobi",
-        "Volgograd Standard Time": "Europe/Volgograd",
-        "Iran Standard Time": "Asia/Tehran",
-        "Arabian Standard Time": "Asia/Dubai",
-        "Astrakhan Standard Time": "Europe/Astrakhan",
-        "Azerbaijan Standard Time": "Asia/Baku",
-        "Russia Time Zone 3": "Europe/Samara",
-        "Mauritius Standard Time": "Indian/Mauritius",
-        "Saratov Standard Time": "Europe/Saratov",
-        "Georgian Standard Time": "Asia/Tbilisi",
-        "Caucasus Standard Time": "Asia/Yerevan",
-        "Afghanistan Standard Time": "Asia/Kabul",
-        "West Asia Standard Time": "Asia/Tashkent",
-        "Ekaterinburg Standard Time": "Asia/Yekaterinburg",
-        "Pakistan Standard Time": "Asia/Karachi",
-        "Qyzylorda Standard Time": "Asia/Qyzylorda",
-        "India Standard Time": "Asia/Calcutta",
-        "Sri Lanka Standard Time": "Asia/Colombo",
-        "Nepal Standard Time": "Asia/Katmandu",
-        "Central Asia Standard Time": "Asia/Bishkek",
-        "Bangladesh Standard Time": "Asia/Dhaka",
-        "Omsk Standard Time": "Asia/Omsk",
-        "Myanmar Standard Time": "Asia/Rangoon",
-        "SE Asia Standard Time": "Asia/Bangkok",
-        "Altai Standard Time": "Asia/Barnaul",
-        "W. Mongolia Standard Time": "Asia/Hovd",
-        "North Asia Standard Time": "Asia/Krasnoyarsk",
-        "N. Central Asia Standard Time": "Asia/Novosibirsk",
-        "Tomsk Standard Time": "Asia/Tomsk",
-        "China Standard Time": "Asia/Shanghai",
-        "North Asia East Standard Time": "Asia/Irkutsk",
-        "Singapore Standard Time": "Asia/Singapore",
-        "W. Australia Standard Time": "Australia/Perth",
-        "Taipei Standard Time": "Asia/Taipei",
-        "Ulaanbaatar Standard Time": "Asia/Ulaanbaatar",
-        "Aus Central W. Standard Time": "Australia/Eucla",
-        "Transbaikal Standard Time": "Asia/Chita",
-        "Tokyo Standard Time": "Asia/Tokyo",
-        "North Korea Standard Time": "Asia/Pyongyang",
-        "Korea Standard Time": "Asia/Seoul",
-        "Yakutsk Standard Time": "Asia/Yakutsk",
-        "Cen. Australia Standard Time": "Australia/Adelaide",
-        "AUS Central Standard Time": "Australia/Darwin",
-        "E. Australia Standard Time": "Australia/Brisbane",
-        "AUS Eastern Standard Time": "Australia/Sydney",
-        "West Pacific Standard Time": "Pacific/Port_Moresby",
-        "Tasmania Standard Time": "Australia/Hobart",
-        "Vladivostok Standard Time": "Asia/Vladivostok",
-        "Lord Howe Standard Time": "Australia/Lord_Howe",
-        "Bougainville Standard Time": "Pacific/Bougainville",
-        "Russia Time Zone 10": "Asia/Srednekolymsk",
-        "Magadan Standard Time": "Asia/Magadan",
-        "Norfolk Standard Time": "Pacific/Norfolk",
-        "Sakhalin Standard Time": "Asia/Sakhalin",
-        "Central Pacific Standard Time": "Pacific/Guadalcanal",
-        "Russia Time Zone 11": "Asia/Kamchatka",
-        "New Zealand Standard Time": "Pacific/Auckland",
-        "UTC+12": "Etc/GMT-12",
-        "Fiji Standard Time": "Pacific/Fiji",
-        "Chatham Islands Standard Time": "Pacific/Chatham",
-        "UTC+13": "Etc/GMT-13",
-        "Tonga Standard Time": "Pacific/Tongatapu",
-        "Samoa Standard Time": "Pacific/Apia",
-        "Line Islands Standard Time": "Pacific/Kiritimati",
-    ]
 }
 
 extension Invite.Method {
