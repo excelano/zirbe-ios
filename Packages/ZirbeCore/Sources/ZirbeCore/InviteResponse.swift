@@ -33,13 +33,23 @@ public struct InviteResponse: Sendable, Hashable, Identifiable {
     /// The answers grouped under the visible message each one follows: the
     /// latest chat message dated at or before the answer, else the first. The
     /// view renders each group below that bubble.
-    public static func byPrecedingMessage(_ responses: [InviteResponse], visible: [Message]) -> [String: [InviteResponse]] {
-        guard let first = visible.first else { return [:] }
-        var grouped: [String: [InviteResponse]] = [:]
+    public static func byPrecedingMessage(_ responses: [InviteResponse], visible: [Message]) -> Placement {
+        guard let first = visible.first else { return Placement(alone: responses) }
+        var placement = Placement()
         for response in responses {
             let anchor = visible.last { ($0.date ?? .distantPast) <= (response.date ?? .distantFuture) } ?? first
-            grouped[anchor.id, default: []].append(response)
+            placement.underMessage[anchor.id, default: []].append(response)
         }
-        return grouped
+        return placement
+    }
+
+    public struct Placement: Sendable, Equatable {
+        public var alone: [InviteResponse]
+        public var underMessage: [String: [InviteResponse]]
+
+        public init(alone: [InviteResponse] = [], underMessage: [String: [InviteResponse]] = [:]) {
+            self.alone = alone
+            self.underMessage = underMessage
+        }
     }
 }

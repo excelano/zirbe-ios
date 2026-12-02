@@ -199,6 +199,15 @@ final class InviteThreadingTests: XCTestCase {
         XCTAssertEqual(threads.first?.id, "mid:<talk>", "the earliest message names the conversation")
     }
 
+    func testAJoinedConversationKeepsTheIDOfItsEarliestMessagesThread() {
+        let invitation = meeting("<invite>", from: pat, minutes: 2, inReplyTo: "<unheld>")
+        let before = Threader.thread([invitation], ownAddresses: [me.address]).map(\.id)
+        let update = meeting("<update>", from: pat, minutes: 5)
+        let after = Threader.thread([invitation, update], ownAddresses: [me.address]).map(\.id)
+        XCTAssertEqual(before, ["mid:<unheld>"])
+        XCTAssertEqual(after, before)
+    }
+
     func testAMeetingMessageIsNeverAPrivateReply() {
         let invitation = meeting("<invite>", from: pat, minutes: 1)
         var own = meeting("<own>", from: eve, minutes: 3, uid: "evt-2", organizer: "eve@y.net", inReplyTo: "<invite>")
@@ -304,7 +313,21 @@ final class InviteThreadingTests: XCTestCase {
         let responses = thread.inviteResponses(cards: cards, account: account)
         XCTAssertEqual(responses.map(\.text), ["Sam accepted Lunch at 1"])
         let grouped = InviteResponse.byPrecedingMessage(responses, visible: thread.conversationMessages)
-        XCTAssertEqual(grouped["mid:<c@x>"]?.map(\.text), ["Sam accepted Lunch at 1"], "the line hangs under the latest bubble before it")
+        XCTAssertEqual(grouped.underMessage["mid:<c@x>"]?.map(\.text), ["Sam accepted Lunch at 1"], "the line hangs under the latest bubble before it")
+    }
+
+    func testALoneAnswerThatStaysApartIsDrawnOnItsOwn() {
+        let invitation = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
+        let ana = Participant(address: "ana@y.net", displayName: "Ana")
+        let answer = message("<b@x>", from: ana, minutes: 10, subject: "Accepted: Lunch",
+                             invite: invite("M1", method: .reply, replyFrom: .init(name: "Ana", address: "ana@y.net", status: .accepted)))
+        let thread = Threader.thread([invitation, answer], ownAddresses: [me.address]).first { $0.id == "mid:<b@x>" }!
+        XCTAssertTrue(thread.conversationMessages.isEmpty)
+
+        let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account)
+        let placed = InviteResponse.byPrecedingMessage(responses, visible: thread.conversationMessages)
+        XCTAssertEqual(placed.alone.map(\.text), ["Ana accepted Lunch"])
+        XCTAssertTrue(placed.underMessage.isEmpty)
     }
 
     func testATiedSequenceKeepsTheNewerMessage() {

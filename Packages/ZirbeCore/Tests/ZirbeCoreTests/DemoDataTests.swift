@@ -28,6 +28,19 @@ final class DemoDataTests: XCTestCase {
         )
     }
 
+    func testEachDemoMeetingMessageCarriesTheCalendarItShows() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+
+        let summaries = try await store.threadSummaries(accountID: DemoData.account.id)
+        let meeting = try XCTUnwrap(summaries.first { $0.subject.contains("planning call") })
+        let thread = try await store.thread(id: meeting.id, accountID: DemoData.account.id)
+        for message in try XCTUnwrap(thread).messages {
+            let invite = try XCTUnwrap(message.invite)
+            XCTAssertEqual(InviteParser.parse(iCalendar: invite.ics), invite)
+        }
+    }
+
     func testTheCabinConversationCarriesAVoiceMessage() async throws {
         let store = try MailStore()
         try await DemoData.seed(into: store)

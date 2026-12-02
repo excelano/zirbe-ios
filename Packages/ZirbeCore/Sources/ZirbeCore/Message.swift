@@ -144,9 +144,7 @@ public struct Message: Sendable, Hashable, Identifiable {
 }
 
 extension Sequence where Element == Message {
-    /// Messages oldest first. Messages without a date sort to the end, with a
-    /// stable id tiebreak so ordering is deterministic.
-    func chronological(sentMailbox: String? = nil) -> [Message] {
+    func chronological(sentMailbox: String?) -> [Message] {
         sorted { lhs, rhs in
             switch (lhs.date, rhs.date) {
             case let (l?, r?) where l != r: return l < r

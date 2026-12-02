@@ -610,11 +610,16 @@ public final class MailStore: @unchecked Sendable {
                 // rather than read out and written straight back. That read was a
                 // whole row per message per sync, decoding the KB-scale bodyText of
                 // every conversation already opened only to hand it back unchanged.
-                if row.bodyText == nil, try MessageRow.exists(db, key: MessageRow.key(id: row.id, accountID: accountID)) {
-                    try row.update(db, columns: row.invite == nil ? headerColumns : headerColumns + ["invite"])
+                if row.bodyText == nil, let inviteMissing = try Bool.fetchOne(
+                    db,
+                    sql: "SELECT invite IS NULL FROM message WHERE accountID = ? AND id = ?",
+                    arguments: [accountID, row.id]
+                ) {
+                    let fillsInvite = inviteMissing && row.invite != nil
+                    try row.update(db, columns: fillsInvite ? headerColumns + ["invite"] : headerColumns)
                     try MessageRow.mergeMedia(row.media, id: row.id, accountID: accountID, in: db)
                     try SearchIndex.indexHeaders(row, in: db)
-                    try SearchIndex.indexInvite(row, in: db)
+                    if fillsInvite { try SearchIndex.indexInvite(row, in: db) }
                 } else {
                     try row.save(db)
                     try SearchIndex.index(row, in: db)
@@ -970,25 +975,21 @@ public final class MailStore: @unchecked Sendable {
     }
 
     public func heldCalendars(accountID: String, mailboxName: String) async throws -> [UInt32: String] {
-        let decoder = MessageRow.databaseJSONDecoder(for: "invite")
-        return try await database.read { db in
+        try await database.read { db in
             var calendars: [UInt32: String] = [:]
-            for row in try Row.fetchAll(
-                db,
-                sql: "SELECT uid, invite FROM message WHERE accountID = ? AND mailboxName = ? AND uid IS NOT NULL AND invite IS NOT NULL",
-                arguments: [accountID, mailboxName]
-            ) {
-                guard let json = row["invite"] as String?,
-                      let invite = try? decoder.decode(Invite.self, from: Data(json.utf8)),
-                      !invite.ics.isEmpty
-                else { continue }
-                calendars[UInt32(truncatingIfNeeded: row["uid"] as Int64)] = invite.ics
+            for row in try Row.fetchAll(db, sql: """
+                SELECT uid, ics FROM (
+                    SELECT uid, CASE WHEN json_valid(invite) THEN json_extract(invite, '$.ics') END AS ics
+                    FROM message WHERE accountID = ? AND mailboxName = ? AND uid IS NOT NULL AND invite IS NOT NULL
+                ) WHERE typeof(ics) = 'text' AND ics != ''
+                """, arguments: [accountID, mailboxName]) {
+                calendars[UInt32(truncatingIfNeeded: row["uid"] as Int64)] = row["ics"]
             }
             return calendars
         }
     }
 
-    public func invitesToRebuild(accountID: String, mailboxName: String) async throws -> [(id: String, uid: UInt32)] {
+    public func invitesToRebuild(accountID: String) async throws -> [(id: String, uid: UInt32, mailbox: String)] {
         try await database.write { db in
             try db.execute(sql: """
                 DELETE FROM inviteRebuild WHERE accountID = ? AND NOT EXISTS (
@@ -998,11 +999,11 @@ public final class MailStore: @unchecked Sendable {
                 )
                 """, arguments: [accountID])
             return try Row.fetchAll(db, sql: """
-                SELECT message.id, message.uid FROM message
+                SELECT message.id, message.uid, message.mailboxName FROM message
                 JOIN inviteRebuild ON inviteRebuild.accountID = message.accountID AND inviteRebuild.id = message.id
-                WHERE message.accountID = ? AND message.mailboxName = ?
-                """, arguments: [accountID, mailboxName])
-                .map { (id: $0["id"], uid: UInt32(truncatingIfNeeded: $0["uid"] as Int64)) }
+                WHERE message.accountID = ?
+                """, arguments: [accountID])
+                .map { (id: $0["id"], uid: UInt32(truncatingIfNeeded: $0["uid"] as Int64), mailbox: $0["mailboxName"]) }
         }
     }
 
@@ -1098,10 +1099,10 @@ public final class MailStore: @unchecked Sendable {
                 sql: "SELECT \(ThreadingProbe.columns) FROM message WHERE accountID = ?",
                 arguments: [accountID]
             )
-            let ownAddresses = try Account.fetchOne(db, key: accountID)?.ownAddresses ?? []
+            let account = try Account.fetchOne(db, key: accountID)
             let threads = Threader.thread(
                 rows.map(\.message),
-                ownAddresses: ownAddresses,
+                ownAddresses: account?.ownAddresses ?? [],
                 sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID)
             )
             var snippetByMessage: [String: String] = [:]
@@ -1115,7 +1116,7 @@ public final class MailStore: @unchecked Sendable {
                     snippetByMessage[source.id] ?? MeetingCards.line(
                         for: source,
                         title: MeetingCards.title(of: source, in: thread.messages),
-                        mine: source.from.map { ownAddresses.contains($0.address.trimmingCharacters(in: .whitespaces).lowercased()) } ?? true
+                        mine: source.from.map { account?.owns($0.address) ?? false } ?? true
                     )
                 }
                 try ThreadRow(thread, accountID: accountID, snippet: snippet).insert(db)
@@ -1150,7 +1151,7 @@ public final class MailStore: @unchecked Sendable {
     private static func mailboxName(role: MailboxRole, in db: Database, accountID: String) throws -> String? {
         try String.fetchOne(
             db,
-            sql: "SELECT name FROM mailbox WHERE accountID = ? AND role = ?",
+            sql: "SELECT name FROM mailbox WHERE accountID = ? AND role = ? ORDER BY name",
             arguments: [accountID, role.rawValue]
         )
     }
@@ -1922,16 +1923,9 @@ public final class MailStore: @unchecked Sendable {
                 t.column("id", .text).notNull()
                 t.primaryKey(["accountID", "id"])
             }
-            try db.execute(sql: "INSERT OR IGNORE INTO inviteRebuild (accountID, id) SELECT accountID, id FROM message WHERE invite IS NOT NULL")
-            try db.execute(sql: "UPDATE message SET invite = NULL WHERE invite IS NOT NULL")
-        }
-        migrator.registerMigration("v33-meeting-snippets") { db in
             let rows = try Row.fetchAll(db, sql: """
                 SELECT accountID, id, bodyText, transcript FROM message
-                WHERE snippet IS NOT NULL AND (invite IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM inviteRebuild
-                    WHERE inviteRebuild.accountID = message.accountID AND inviteRebuild.id = message.id
-                ))
+                WHERE snippet IS NOT NULL AND invite IS NOT NULL
                 """)
             for row in rows {
                 let body: String? = row["bodyText"]
@@ -1945,6 +1939,8 @@ public final class MailStore: @unchecked Sendable {
                     ]
                 )
             }
+            try db.execute(sql: "INSERT OR IGNORE INTO inviteRebuild (accountID, id) SELECT accountID, id FROM message WHERE invite IS NOT NULL")
+            try db.execute(sql: "UPDATE message SET invite = NULL WHERE invite IS NOT NULL")
         }
         return migrator
     }()

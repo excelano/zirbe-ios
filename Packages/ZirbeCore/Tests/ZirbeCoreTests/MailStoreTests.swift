@@ -153,7 +153,7 @@ final class MailStoreTests: XCTestCase {
         try await store.eraseAccount(acct.id)
         try await store.upsert(acct)
         try await store.save([a], accountID: acct.id, mailboxName: "INBOX")
-        let pending = try await store.invitesToRebuild(accountID: acct.id, mailboxName: "INBOX")
+        let pending = try await store.invitesToRebuild(accountID: acct.id)
         XCTAssertTrue(pending.isEmpty)
     }
 
@@ -995,7 +995,7 @@ extension MailStoreTests {
         XCTAssertEqual(invite?.ics.isEmpty, false)
         let refetches = await server.calls(.fetchTextBodies).count - bodyFetches
         XCTAssertEqual(refetches, 0, "the envelope rebuilt it, so it leaves the rebuild list unfetched")
-        let pending = try await upgraded.invitesToRebuild(accountID: account.id, mailboxName: "INBOX")
+        let pending = try await upgraded.invitesToRebuild(accountID: account.id)
         XCTAssertTrue(pending.isEmpty)
     }
 
@@ -1081,6 +1081,47 @@ extension MailStoreTests {
         XCTAssertEqual(after - before, 1, "one fetch after the migration, whatever it read", line: line)
     }
 
+    func testARecordedInvitationInAFolderNotSyncedIsRebuiltOnceByAnInboxSync() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-folder-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let dbPath = directory.appendingPathComponent("mail.sqlite").path
+        let account = Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
+        let server = FakeMailServer()
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        let uid = await server.add(envelope, to: "Archive", body: body)
+        func fetchesOfTheArchivedRow() async -> Int {
+            await server.calls(.fetchTextBodies).filter {
+                if case .fetchTextBodies("Archive", let uids) = $0 { return uids.contains(uid) }
+                return false
+            }.count
+        }
+        let id = try "mid:\(XCTUnwrap(envelope.messageID))"
+
+        do {
+            let store = try MailStore(path: dbPath)
+            try await store.upsert(account)
+            _ = try await SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+                .syncFolder(mailbox: "Archive", role: .archive, login: .password("pw"))
+        }
+        let database = try DatabaseQueue(path: dbPath)
+        try await database.write { db in
+            try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v32-invite-moments'")
+        }
+        let before = await fetchesOfTheArchivedRow()
+
+        let store = try MailStore(path: dbPath)
+        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+        try await sync.syncInbox(login: .password("pw"))
+        try await sync.syncInbox(login: .password("pw"))
+
+        let threadID = try await store.threadID(ofMessage: id, accountID: account.id)
+        let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
+        XCTAssertEqual(thread?.messages.first { $0.id == id }?.invite?.uid, "xec4d31499df0a0b0")
+        let after = await fetchesOfTheArchivedRow()
+        XCTAssertEqual(after - before, 1)
+    }
+
     func testAnInviteThatNoLongerDecodesReadsAsNone() async throws {
         let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-unreadable-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -1126,6 +1167,26 @@ extension MailStoreTests {
         try await store.rethread(accountID: account.id)
 
         let threadID = try await store.threadID(ofMessage: header.id, accountID: account.id)
+        let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
+        XCTAssertEqual(thread?.messages.first?.invite, invite)
+    }
+
+    func testAHeaderReSaveLeavesAHeldInviteAsStored() async throws {
+        let store = try MailStore()
+        let account = account()
+        try await store.upsert(account)
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        let invite = try XCTUnwrap(InviteParser.parse(iCalendar: XCTUnwrap(body.calendar)))
+        var held = Message(envelope)
+        held.invite = invite
+        var reparsed = held
+        reparsed.invite?.summary = "Parsed again"
+
+        try await store.save([held], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([reparsed], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+
+        let threadID = try await store.threadID(ofMessage: held.id, accountID: account.id)
         let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
         XCTAssertEqual(thread?.messages.first?.invite, invite)
     }

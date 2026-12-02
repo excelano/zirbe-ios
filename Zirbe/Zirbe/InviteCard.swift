@@ -103,11 +103,13 @@ struct InviteCard: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button { openingFile = true } label: {
-                actionLabel("Open in\u{2026}", systemImage: "square.and.arrow.up")
+            if !invite.ics.isEmpty {
+                Button { openingFile = true } label: {
+                    actionLabel("Open in\u{2026}", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.plain)
+                .background(CalendarFileSheet(ics: invite.ics, isPresented: $openingFile))
             }
-            .buttonStyle(.plain)
-            .background(CalendarFileSheet(ics: invite.ics, isPresented: $openingFile))
         }
     }
 

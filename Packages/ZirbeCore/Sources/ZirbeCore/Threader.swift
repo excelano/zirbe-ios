@@ -185,11 +185,6 @@ public enum Threader {
 
     // MARK: - Mailing lists
 
-    /// Split off the messages of mailing lists, keyed by list identifier: those
-    /// carrying a `List-Id`, and those addressed to a list's posting address,
-    /// which is how the user's own posts (whose Sent copies carry no `List-Id`)
-    /// join. A reply sent to one person rather than the list stays with the rest
-    /// and splits off as a private reply.
     private static func partitionLists(
         _ messages: [Message],
         events: [String?]
@@ -420,12 +415,14 @@ public enum Threader {
     // MARK: - Thread assembly
 
     private static func makeThreads(_ roots: [Container], ownAddresses: Set<String>, sentMailbox: String?) -> [Thread] {
-        var collected: [Message] = []
-        for root in roots { collect(root, into: &collected) }
-        let messages = collected.chronological(sentMailbox: sentMailbox)
-        let mainID = roots.count == 1
-            ? threadID(for: roots[0], messages: messages)
-            : messages.first?.id ?? roots[0].key
+        let held = roots.map { root -> [Message] in
+            var collected: [Message] = []
+            collect(root, into: &collected)
+            return collected.chronological(sentMailbox: sentMailbox)
+        }
+        let messages = held.joined().chronological(sentMailbox: sentMailbox)
+        let earliest = held.firstIndex { $0.contains { $0.id == messages.first?.id } } ?? 0
+        let mainID = threadID(for: roots[earliest], messages: held[earliest])
         let branches = Branches(messages, ownAddresses: ownAddresses)
         return branches.order.map { branch in
             let own = messages.indices.filter { branches.resolved[$0] == branch }.map { messages[$0] }

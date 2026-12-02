@@ -105,7 +105,7 @@ struct ConversationView: View {
     @State private var participantDeltas: [String: ParticipantChange.Delta] = [:]
     @State private var reactionsByTarget: [String: [Reaction]] = [:]
     /// Attendees' answers to a meeting, grouped under the bubble each followed.
-    @State private var inviteResponses: [String: [InviteResponse]] = [:]
+    @State private var inviteResponses = InviteResponse.Placement()
     @State private var cards: [String: MeetingCard] = [:]
     @State private var answerDetails: [String: String] = [:]
     @State private var isSending = false
@@ -417,7 +417,7 @@ struct ConversationView: View {
             stack = []
             participantDeltas = [:]
             reactionsByTarget = [:]
-            inviteResponses = [:]
+            inviteResponses = InviteResponse.Placement()
             cards = [:]
             answerDetails = [:]
             return
@@ -456,6 +456,11 @@ struct ConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
+                    ForEach(inviteResponses.alone) { response in
+                        InviteResponseLine(response: response, details: answerDetails[response.messageID])
+                            .padding(.top, 6)
+                            .modifier(PeekShift(peek: peek))
+                    }
                     ForEach(stack) { row in
                         VStack(spacing: 2) {
                             if let dayDate = row.daySeparator {
@@ -494,7 +499,7 @@ struct ConversationView: View {
                                 onRetry: { await retry(row.message, into: thread) }
                             )
                             .padding(.top, row.needsRunSpacing ? 8 : 0)
-                            if let responses = inviteResponses[row.id] {
+                            if let responses = inviteResponses.underMessage[row.id] {
                                 ForEach(responses) { response in
                                     InviteResponseLine(response: response, details: answerDetails[response.messageID])
                                         .padding(.top, 6)

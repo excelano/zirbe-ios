@@ -61,6 +61,7 @@ public actor SyncService {
         try await engine.connect(username: account.username, login: login)
         try await reconcile(mailbox: mailbox, role: .inbox, limit: limit)
         await reconcileSent(limit: limit)
+        await rebuildInvites()
         try await store.rethread(accountID: account.id)
         await backfillLatestBodies()
         // The home view is scoped to INBOX: every conversation with an INBOX
@@ -85,6 +86,7 @@ public actor SyncService {
     ) async throws -> [ThreadSummary] {
         try await engine.connect(username: account.username, login: login)
         try await reconcile(mailbox: mailbox, role: role, limit: limit)
+        await rebuildInvites()
         try await store.rethread(accountID: account.id)
         await backfillLatestBodies()
         return try await store.threadSummaries(accountID: account.id, mailboxName: mailbox)
@@ -141,7 +143,6 @@ public actor SyncService {
             mailboxName: mailbox,
             keepingUIDs: Set(state.uids.map(Int64.init))
         )
-        await rebuildInvites(in: mailbox)
         // A UIDVALIDITY renumber leaves the new-mail high-water mark pointing at
         // stale UIDs from the old scheme, usually higher than the renumbered ones,
         // so genuinely new INBOX mail would sit below the mark and never notify
@@ -169,14 +170,15 @@ public actor SyncService {
         return filled
     }
 
-    private func rebuildInvites(in mailbox: String) async {
-        do {
-            let pending = try await store.invitesToRebuild(accountID: account.id, mailboxName: mailbox)
-            guard !pending.isEmpty else { return }
-            let fetched = try await engine.fetchTextBodies(in: mailbox, messages: pending)
-            try await store.storeBodies(fetched.mapValues { FetchedBody($0) }, accountID: account.id)
-            try await store.invitesRebuilt(pending.map(\.id), accountID: account.id)
-        } catch {}
+    private func rebuildInvites() async {
+        guard let pending = try? await store.invitesToRebuild(accountID: account.id) else { return }
+        for (mailbox, group) in Dictionary(grouping: pending, by: \.mailbox) {
+            do {
+                let fetched = try await engine.fetchTextBodies(in: mailbox, messages: group.map { (id: $0.id, uid: $0.uid) })
+                try await store.storeBodies(fetched.mapValues { FetchedBody($0) }, accountID: account.id)
+                try await store.invitesRebuilt(group.map(\.id), accountID: account.id)
+            } catch {}
+        }
     }
 
     public func searchServer(_ query: String, in mailbox: String, login: MailLogin, limit: Int = 50) async throws -> [String] {

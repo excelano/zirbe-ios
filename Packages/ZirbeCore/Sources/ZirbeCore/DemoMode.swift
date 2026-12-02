@@ -189,29 +189,45 @@ public enum DemoData {
         // bubble). No headers link them; the meeting's UID does.
         let start = Calendar.current.date(bySettingHour: 12, minute: 30, second: 0, of: Date().addingTimeInterval(2 * 24 * 3600))!
         let planning = "Cabin weekend planning call"
-        func invite(sequence: Int, method: Invite.Method = .request, offset: TimeInterval = 0, attendees: [Invite.Attendee] = []) -> Invite {
-            Invite(
-                uid: "cabin-call-2026@hey.com", sequence: sequence, method: method, summary: planning,
-                start: .at(start.addingTimeInterval(offset)), end: .at(start.addingTimeInterval(offset + 30 * 60)),
-                location: "Video call",
-                organizer: Invite.Attendee(name: "Priya Menon", address: priya.address, status: .accepted),
-                attendees: attendees.isEmpty ? [
-                    Invite.Attendee(name: "Daniel Okafor", address: daniel.address, status: .needsAction),
-                    Invite.Attendee(address: me.address, status: .needsAction),
-                ] : attendees,
-                joinURL: URL(string: "https://meet.google.com/abc-defg-hij")
-            )
+        let utc = DateFormatter()
+        utc.locale = Locale(identifier: "en_US_POSIX")
+        utc.timeZone = TimeZone(identifier: "UTC")
+        utc.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        func invite(sequence: Int, method: String = "REQUEST", offset: TimeInterval = 0, attendees: [String]) -> Invite? {
+            InviteParser.parse(iCalendar: ([
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//Zirbe//Demo//EN",
+                "METHOD:\(method)",
+                "BEGIN:VEVENT",
+                "UID:cabin-call-2026@hey.com",
+                "SEQUENCE:\(sequence)",
+                "DTSTAMP:\(utc.string(from: start.addingTimeInterval(-2 * 24 * 3600)))",
+                "DTSTART:\(utc.string(from: start.addingTimeInterval(offset)))",
+                "DTEND:\(utc.string(from: start.addingTimeInterval(offset + 30 * 60)))",
+                "SUMMARY:\(planning)",
+                "LOCATION:Video call",
+                "URL:https://meet.google.com/abc-defg-hij",
+                "ORGANIZER;CN=Priya Menon:mailto:\(priya.address)",
+            ] + attendees + [
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]).joined(separator: "\r\n") + "\r\n")
         }
+        let invited = [
+            "ATTENDEE;CN=Daniel Okafor;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(daniel.address)",
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(me.address)",
+        ]
         var request = msg("call-1", from: priya, to: [me, daniel], subject: "Invitation: \(planning)",
             body: "", minutesAgo: 5 * 60, uid: 112)
-        request.invite = invite(sequence: 0)
+        request.invite = invite(sequence: 0, attendees: invited)
         var update = msg("call-2", from: priya, to: [me, daniel], subject: "Updated invitation: \(planning)",
             body: "Pushed it half an hour so Daniel can make it.", minutesAgo: 95, seen: false, uid: 113)
-        update.invite = invite(sequence: 1, offset: 30 * 60)
+        update.invite = invite(sequence: 1, offset: 30 * 60, attendees: invited)
         var accepted = msg("call-3", from: daniel, to: [priya], subject: "Accepted: \(planning)",
             body: "", minutesAgo: 60, uid: 114)
-        accepted.invite = invite(sequence: 1, method: .reply, offset: 30 * 60,
-            attendees: [Invite.Attendee(name: "Daniel Okafor", address: daniel.address, status: .accepted)])
+        accepted.invite = invite(sequence: 1, method: "REPLY", offset: 30 * 60,
+            attendees: ["ATTENDEE;CN=Daniel Okafor;PARTSTAT=ACCEPTED:mailto:\(daniel.address)"])
         all += [request, update, accepted]
 
         return all
