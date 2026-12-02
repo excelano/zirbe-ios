@@ -258,16 +258,18 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(privately?.messages.compactMap(\.messageID), ["<b>"])
     }
 
-    func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {
-        let start = msg(id: "<a>", from: "ben@x.com", to: [me, "ana@x.com"], minutes: 1)
-        var invite = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["ana@x.com"], minutes: 2)
-        invite.invite = Invite(uid: "lunch@x", method: .request)
+    func testPrivateAnswersToOneListPostAreSeparateConversations() {
+        let root = listed(msg(id: "<root>", from: "cy@x.com", to: ["hiking@example.org"], minutes: 1))
+        let post = listed(msg(id: "<a>", inReplyTo: "<root>", references: ["<root>"], from: me, to: ["hiking@example.org"], minutes: 2))
+        let ana = msg(id: "<b>", inReplyTo: "<a>", references: ["<root>", "<a>"], from: "ana@x.com", to: [me], minutes: 3)
+        let ben = msg(id: "<c>", inReplyTo: "<a>", references: ["<root>", "<a>"], from: "ben@x.com", to: [me], minutes: 4)
+        let toAna = msg(id: "<d>", inReplyTo: "<b>", references: ["<root>", "<a>", "<b>"], from: me, to: ["ana@x.com"], minutes: 5)
 
-        let threads = Threader.thread([start, invite], ownAddresses: [me])
+        let threads = Threader.thread([root, post, ana, ben, toAna], ownAddresses: [me])
 
-        XCTAssertEqual(shapes(threads), [["<a>"], ["<a>", "<b>"]])
+        XCTAssertEqual(shapes(threads.filter { $0.mailingList == nil }), [["<a>", "<b>", "<d>"], ["<a>", "<c>"]])
+        XCTAssertEqual(Set(threads.map(\.id)).count, threads.count)
     }
-
 
     func testAReactionToAListPostStaysInTheList() {
         let post = listed(msg(id: "<a>", from: "ana@x.com", to: ["hiking@example.org"], minutes: 1))
@@ -279,6 +281,15 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(threads.first?.mailingList, hiking)
     }
 
+    func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {
+        let start = msg(id: "<a>", from: "ben@x.com", to: [me, "ana@x.com"], minutes: 1)
+        var invite = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["ana@x.com"], minutes: 2)
+        invite.invite = Invite(uid: "lunch@x", method: .request)
+
+        let threads = Threader.thread([start, invite], ownAddresses: [me])
+
+        XCTAssertEqual(shapes(threads), [["<a>"], ["<a>", "<b>"]])
+    }
 
     // MARK: - Replies that lost their threading headers
 

@@ -41,7 +41,8 @@ public enum Threader {
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
         }
         let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages))
-        let forest = buildForest(rest, events: events)
+        let listed = Set(lists.values.joined().compactMap(\.messageID))
+        let forest = buildForest(rest, events: events, listed: listed)
         var roots = prune(forest, isRoot: true)
         if mergeBySubject {
             roots = mergeRootsBySubject(roots)
@@ -280,7 +281,7 @@ public enum Threader {
     }
 
     /// Step 1: build the container forest from the messages.
-    private static func buildForest(_ messages: [Message], events: [String?]) -> [Container] {
+    private static func buildForest(_ messages: [Message], events: [String?], listed: Set<String>) -> [Container] {
         var idTable: [String: Container] = [:]
         var all: [Container] = []
         var anonCounter = 0
@@ -329,7 +330,7 @@ public enum Threader {
             this.event = event
 
             // 1B: link the ancestry chain together, oldest -> newest.
-            let chain = ancestry(of: message)
+            let chain = ancestry(of: message, after: listed)
             var prev: Container?
             for refID in chain {
                 let rc = keyedContainer(refID)
@@ -358,11 +359,16 @@ public enum Threader {
 
     /// The ancestry chain for a message: its References, with In-Reply-To
     /// appended when it adds a parent References omitted (some mailers send
-    /// In-Reply-To but no References).
-    private static func ancestry(of message: Message) -> [String] {
+    /// In-Reply-To but no References), newer than the last mailing-list message
+    /// it names. An answer sent off a list is private to the post it answers, so
+    /// the list's own thread never joins it to other off-list answers.
+    private static func ancestry(of message: Message, after listed: Set<String>) -> [String] {
         var chain = message.references.filter { !$0.isEmpty }
         if let irt = message.inReplyTo, !irt.isEmpty, chain.last != irt {
             chain.append(irt)
+        }
+        if let last = chain.lastIndex(where: listed.contains) {
+            chain.removeFirst(last + 1)
         }
         return chain
     }
