@@ -58,6 +58,9 @@ public final class InboxModel {
     /// entry is dropped once it finally goes through.
     private var pendingReplies: [String: OutgoingDraft] = [:]
     private var sendFailures: [String: String] = [:]
+    /// Replies on their way to the SMTP server right now, by Message-ID, so a
+    /// retry after a sync and a tap on Retry never send the same one at once.
+    private var transmitting: Set<String> = []
 
     /// Why the last reply was refused outright, for the conversation to show;
     /// the view clears it once shown. A refusal is not held for retry.
@@ -299,7 +302,9 @@ public final class InboxModel {
     /// next sync or a tap on Retry.
     private func retryHeldReplies(login: MailLogin) async {
         var delivered = false
-        for draft in pendingReplies.values.sorted(by: { $0.date < $1.date }) {
+        for draft in pendingReplies.values.sorted(by: { $0.date < $1.date })
+        where transmitting.insert(draft.messageID).inserted {
+            defer { transmitting.remove(draft.messageID) }
             do {
                 try await sync.transmit(draft, login: login)
             } catch let refusal as MailSendError {
@@ -312,10 +317,10 @@ public final class InboxModel {
                 sendFailures[draft.messageID] = ErrorText.readable(error)
                 continue
             }
-            try? await sync.recordLocal(draft, state: .sent)
+            try? await store.releaseFromRetry(messageID: draft.messageID, accountID: account.id)
             pendingReplies[draft.messageID] = nil
             sendFailures[draft.messageID] = nil
-            try? await store.releaseFromRetry(messageID: draft.messageID, accountID: account.id)
+            try? await sync.recordLocal(draft, state: .sent)
             await sync.finishSend(draft, login: login)
             delivered = true
         }
@@ -539,6 +544,10 @@ public final class InboxModel {
     /// an undelivered bubble and the draft is held for retry. Either way the
     /// refreshed conversation is returned for the view to show.
     private func deliverReply(_ draft: OutgoingDraft, into threadID: String, login: MailLogin) async -> Thread? {
+        guard transmitting.insert(draft.messageID).inserted else {
+            return try? await store.thread(id: threadID, accountID: account.id)
+        }
+        defer { transmitting.remove(draft.messageID) }
         do {
             try await sync.transmit(draft, login: login)
         } catch let refusal as MailSendError {
@@ -556,10 +565,10 @@ public final class InboxModel {
             try? await sync.recordLocal(draft, state: .failed)
             return try? await store.thread(id: threadID, accountID: account.id)
         }
-        try? await sync.recordLocal(draft, state: .sent)
+        try? await store.releaseFromRetry(messageID: draft.messageID, accountID: account.id)
         pendingReplies[draft.messageID] = nil
         sendFailures[draft.messageID] = nil
-        try? await store.releaseFromRetry(messageID: draft.messageID, accountID: account.id)
+        try? await sync.recordLocal(draft, state: .sent)
         errorMessage = nil
         await sync.finishSend(draft, login: login)
         return try? await store.thread(id: threadID, accountID: account.id)

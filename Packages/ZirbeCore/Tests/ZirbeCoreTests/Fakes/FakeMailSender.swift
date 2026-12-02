@@ -24,6 +24,8 @@ actor FakeMailSender: SMTPTransport {
     private var failOnce = false
     private var failAlways = false
     private var refusal: Error?
+    private var holdingNext = false
+    private var held: CheckedContinuation<Void, Never>?
 
     /// Refuse the next send, then deliver normally.
     func failNext() { failOnce = true }
@@ -34,6 +36,16 @@ actor FakeMailSender: SMTPTransport {
     /// Refuse the next send with this error, as a server refusing outright would.
     func refuseNext(with error: Error) { refusal = error }
 
+    /// Keep the next send waiting, as a slow server would, until `release`.
+    func holdNext() { holdingNext = true }
+
+    var isHolding: Bool { held != nil }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+
     /// Clear a standing refusal.
     func succeed() { failAlways = false }
 
@@ -42,6 +54,10 @@ actor FakeMailSender: SMTPTransport {
 
     func send(_ outgoing: OutgoingMessage, username: String, login: MailLogin) async throws {
         attempts.append(outgoing)
+        if holdingNext {
+            holdingNext = false
+            await withCheckedContinuation { held = $0 }
+        }
         if let refusal {
             self.refusal = nil
             throw refusal

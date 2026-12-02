@@ -325,6 +325,23 @@ final class InboxModelTests: XCTestCase {
         XCTAssertFalse(model.canRetry(messageID: held))
     }
 
+    func testAReplyIsNotSentAgainWhileItsRetryIsUnderway() async throws {
+        let thread = try await signInWithPlan()
+        await sender.failNext()
+        let failed = await model.sendReply(to: thread, body: "See you there")
+        let held = try XCTUnwrap(failed?.messages.last { $0.didFailToSend }?.messageID)
+        await sender.holdNext()
+
+        let first = Task { await model.retrySend(messageID: held, in: thread.id) }
+        while await !sender.isHolding { await Task.yield() }
+        _ = await model.retrySend(messageID: held, in: thread.id)
+        await sender.release()
+        _ = await first.value
+
+        let delivered = await sender.sent.filter { $0.messageID == held }
+        XCTAssertEqual(delivered.count, 1, "a second retry while the first is sending goes out again")
+    }
+
     func testAFailureWithoutADescriptionStillSaysSomething() async throws {
         let thread = try await signInWithPlan()
         await sender.failNext()
