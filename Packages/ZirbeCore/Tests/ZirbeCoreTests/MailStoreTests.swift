@@ -224,6 +224,26 @@ final class MailStoreTests: XCTestCase {
         XCTAssertEqual(convo?.messages.map(\.messageID), ["<a@x>", "<b@x>"])
     }
 
+    func testAConversationKeepsTheFolderOrderForMessagesOfEqualDate() async throws {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+        try await store.upsert(Mailbox(accountID: acct.id, name: "Sent Items", role: .sent))
+        let root = msg(id: "<a@x>", subject: "Lunch", from: "p@x.com", minutes: 0)
+        func reply(_ id: String, uid: UInt32) -> Message {
+            var message = msg(id: id, references: ["<a@x>"], subject: "Re: Lunch", from: "p@x.com", to: ["me@x.com"], minutes: 1)
+            message.uid = uid
+            return message
+        }
+        try await store.save([reply("<archived@x>", uid: 1)], accountID: acct.id, mailboxName: "Archive")
+        try await store.save([reply("<sent@x>", uid: 1)], accountID: acct.id, mailboxName: "Sent Items")
+        try await store.save([root, reply("<inbox@x>", uid: 2)], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+
+        let convo = try await store.thread(id: "mid:<a@x>", accountID: acct.id)
+        XCTAssertEqual(convo?.messages.map(\.messageID), ["<a@x>", "<inbox@x>", "<sent@x>", "<archived@x>"])
+    }
+
     func testReSavingIsIdempotent() async throws {
         let store = try MailStore()
         let acct = account()

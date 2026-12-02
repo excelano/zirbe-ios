@@ -120,8 +120,6 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.mailboxName = mailboxName
     }
 
-    /// Whether this message answers a meeting invitation (an attendee's accept,
-    /// tentative, or decline), shown as a line in the conversation, not a bubble.
     public var isInviteResponse: Bool { invite?.isAnswer ?? false }
 
     /// Whether this message is a reaction (tapback) rather than a chat message.
@@ -148,14 +146,27 @@ public struct Message: Sendable, Hashable, Identifiable {
 extension Sequence where Element == Message {
     /// Messages oldest first. Messages without a date sort to the end, with a
     /// stable id tiebreak so ordering is deterministic.
-    func chronological() -> [Message] {
+    func chronological(sentMailbox: String? = nil) -> [Message] {
         sorted { lhs, rhs in
             switch (lhs.date, rhs.date) {
-            case let (l?, r?): return l < r
+            case let (l?, r?) where l != r: return l < r
             case (nil, _?): return false
             case (_?, nil): return true
-            case (nil, nil): return lhs.id < rhs.id
+            default: return lhs.heldOrder(sentMailbox: sentMailbox) < rhs.heldOrder(sentMailbox: sentMailbox)
             }
         }
+    }
+}
+
+extension Message {
+    fileprivate func heldOrder(sentMailbox: String?) -> (Int, String, Int64, String) {
+        let rank: Int
+        switch mailboxName {
+        case let name? where name.caseInsensitiveCompare("INBOX") == .orderedSame: rank = 0
+        case let name? where name == sentMailbox: rank = 1
+        case .some: rank = 2
+        case nil: rank = 3
+        }
+        return (rank, mailboxName ?? "", uid.map(Int64.init) ?? -1, id)
     }
 }

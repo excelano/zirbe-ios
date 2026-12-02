@@ -1101,7 +1101,11 @@ public final class MailStore: @unchecked Sendable {
                 arguments: [accountID]
             )
             let ownAddresses = try Account.fetchOne(db, key: accountID)?.ownAddresses ?? []
-            let threads = Threader.thread(rows.map(\.message), ownAddresses: ownAddresses)
+            let threads = Threader.thread(
+                rows.map(\.message),
+                ownAddresses: ownAddresses,
+                sentMailbox: try Self.sentMailbox(in: db, accountID: accountID)
+            )
             var snippetByMessage: [String: String] = [:]
             for row in rows where row.snippet != nil { snippetByMessage[row.id] = row.snippet }
 
@@ -1133,6 +1137,14 @@ public final class MailStore: @unchecked Sendable {
             // ride on message rows).
             try Self.moveThreadState(across: oldToNew, in: db, accountID: accountID)
         }
+    }
+
+    private static func sentMailbox(in db: Database, accountID: String) throws -> String? {
+        try String.fetchOne(
+            db,
+            sql: "SELECT name FROM mailbox WHERE accountID = ? AND role = ?",
+            arguments: [accountID, MailboxRole.sent.rawValue]
+        )
     }
 
     /// Rewrite `pinnedThread` and `threadAlert` rows whose thread id changed in a
@@ -1450,7 +1462,7 @@ public final class MailStore: @unchecked Sendable {
                 .filter(Column("accountID") == accountID && Column("threadID") == id)
                 .fetchAll(db)
                 .map(\.message)
-                .chronological()
+                .chronological(sentMailbox: try Self.sentMailbox(in: db, accountID: accountID))
             let context = try row.contextMessageID.flatMap {
                 try MessageRow.fetchOne(db, key: MessageRow.key(id: $0, accountID: accountID))?.message
             }

@@ -1,3 +1,6 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
 import XCTest
 @testable import ZirbeCore
 
@@ -27,6 +30,27 @@ final class ThreaderTests: XCTestCase {
             flags: seen ? [.seen] : [],
             reaction: reaction
         )
+    }
+
+    func testMessagesOfEqualDateKeepTheOrderOfTheirFolders() {
+        func held(_ id: String, _ mailbox: String?, _ uid: UInt32?, minutes: Int = 5) -> Message {
+            Message(messageID: id, uid: uid, inReplyTo: id == "<root>" ? nil : "<root>",
+                    references: id == "<root>" ? [] : ["<root>"], subject: "Lunch",
+                    from: Participant(address: "a@x.com"), to: [Participant(address: me)],
+                    date: Date(timeIntervalSince1970: TimeInterval(minutes * 60)), mailboxName: mailbox)
+        }
+        let messages = [
+            held("<unfiled>", nil, nil),
+            held("<zeta>", "Zeta", 1),
+            held("<sent>", "Sent", 1),
+            held("<archive>", "Archive", 1),
+            held("<inbox-5>", "INBOX", 5),
+            held("<inbox-2>", "INBOX", 2),
+            held("<root>", "INBOX", 1, minutes: 0),
+        ]
+        let threads = Threader.thread(messages, ownAddresses: [me], sentMailbox: "Sent")
+        XCTAssertEqual(threads.first?.messages.compactMap(\.messageID),
+                       ["<root>", "<inbox-2>", "<inbox-5>", "<sent>", "<archive>", "<zeta>", "<unfiled>"])
     }
 
     // MARK: - Private replies

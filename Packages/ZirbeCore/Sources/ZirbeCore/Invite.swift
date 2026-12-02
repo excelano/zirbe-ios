@@ -145,8 +145,4 @@ public struct Invite: Sendable, Hashable, Codable {
     public var searchText: String {
         [summary, location, organizer?.label, description].compactMap { $0 }.joined(separator: "\n")
     }
-
-    /// The threading key every message about this meeting shares: the invite,
-    /// its updates, its cancellation, and each attendee's answer.
-    public var threadKey: String { "ical:\(uid)" }
 }

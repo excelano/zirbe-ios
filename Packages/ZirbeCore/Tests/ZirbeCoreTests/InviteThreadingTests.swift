@@ -21,7 +21,9 @@ final class InviteThreadingTests: XCTestCase {
     private func invite(_ uid: String, sequence: Int = 0, method: Invite.Method = .request, summary: String = "Lunch", cancelled: Bool = false, replyFrom: Invite.Attendee? = nil) -> Invite {
         Invite(uid: uid, sequence: sequence, method: method, summary: summary,
                start: .at(Self.noonMonday), end: .at(Self.noonMonday.addingTimeInterval(3600)),
-               attendees: replyFrom.map { [$0] } ?? [], isCancelled: cancelled)
+               organizer: .init(address: "pat@x.com"),
+               attendees: replyFrom.map { [$0] } ?? [.init(address: "me@x.com"), .init(address: "sam@x.com")],
+               isCancelled: cancelled)
     }
 
     private func message(_ id: String, from: Participant, minutes: Int, subject: String = "Lunch", inReplyTo: String? = nil, invite: Invite? = nil, body: String? = nil) -> Message {
@@ -72,6 +74,211 @@ final class InviteThreadingTests: XCTestCase {
         let threads = Threader.thread([first, chat, update], ownAddresses: [me.address])
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads.first?.messages.count, 3)
+    }
+
+    private let eve = Participant(address: "eve@y.net")
+
+    private func meeting(
+        _ id: String?,
+        from: Participant,
+        minutes: Int,
+        method: Invite.Method = .request,
+        uid: String = "evt-1",
+        organizer: String? = "Pat@X.com",
+        attendees: [String] = ["me@x.com", "sam@x.com"],
+        inReplyTo: String? = nil,
+        mailbox: String? = "INBOX",
+        imapUID: UInt32? = nil,
+        list: String? = nil
+    ) -> Message {
+        Message(messageID: id, uid: imapUID, inReplyTo: inReplyTo, references: inReplyTo.map { [$0] } ?? [],
+                subject: "Lunch", from: from, to: [me, sam], date: Date(timeIntervalSince1970: TimeInterval(minutes * 60)),
+                flags: [.seen],
+                invite: Invite(uid: uid, method: method, summary: "Lunch",
+                               organizer: organizer.map { .init(address: $0) },
+                               attendees: attendees.map { .init(address: $0) }),
+                mailingList: list.map { MailingList(id: $0, name: $0) },
+                mailboxName: mailbox)
+    }
+
+    private func conversations(_ messages: [Message]) -> Set<Set<String>> {
+        Set(Threader.thread(messages, ownAddresses: [me.address]).map { Set($0.messages.map(\.id)) })
+    }
+
+    func testAnUpdateListedBeforeItsInvitationStillJoinsIt() {
+        let found = conversations([meeting("<update>", from: pat, minutes: 5), meeting("<invite>", from: pat, minutes: 1)])
+        XCTAssertEqual(found, [["mid:<invite>", "mid:<update>"]])
+    }
+
+    func testMyAnswerInSentJoinsItsInvitation() {
+        let answer = meeting("<yes>", from: me, minutes: 3, method: .reply, attendees: ["me@x.com"], mailbox: "Sent")
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), answer]), [["mid:<invite>", "mid:<yes>"]])
+    }
+
+    func testAStrangerWithTheSameUIDStaysApart() {
+        let stranger = meeting("<other>", from: eve, minutes: 5, organizer: "eve@y.net")
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), stranger]), [["mid:<invite>"], ["mid:<other>"]])
+    }
+
+    func testAChangedOrganizerStaysApart() {
+        let moved = meeting("<moved>", from: pat, minutes: 5, organizer: "pat@newjob.example")
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), moved]), [["mid:<invite>"], ["mid:<moved>"]])
+    }
+
+    func testAnAnswerFromSomeoneNotInvitedStaysApart() {
+        let answer = meeting("<yes>", from: eve, minutes: 3, method: .reply, attendees: ["eve@y.net"])
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), answer]), [["mid:<invite>"], ["mid:<yes>"]])
+    }
+
+    func testAnAnswerUnderAnotherOrganizerStaysApart() {
+        let answer = meeting("<yes>", from: sam, minutes: 3, method: .reply, organizer: "eve@y.net", attendees: ["sam@x.com"])
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), answer]), [["mid:<invite>"], ["mid:<yes>"]])
+    }
+
+    func testACounterFromAnAttendeeJoins() {
+        let counter = meeting("<later>", from: sam, minutes: 3, method: .counter, attendees: ["sam@x.com"])
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), counter]), [["mid:<invite>", "mid:<later>"]])
+    }
+
+    func testACancellationFromTheOrganizerJoins() {
+        let cancel = meeting("<cancel>", from: pat, minutes: 4, method: .cancel)
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), cancel]), [["mid:<invite>", "mid:<cancel>"]])
+    }
+
+    func testAnAnswerMatchesAttendeesIgnoringCase() {
+        let answer = meeting("<yes>", from: Participant(address: "SAM@X.COM"), minutes: 3, method: .reply,
+                             organizer: "PAT@x.com", attendees: ["sam@x.com"])
+        XCTAssertEqual(conversations([meeting("<invite>", from: pat, minutes: 1), answer]), [["mid:<invite>", "mid:<yes>"]])
+    }
+
+    func testAnEarliestInvitationWithoutAnOrganizerAdmitsOnlyItsAttendeesAnswers() {
+        let first = meeting("<first>", from: pat, minutes: 1, organizer: nil)
+        let second = meeting("<second>", from: pat, minutes: 2)
+        let answer = meeting("<yes>", from: sam, minutes: 3, method: .reply, attendees: ["sam@x.com"])
+        XCTAssertEqual(conversations([first, second, answer]), [["mid:<first>"], ["mid:<second>"], ["mid:<yes>"]])
+    }
+
+    func testAMessageWithAnEmptyUIDNeverJoins() {
+        let first = meeting("<a>", from: pat, minutes: 1, uid: "")
+        let second = meeting("<b>", from: pat, minutes: 2, uid: "")
+        XCTAssertEqual(conversations([first, second]), [["mid:<a>"], ["mid:<b>"]])
+    }
+
+    func testMessagesSentAtTheSameMomentDecideTheMeetingByMessageID() {
+        let ana = meeting("<a>", from: pat, minutes: 5)
+        let eves = meeting("<b>", from: eve, minutes: 5, organizer: "eve@y.net")
+        let update = meeting("<update>", from: pat, minutes: 7)
+        let expected: Set<Set<String>> = [["mid:<a>", "mid:<update>"], ["mid:<b>"]]
+        XCTAssertEqual(conversations([ana, eves, update]), expected)
+        XCTAssertEqual(conversations([update, eves, ana]), expected)
+    }
+
+    func testAMessageWithoutAMessageIDIsTheEarliestAtTheSameMoment() {
+        let eves = meeting(nil, from: eve, minutes: 5, organizer: "eve@y.net", imapUID: 9)
+        let pats = meeting("<a>", from: pat, minutes: 5)
+        let update = meeting("<update>", from: pat, minutes: 7)
+        XCTAssertEqual(conversations([pats, update, eves]), [["uid:9"], ["mid:<a>"], ["mid:<update>"]])
+    }
+
+    func testAtTheSameMomentTheFolderNameDecidesTheMeeting() {
+        let eves = meeting(nil, from: eve, minutes: 5, organizer: "eve@y.net", mailbox: "Archive", imapUID: 9)
+        let pats = meeting(nil, from: pat, minutes: 5, mailbox: "INBOX", imapUID: 3)
+        let update = meeting("<update>", from: pat, minutes: 7)
+        XCTAssertEqual(conversations([pats, update, eves]), [["uid:9"], ["uid:3"], ["mid:<update>"]])
+    }
+
+    func testInOneFolderAtTheSameMomentTheIMAPUIDDecidesTheMeeting() {
+        let pats = meeting(nil, from: pat, minutes: 5, imapUID: 3)
+        let eves = meeting(nil, from: eve, minutes: 5, organizer: "eve@y.net", imapUID: 9)
+        let update = meeting("<update>", from: pat, minutes: 7)
+        XCTAssertEqual(conversations([eves, update, pats]), [["uid:3", "mid:<update>"], ["uid:9"]])
+    }
+
+    func testTheWholeThreadJoins() {
+        let talk = message("<talk>", from: pat, minutes: 1, body: "Lunch next week?")
+        let invitation = meeting("<invite>", from: pat, minutes: 2, inReplyTo: "<talk>")
+        let chat = message("<chat>", from: sam, minutes: 3, body: "Which day?")
+        let update = meeting("<update>", from: pat, minutes: 5, inReplyTo: "<chat>")
+        let threads = Threader.thread([talk, invitation, chat, update], ownAddresses: [me.address])
+        XCTAssertEqual(Set(threads.map { Set($0.messages.map(\.id)) }),
+                       [["mid:<talk>", "mid:<invite>", "mid:<chat>", "mid:<update>"]])
+        XCTAssertEqual(threads.first?.id, "mid:<talk>", "the earliest message names the conversation")
+    }
+
+    func testAMeetingMessageIsNeverAPrivateReply() {
+        let invitation = meeting("<invite>", from: pat, minutes: 1)
+        var own = meeting("<own>", from: eve, minutes: 3, uid: "evt-2", organizer: "eve@y.net", inReplyTo: "<invite>")
+        own.to = [me]
+        XCTAssertEqual(conversations([invitation, own]), [["mid:<invite>", "mid:<own>"]])
+    }
+
+    func testTheListRuleStillComesFirst() {
+        let post = meeting("<invite>", from: pat, minutes: 1, list: "team.x.com")
+        let update = meeting("<update>", from: pat, minutes: 5)
+        let threads = Threader.thread([post, update], ownAddresses: [me.address])
+        XCTAssertEqual(threads.map(\.id), ["list:team.x.com"])
+        XCTAssertEqual(threads.first?.messages.count, 2)
+    }
+
+    func testAnUpdateAdoptsTheListOfTheEarliestQualifyingListMessage() {
+        let first = meeting("<one>", from: pat, minutes: 1, list: "a.x.com")
+        let second = meeting("<two>", from: pat, minutes: 2, list: "b.x.com")
+        let stranger = meeting("<three>", from: eve, minutes: 3, organizer: "eve@y.net", list: "c.x.com")
+        let update = meeting("<update>", from: pat, minutes: 5)
+        let threads = Threader.thread([second, update, stranger, first], ownAddresses: [me.address])
+        let joined = threads.first { $0.id == "list:a.x.com" }
+        XCTAssertEqual(Set(joined?.messages.map(\.id) ?? []), ["mid:<one>", "mid:<update>"])
+    }
+
+    func testAnUpdatesOwnThreadDoesNotFollowItIntoTheList() {
+        let post = meeting("<invite>", from: pat, minutes: 1, list: "team.x.com")
+        let talk = message("<talk>", from: pat, minutes: 2, body: "Room changed")
+        let update = meeting("<update>", from: pat, minutes: 5, inReplyTo: "<talk>")
+        let threads = Threader.thread([post, talk, update], ownAddresses: [me.address])
+        XCTAssertEqual(Set(threads.first { $0.id == "list:team.x.com" }?.messages.map(\.id) ?? []), ["mid:<invite>", "mid:<update>"])
+        XCTAssertEqual(threads.first { $0.id != "list:team.x.com" }?.messages.map(\.id), ["mid:<talk>"])
+    }
+
+    private func fixture(_ name: String, in mailbox: String = "INBOX") throws -> Message {
+        var message = Message(try FixtureMessage.load(name).envelope)
+        message.mailboxName = mailbox
+        return message
+    }
+
+    private func fixtureConversations(_ messages: [Message]) -> Set<Set<String>> {
+        Set(Threader.thread(messages, ownAddresses: ["me@example.org"]).map { Set($0.messages.compactMap(\.messageID)) })
+    }
+
+    func testGoogleKeepsAnEventMovedToAnotherCalendarApartFromItsInvitation() throws {
+        let found = fixtureConversations([
+            try fixture("google-invitation"), try fixture("google-moved-update"), try fixture("google-moved-cancellation"),
+        ])
+        XCTAssertEqual(found, [["<xd580987913b21652@example.com>"], ["<x01b86228942a33d0@example.com>"], ["<xf95dfe0cf04376cc@example.com>"]])
+    }
+
+    func testAnICloudCancellationJoinsItsInvitationThroughTheOrganizersEmail() throws {
+        let found = fixtureConversations([try fixture("icloud-invitation"), try fixture("icloud-cancellation")])
+        XCTAssertEqual(found, [["<67714195.197024209.1796150593275@example.com>", "<1043545010.196156976.1796150896103@example.com>"]])
+    }
+
+    func testAnOutlookAnswerSentFromAnotherAppJoinsItsInvitation() throws {
+        let found = fixtureConversations([try fixture("outlook-invitation"), try fixture("outlook-sent-answer", in: "Sent")])
+        XCTAssertEqual(found, [["<x0ed7e7f708593139@example.com>", "<answer-outlook-invitation@example.org>"]])
+    }
+
+    func testAnExchangeCancelledOccurrenceJoinsItsSeries() throws {
+        let found = fixtureConversations([try fixture("exchange-weekly"), try fixture("exchange-cancelled-occurrence")])
+        XCTAssertEqual(found, [["<x141ae22c9bfd8430@example.com>", "<xb601ad919599669d@example.com>"]])
+    }
+
+    func testAnExchangeReplyToAnotherMeetingStaysApartFromAnInvitation() throws {
+        let found = fixtureConversations([try fixture("exchange-invitation"), try fixture("exchange-reply")])
+        XCTAssertEqual(found, [["<x02483b783cd3abb0@example.com>"], ["<x49c322684a463aa2@example.com>"]])
+    }
+
+    func testCPanelInvitationsForTwoMeetingsStayApart() throws {
+        let found = fixtureConversations([try fixture("cpanel-invitation"), try fixture("cpanel-weekly")])
+        XCTAssertEqual(found, [["<E1xYR75-00000004KE3-09Jo@example.com>"], ["<E1xYRId-00000004cNK-3I9c@example.com>"]])
     }
 
     // MARK: Thread rules

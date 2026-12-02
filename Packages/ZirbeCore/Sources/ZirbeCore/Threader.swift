@@ -33,10 +33,11 @@ public enum Threader {
     public static func thread(
         _ messages: [Message],
         ownAddresses: Set<String> = [],
-        mergeBySubject: Bool = false
+        mergeBySubject: Bool = false,
+        sentMailbox: String? = nil
     ) -> [Thread] {
-        let (lists, rest) = partitionLists(messages)
-        let forest = buildForest(rest)
+        let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages))
+        let forest = buildForest(rest, events: events)
         var roots = prune(forest, isRoot: true)
         if mergeBySubject {
             roots = mergeRootsBySubject(roots)
@@ -45,7 +46,9 @@ public enum Threader {
             lists.values.joined().compactMap { message in message.messageID.map { ($0, message) } },
             uniquingKeysWith: { first, _ in first }
         )
-        let threads = roots.flatMap { makeThreads($0, ownAddresses: ownAddresses) }.map { thread in
+        let threads = joinMeetings(roots).flatMap {
+            makeThreads($0, ownAddresses: ownAddresses, sentMailbox: sentMailbox)
+        }.map { thread in
             guard thread.context == nil,
                   let first = thread.messages.first,
                   let answered = ([first.inReplyTo].compactMap { $0 } + first.references.reversed())
@@ -56,8 +59,77 @@ public enum Threader {
             return answering
         }
         let held = Set(messages.compactMap(\.messageID))
-        return joinOrphans(threads, held: held, ownAddresses: ownAddresses)
-            + lists.map { makeListThread(listID: $0.key, messages: $0.value) }
+        return joinOrphans(threads, held: held, ownAddresses: ownAddresses, sentMailbox: sentMailbox)
+            + lists.map { makeListThread(listID: $0.key, messages: $0.value, sentMailbox: sentMailbox) }
+    }
+
+    private static func meetingEvents(_ messages: [Message]) -> [String?] {
+        var earliest: [String: Message] = [:]
+        for message in messages {
+            guard let uid = message.invite?.uid, !uid.isEmpty else { continue }
+            if let known = earliest[uid], !earlier(message, known) { continue }
+            earliest[uid] = message
+        }
+        return messages.map { message in
+            guard let invite = message.invite,
+                  let first = earliest[invite.uid]?.invite,
+                  belongs(invite, from: message.from, to: first) else { return nil }
+            return "calendar:\(invite.uid)"
+        }
+    }
+
+    private static func belongs(_ invite: Invite, from sender: Participant?, to first: Invite) -> Bool {
+        func same(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+        let organizers = (first.organizer?.address, invite.organizer?.address)
+        guard invite.isAnswer else {
+            guard case let (a?, b?) = organizers else { return false }
+            return same(a, b)
+        }
+        if case let (a?, b?) = organizers, !same(a, b) { return false }
+        guard let sender else { return false }
+        return first.attendees.contains { same($0.address, sender.address) }
+    }
+
+    private static func earlier(_ a: Message, _ b: Message) -> Bool {
+        func key(_ message: Message) -> (Double, Int, String, Int, String, Int64) {
+            (message.date?.timeIntervalSince1970 ?? .infinity,
+             message.messageID == nil ? 0 : 1, message.messageID ?? "",
+             message.mailboxName == nil ? 0 : 1, message.mailboxName ?? "",
+             message.uid.map(Int64.init) ?? -1)
+        }
+        return key(a) < key(b)
+    }
+
+    private static func joinMeetings(_ roots: [Container]) -> [[Container]] {
+        var parent = Array(roots.indices)
+        func find(_ index: Int) -> Int {
+            var index = index
+            while parent[index] != index { index = parent[index] }
+            return index
+        }
+        var owner: [String: Int] = [:]
+        for (index, root) in roots.enumerated() {
+            for event in events(under: root) {
+                if let other = owner[event] {
+                    let (joining, into) = (find(index), find(other))
+                    parent[joining] = into
+                } else {
+                    owner[event] = index
+                }
+            }
+        }
+        var groups: [Int: [Container]] = [:]
+        var order: [Int] = []
+        for index in roots.indices {
+            let group = find(index)
+            if groups[group] == nil { order.append(group) }
+            groups[group, default: []].append(roots[index])
+        }
+        return order.map { groups[$0] ?? [] }
+    }
+
+    private static func events(under container: Container) -> [String] {
+        [container.event].compactMap { $0 } + container.children.flatMap(events(under:))
     }
 
     // MARK: - Replies that lost their threading headers
@@ -72,7 +144,7 @@ public enum Threader {
     /// are exactly the reply's people (the account's own addresses aside), and
     /// which had a message in the 30 days before it. A forward, or a message
     /// with no reply prefix, starts a conversation of its own.
-    private static func joinOrphans(_ threads: [Thread], held: Set<String>, ownAddresses: Set<String>) -> [Thread] {
+    private static func joinOrphans(_ threads: [Thread], held: Set<String>, ownAddresses: Set<String>, sentMailbox: String?) -> [Thread] {
         func people(_ thread: Thread) -> Set<String> {
             Set(thread.participants.map { $0.address.lowercased() }).subtracting(ownAddresses)
         }
@@ -102,7 +174,7 @@ public enum Threader {
             let into = joined[target]
             let merged = makeThread(
                 id: into.id,
-                messages: (into.messages + joined[orphan].messages).chronological(),
+                messages: (into.messages + joined[orphan].messages).chronological(sentMailbox: sentMailbox),
                 context: into.context
             )
             joined[target] = merged
@@ -118,29 +190,42 @@ public enum Threader {
     /// which is how the user's own posts (whose Sent copies carry no `List-Id`)
     /// join. A reply sent to one person rather than the list stays with the rest
     /// and splits off as a private reply.
-    private static func partitionLists(_ messages: [Message]) -> (lists: [String: [Message]], rest: [Message]) {
+    private static func partitionLists(
+        _ messages: [Message],
+        events: [String?]
+    ) -> (lists: [String: [Message]], rest: [Message], restEvents: [String?]) {
         var posts: [String: String] = [:]
         for message in messages {
             if let list = message.mailingList, let post = list.post { posts[post] = list.id }
         }
+        func directList(_ message: Message) -> String? {
+            message.mailingList?.id
+                ?? (message.to + message.cc).lazy.compactMap({ posts[$0.address.lowercased()] }).first
+        }
+        var eventLists: [String: (message: Message, list: String)] = [:]
+        for (message, event) in zip(messages, events) {
+            guard let event, let list = directList(message) else { continue }
+            if let known = eventLists[event], !earlier(message, known.message) { continue }
+            eventLists[event] = (message, list)
+        }
         var lists: [String: [Message]] = [:]
         var rest: [Message] = []
-        for message in messages {
-            let listID = message.mailingList?.id
-                ?? (message.to + message.cc).lazy.compactMap({ posts[$0.address.lowercased()] }).first
-            if let listID {
+        var restEvents: [String?] = []
+        for (message, event) in zip(messages, events) {
+            if let listID = directList(message) ?? event.flatMap({ eventLists[$0]?.list }) {
                 lists[listID, default: []].append(message)
             } else {
                 rest.append(message)
+                restEvents.append(event)
             }
         }
-        return (lists, rest)
+        return (lists, rest, restEvents)
     }
 
     /// One conversation for one list: every message in time order, named for the
     /// list, with the posting address left out of its members.
-    private static func makeListThread(listID: String, messages: [Message]) -> Thread {
-        let ordered = messages.chronological()
+    private static func makeListThread(listID: String, messages: [Message], sentMailbox: String?) -> Thread {
+        let ordered = messages.chronological(sentMailbox: sentMailbox)
         let list = ordered.reversed().lazy.compactMap(\.mailingList).first
             ?? MailingList(id: listID, name: listID)
         var thread = makeThread(id: "list:\(listID)", messages: ordered, context: nil)
@@ -157,6 +242,7 @@ public enum Threader {
     /// we only know about because something referenced it.
     private final class Container {
         var message: Message?
+        var event: String?
         weak var parent: Container?
         var children: [Container] = []
         /// The id this container is keyed by. For keyed containers it is a real
@@ -184,7 +270,7 @@ public enum Threader {
     }
 
     /// Step 1: build the container forest from the messages.
-    private static func buildForest(_ messages: [Message]) -> [Container] {
+    private static func buildForest(_ messages: [Message], events: [String?]) -> [Container] {
         var idTable: [String: Container] = [:]
         var all: [Container] = []
         var anonCounter = 0
@@ -204,7 +290,7 @@ public enum Threader {
             return c
         }
 
-        for message in messages {
+        for (message, event) in zip(messages, events) {
             // 1A: find or make the container for this message.
             let this: Container
             if let mid = message.messageID, !mid.isEmpty {
@@ -229,6 +315,8 @@ public enum Threader {
                 c.message = message
                 this = c
             }
+
+            this.event = event
 
             // 1B: link the ancestry chain together, oldest -> newest.
             let chain = ancestry(of: message)
@@ -265,13 +353,6 @@ public enum Threader {
         var chain = message.references.filter { !$0.isEmpty }
         if let irt = message.inReplyTo, !irt.isEmpty, chain.last != irt {
             chain.append(irt)
-        }
-        // A meeting is a conversation: every message about it (the invitation,
-        // its updates, its cancellation, each attendee's answer) descends from
-        // one synthetic ancestor keyed by the meeting's UID, whatever the mail
-        // headers say. Outlook's updates carry no References at all.
-        if let invite = message.invite, !invite.uid.isEmpty {
-            chain.insert(invite.threadKey, at: 0)
         }
         return chain
     }
@@ -338,13 +419,13 @@ public enum Threader {
 
     // MARK: - Thread assembly
 
-    /// Flatten a root container's subtree into chronological Threads: the thread
-    /// itself, and one more for each private reply that branches off it.
-    private static func makeThreads(_ root: Container, ownAddresses: Set<String>) -> [Thread] {
+    private static func makeThreads(_ roots: [Container], ownAddresses: Set<String>, sentMailbox: String?) -> [Thread] {
         var collected: [Message] = []
-        collect(root, into: &collected)
-        let messages = collected.chronological()
-        let mainID = threadID(for: root, messages: messages)
+        for root in roots { collect(root, into: &collected) }
+        let messages = collected.chronological(sentMailbox: sentMailbox)
+        let mainID = roots.count == 1
+            ? threadID(for: roots[0], messages: messages)
+            : messages.first?.id ?? roots[0].key
         let branches = Branches(messages, ownAddresses: ownAddresses)
         return branches.order.map { branch in
             let own = messages.indices.filter { branches.resolved[$0] == branch }.map { messages[$0] }
@@ -470,10 +551,7 @@ public enum Threader {
     /// references), then the earliest message's id.
     private static func threadID(for root: Container, messages: [Message]) -> String {
         if let mid = root.message?.messageID, !mid.isEmpty { return "mid:\(mid)" }
-        // A meeting's synthetic root is never a message; the earliest message
-        // names the thread, so its id is what it would have been without the
-        // meeting link and stays put as updates arrive.
-        if root.keyed, !root.key.hasPrefix("ical:") { return "mid:\(root.key)" }
+        if root.keyed { return "mid:\(root.key)" }
         return messages.first?.id ?? root.key
     }
 
