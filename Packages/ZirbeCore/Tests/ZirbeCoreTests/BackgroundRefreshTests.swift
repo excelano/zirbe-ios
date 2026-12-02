@@ -52,6 +52,16 @@ final class BackgroundRefreshTests: XCTestCase {
         guard case .upToDate = await poll(credentials) else { return XCTFail("expected nothing new") }
     }
 
+    func testAPasswordTheServerRefusesIsForgotten() async throws {
+        await servers[work.id]!.rejectPassword()
+        let credentials = FakeCredentials([work.id: "pw", home.id: "pw"])
+
+        _ = await poll(credentials)
+
+        XCTAssertNil(credentials.stored[work.id], "every later poll would log in with it again")
+        XCTAssertEqual(credentials.stored[home.id], .password("pw"))
+    }
+
     func testAnAccountWithNoPasswordIsSkipped() async throws {
         await deliver("Standup", id: "<w@x>", to: work)
         await deliver("Dinner", id: "<h@x>", to: home)

@@ -64,6 +64,19 @@ final class AppSessionTests: XCTestCase {
         XCTAssertEqual(credentials.stored, [work.id: .password("work-pw"), home.id: .password("home-pw")])
     }
 
+    func testARefusedPasswordIsForgottenSoNothingTriesItAgain() async throws {
+        let session = makeSession()
+        try await connectBoth(session)
+        await session.select(work.id)
+        await servers[work.id]!.rejectPassword()
+
+        await session.model?.refresh()
+
+        XCTAssertNil(credentials.stored[work.id], "a relaunch or background poll would log in with it again")
+        XCTAssertEqual(credentials.stored[home.id], .password("home-pw"))
+        XCTAssertEqual(session.restoredAccount?.id, work.id)
+    }
+
     func testSelectingAnAccountSwitchesTheModel() async throws {
         let session = makeSession()
         try await connectBoth(session)

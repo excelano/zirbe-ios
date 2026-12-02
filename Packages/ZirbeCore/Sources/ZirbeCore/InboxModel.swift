@@ -50,6 +50,9 @@ public final class InboxModel {
     /// The app-specific password for this session, in memory only. Cleared on
     /// sign-out; replaced by the Keychain in M4.
     private var login: MailLogin?
+    /// Called when the server refuses the account's password or token, so the
+    /// stored credential is forgotten and nothing logs in with it again.
+    public var onCredentialRejected: (() -> Void)?
 
     /// Replies whose SMTP send failed, kept so the user can retry them verbatim —
     /// same recipients, body, attachments, and Message-ID — by tapping the failed
@@ -264,6 +267,8 @@ public final class InboxModel {
     private func credentialRejected() {
         monitorTask?.cancel()
         monitorTask = nil
+        Task { await sync.stopWatching() }
+        onCredentialRejected?()
         login = nil
     }
 

@@ -103,7 +103,7 @@ public final class AppSession {
         do {
             let store = try ensureStore()
             for account in try await store.accounts() {
-                let candidate = makeModel(account, store)
+                let candidate = model(for: account, store)
                 do {
                     if let credential = try credentials.credential(for: account.id) {
                         await candidate.resume(login: login(for: credential, accountID: account.id))
@@ -144,7 +144,7 @@ public final class AppSession {
         } else {
             account.color = nextColor()
         }
-        let candidate = makeModel(account, store)
+        let candidate = model(for: account, store)
         try await candidate.signIn(login: login(for: credential, accountID: account.id))
         try credentials.save(credential, for: account.id)
         errorMessage = nil
@@ -157,6 +157,16 @@ public final class AppSession {
             models.append(candidate)
         }
         await select(account.id)
+    }
+
+    /// A model for `account` that forgets the stored credential when the server
+    /// refuses it.
+    private func model(for account: Account, _ store: MailStore) -> InboxModel {
+        let model = makeModel(account, store)
+        model.onCredentialRejected = { [credentials] in
+            try? credentials.delete(for: account.id)
+        }
+        return model
     }
 
     private func login(for credential: Credential, accountID: String) -> MailLogin {

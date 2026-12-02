@@ -62,7 +62,15 @@ public enum BackgroundRefresh {
             guard let credential = try? credentials.credential(for: account.id) else { continue }
             let login = credential.login(accountID: account.id, store: credentials, client: oauth)
             let sync = makeSync(account)
-            let found = try? await poll(account, login: login, sync: sync, store: store)
+            let found: [NewMailItem]?
+            do {
+                found = try await poll(account, login: login, sync: sync, store: store)
+            } catch MailEngineError.authenticationRejected {
+                try? credentials.delete(for: account.id)
+                found = nil
+            } catch {
+                found = nil
+            }
             await sync.disconnect()
             if let found {
                 arrivals += found
