@@ -586,6 +586,23 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(reread?.isUnread, true)
     }
 
+    func testMarkUnreadMarksTheNewestMessageSomeoneElseSent() async throws {
+        await server.add(incoming("Plan", id: "<a@x>", minutes: 0, flags: ["\\Seen"]))
+        await server.add(incoming("Re: Plan", id: "<b@x>", from: "Ben <ben@x.com>", inReplyTo: "<a@x>", minutes: 5, flags: ["\\Seen"]))
+        await server.add(incoming("Re: Plan", id: "<c@x>", from: "Me <ME@x.com>", inReplyTo: "<b@x>", minutes: 9, flags: ["\\Seen"]))
+        let synced = try await sync.syncInbox(login: login)
+        let plan = try XCTUnwrap(synced.first?.id)
+
+        try await sync.setRead(threadIDs: [plan], seen: false, login: login)
+
+        let calls = await server.calls(.setSeen)
+        XCTAssertEqual(calls, [.setSeen(false, mailbox: "INBOX", uids: [2])])
+        let flags = await server.messages(in: "INBOX").map(\.flags)
+        XCTAssertEqual(flags, [["\\Seen"], [], ["\\Seen"]])
+        let summary = try await allSummaries().first
+        XCTAssertEqual(summary?.isUnread, true)
+    }
+
     func testSetFlaggedReachesEveryFolderTheThreadSpans() async throws {
         let thread = try await seedThreadAcrossTwoFolders()
 

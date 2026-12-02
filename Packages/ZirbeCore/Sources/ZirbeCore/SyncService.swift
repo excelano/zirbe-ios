@@ -420,10 +420,33 @@ public actor SyncService {
     /// server update is skipped when no message is server-backed (purely local
     /// conversations).
     public func setRead(threadIDs: [String], seen: Bool, login: MailLogin) async throws {
+        guard seen else {
+            try await markUnread(threadIDs: threadIDs, login: login)
+            return
+        }
         try await applyToServer(threadIDs: threadIDs, login: login) { mailbox, uids in
             try await self.engine.setSeen(seen, in: mailbox, uids: uids)
         }
         try await store.setSeen(seen, threadIDs: threadIDs, accountID: account.id)
+        try await store.rethread(accountID: account.id)
+    }
+
+    /// Mark Unread: each conversation's newest message from someone else becomes
+    /// unread, so the conversation counts as unread and the user's own mail is
+    /// left as it was.
+    private func markUnread(threadIDs: [String], login: MailLogin) async throws {
+        let chosen = try await store.newestFromOthers(
+            threadIDs: threadIDs, accountID: account.id, ownAddresses: account.ownAddresses
+        )
+        let onServer = chosen.compactMap { ref in ref.uid.map { (uid: $0, mailbox: ref.mailbox) } }
+        if !onServer.isEmpty {
+            try await engine.connect(username: account.username, login: login)
+            for (mailbox, group) in Dictionary(grouping: onServer, by: \.mailbox) {
+                guard try await stillNumbered(mailbox) else { continue }
+                try await engine.setSeen(false, in: mailbox, uids: group.map(\.uid))
+            }
+        }
+        try await store.setSeen(false, messageIDs: chosen.map(\.id), accountID: account.id)
         try await store.rethread(accountID: account.id)
     }
 

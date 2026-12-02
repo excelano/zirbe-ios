@@ -698,6 +698,34 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
+    /// Each thread's newest message, by date, from someone other than
+    /// `ownAddresses`, reactions aside: the one Mark Unread marks.
+    public func newestFromOthers(
+        threadIDs: [String],
+        accountID: String,
+        ownAddresses: Set<String>
+    ) async throws -> [(id: String, uid: UInt32?, mailbox: String)] {
+        guard !threadIDs.isEmpty else { return [] }
+        let rows: [Row] = try await database.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT id, uid, mailboxName, threadID, fromAddress, date FROM message
+                WHERE accountID = ? AND threadID IN (\(databaseQuestionMarks(count: threadIDs.count))) AND reaction IS NULL
+                """, arguments: StatementArguments([accountID] + threadIDs))
+        }
+        var newest: [String: Row] = [:]
+        for row in rows {
+            guard let from: String = row["fromAddress"],
+                  !ownAddresses.contains(from.trimmingCharacters(in: .whitespaces).lowercased()),
+                  let thread: String = row["threadID"] else { continue }
+            let date: Date = row["date"] ?? .distantPast
+            if let known = newest[thread], (known["date"] as Date? ?? .distantPast) >= date { continue }
+            newest[thread] = row
+        }
+        return newest.values.map { row in
+            (id: row["id"], uid: (row["uid"] as Int64?).map { UInt32(truncatingIfNeeded: $0) }, mailbox: row["mailboxName"])
+        }
+    }
+
     /// Set or clear the `\Seen` flag on every message in the given threads,
     /// locally. The caller rethreads after, so each thread's unread state (derived
     /// from its messages) updates. The server is told separately by the sync.
