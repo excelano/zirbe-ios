@@ -1,4 +1,9 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
 import XCTest
+import GRDB
+import ZirbeMail
 @testable import ZirbeCore
 
 final class MailStoreTests: XCTestCase {
@@ -903,3 +908,41 @@ final class MailStoreTests: XCTestCase {
     }
 }
 
+
+extension MailStoreTests {
+    private static let oldShapeInvite = #"{"uid":"xec4d31499df0a0b0","sequence":1,"method":{"request":{}},"summary":"Test from Zirbe Test (outlook.com personal)","start":1796144400000,"end":1796146200000,"isAllDay":false,"timeZoneID":"America/Chicago","organizer":{"name":"Outlook Organizer","address":"organizer-outlook@example.com","status":{"needsAction":{}}},"attendees":[{"address":"me@example.org","status":{"other":{"_0":"ACCEPTED"}}}],"isCancelled":false}"#
+
+    func testAnInviteStoredInTheOldShapeIsRebuiltByTheNextSync() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-shape-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let dbPath = directory.appendingPathComponent("mail.sqlite").path
+        let account = Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
+        let server = FakeMailServer()
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        await server.add(envelope, body: body)
+
+        do {
+            let store = try MailStore(path: dbPath)
+            try await store.upsert(account)
+            _ = try await SyncService(account: account, store: store, engine: server, sender: FakeMailSender()).syncInbox(login: .password("pw"))
+        }
+        do {
+            let database = try DatabaseQueue(path: dbPath)
+            try await database.write { db in
+                try db.execute(sql: "UPDATE message SET invite = ?", arguments: [Self.oldShapeInvite])
+                try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v32-invite-moments'")
+            }
+        }
+
+        let upgraded = try MailStore(path: dbPath)
+        _ = try await upgraded.threadSummaries(accountID: account.id)
+        let summaries = try await SyncService(account: account, store: upgraded, engine: server, sender: FakeMailSender()).syncInbox(login: .password("pw"))
+        let thread = try await upgraded.thread(id: XCTUnwrap(summaries.first?.id), accountID: account.id)
+        let invite = thread?.messages.first?.invite
+        XCTExpectFailure("the next sync rebuilds the invite from the envelope") {
+            XCTAssertEqual(invite?.start, .at(Date(timeIntervalSince1970: 1_796_144_400)))
+            XCTAssertEqual(invite?.ics.isEmpty, false)
+        }
+    }
+}

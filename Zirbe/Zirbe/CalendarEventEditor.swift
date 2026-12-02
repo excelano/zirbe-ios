@@ -27,9 +27,9 @@ struct CalendarEventEditor: UIViewControllerRepresentable {
         let event = EKEvent(eventStore: store)
         event.title = invite.summary?.isEmpty == false ? invite.summary : "Meeting"
         event.isAllDay = invite.isAllDay
-        event.startDate = invite.start ?? .now
-        event.endDate = invite.end ?? event.startDate.addingTimeInterval(3600)
-        if invite.isAllDay, let end = invite.end, let inclusive = Calendar.current.date(byAdding: .day, value: -1, to: end), inclusive >= event.startDate {
+        event.startDate = invite.start?.resolved(in: .current) ?? .now
+        event.endDate = invite.end?.resolved(in: .current) ?? event.startDate.addingTimeInterval(3600)
+        if invite.isAllDay, let end = invite.end?.resolved(in: .current), let inclusive = Calendar.current.date(byAdding: .day, value: -1, to: end), inclusive >= event.startDate {
             // The editor wants an all-day end on the last day, not the day after.
             event.endDate = inclusive
         }

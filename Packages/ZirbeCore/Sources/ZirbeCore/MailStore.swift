@@ -1813,26 +1813,7 @@ public final class MailStore: @unchecked Sendable {
                 try MessageRow.mergeMedia(media, id: row["id"], accountID: row["accountID"], in: db)
             }
         }
-        migrator.registerMigration("v26-invite-dates") { db in
-            // An invite holding seconds since 2001 where milliseconds since 1970 are
-            // read lands in 1970; one written in milliseconds never does.
-            let asRead = JSONDecoder()
-            asRead.dateDecodingStrategy = .millisecondsSince1970
-            let asWritten = JSONDecoder()
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .millisecondsSince1970
-            let yearAfterEpoch = Date(timeIntervalSince1970: 365 * 86400)
-            for row in try Row.fetchAll(db, sql: "SELECT accountID, id, invite FROM message WHERE invite IS NOT NULL") {
-                guard let json: String = row["invite"],
-                      let read = try? asRead.decode(Invite.self, from: Data(json.utf8)),
-                      let start = read.start ?? read.end, start < yearAfterEpoch,
-                      let invite = try? asWritten.decode(Invite.self, from: Data(json.utf8)) else { continue }
-                try db.execute(
-                    sql: "UPDATE message SET invite = ? WHERE accountID = ? AND id = ?",
-                    arguments: [String(decoding: try encoder.encode(invite), as: UTF8.self), row["accountID"] as String, row["id"] as String]
-                )
-            }
-        }
+        migrator.registerMigration("v26-invite-dates") { _ in }
         migrator.registerMigration("v27-message-mailing-list") { db in
             // Filled as the sync re-fetches each folder's recent envelopes, whose
             // header update writes every non-body column.
@@ -1868,6 +1849,9 @@ public final class MailStore: @unchecked Sendable {
                 t.column("alert", .text).notNull()
                 t.primaryKey(["accountID", "threadID"])
             }
+        }
+        migrator.registerMigration("v32-invite-moments") { db in
+            try db.execute(sql: "UPDATE message SET invite = NULL WHERE invite IS NOT NULL")
         }
         return migrator
     }()

@@ -81,8 +81,8 @@ final class InviteParserTests: XCTestCase {
         XCTAssertEqual(invite.sequence, 0)
         XCTAssertEqual(invite.summary, "Q3 Review; budget", "escaped semicolon unescaped")
         XCTAssertEqual(invite.location, "Room 4B, HQ", "escaped comma unescaped")
-        XCTAssertEqual(invite.start, instant(2026, 9, 15, 14, 0, in: newYork), "a Windows TZID resolves through the table")
-        XCTAssertEqual(invite.end, instant(2026, 9, 15, 15, 0, in: newYork))
+        XCTAssertEqual(invite.start, .at(instant(2026, 9, 15, 14, 0, in: newYork)), "a Windows TZID resolves through the table")
+        XCTAssertEqual(invite.end, .at(instant(2026, 9, 15, 15, 0, in: newYork)))
         XCTAssertEqual(invite.timeZoneID, "America/New_York")
         XCTAssertFalse(invite.isAllDay)
         XCTAssertFalse(invite.isCancelled)
@@ -104,8 +104,8 @@ final class InviteParserTests: XCTestCase {
         let invite = try XCTUnwrap(parse(update))
 
         XCTAssertEqual(invite.sequence, 2)
-        XCTAssertEqual(invite.start, instant(2026, 9, 16, 9, 0, in: newYork))
-        XCTAssertEqual(invite.end, instant(2026, 9, 16, 9, 30, in: newYork))
+        XCTAssertEqual(invite.start, .at(instant(2026, 9, 16, 9, 0, in: newYork)))
+        XCTAssertEqual(invite.end, .at(instant(2026, 9, 16, 9, 30, in: newYork)))
         XCTAssertEqual(invite.uid, "040000008200E00074C5B7101A82E00800000000A1B2C3D4", "the same meeting")
     }
 
@@ -138,10 +138,11 @@ final class InviteParserTests: XCTestCase {
         END:VCALENDAR
         """
         let invite = try XCTUnwrap(parse(reply))
-        XCTAssertTrue(invite.isReply)
-        XCTAssertEqual(invite.replyingAttendee?.address, "sam@x.com")
-        XCTAssertEqual(invite.replyingAttendee?.status, .tentative)
-        XCTAssertEqual(invite.replyingAttendee?.label, "Sam Smith")
+        XCTAssertTrue(invite.isAnswer)
+        let answer = invite.answer(from: "sam@x.com")
+        XCTAssertEqual(answer?.address, "sam@x.com")
+        XCTAssertEqual(answer?.status, .tentative)
+        XCTAssertEqual(answer?.label, "Sam Smith")
     }
 
     // MARK: Google
@@ -177,12 +178,12 @@ final class InviteParserTests: XCTestCase {
     func testGoogleInviteResolvesOlsonZoneAndMeetLink() throws {
         let invite = try XCTUnwrap(parse(google, zone: newYork))
 
-        XCTAssertEqual(invite.start, instant(2026, 10, 2, 10, 0, in: berlin), "an Olson TZID is used as is, whatever the default zone")
-        XCTAssertEqual(invite.end, instant(2026, 10, 2, 10, 45, in: berlin))
+        XCTAssertEqual(invite.start, .at(instant(2026, 10, 2, 10, 0, in: berlin)), "an Olson TZID is used as is, whatever the default zone")
+        XCTAssertEqual(invite.end, .at(instant(2026, 10, 2, 10, 45, in: berlin)))
         XCTAssertEqual(invite.timeZoneID, "Europe/Berlin")
         XCTAssertEqual(invite.summary, "Plan sync")
         XCTAssertNil(invite.location, "an empty LOCATION is nil, not an empty string")
-        XCTAssertNil(invite.organizer?.name, "a CN equal to the address is no name")
+        XCTAssertEqual(invite.organizer?.name, "pat@x.com", "the CN is kept as written")
         XCTAssertEqual(invite.organizer?.address, "pat@x.com")
         XCTAssertEqual(invite.attendees.map(\.address), ["me@x.com"])
         XCTAssertEqual(invite.joinURL?.absoluteString, "https://meet.google.com/abc-defg-hij")
@@ -202,8 +203,8 @@ final class InviteParserTests: XCTestCase {
         END:VCALENDAR
         """))
         XCTAssertTrue(invite.isAllDay)
-        XCTAssertEqual(invite.start, instant(2026, 11, 5, in: berlin), "midnight in the default zone")
-        XCTAssertEqual(invite.end, instant(2026, 11, 6, in: berlin))
+        XCTAssertEqual(invite.start, .day(DateComponents(year: 2026, month: 11, day: 5)), "a day, in no zone")
+        XCTAssertEqual(invite.end, .day(DateComponents(year: 2026, month: 11, day: 6)))
         XCTAssertEqual(invite.method, .publish, "no METHOD reads as a plain event")
         XCTAssertNil(invite.timeZoneID)
     }
@@ -218,8 +219,8 @@ final class InviteParserTests: XCTestCase {
         END:VEVENT
         END:VCALENDAR
         """))
-        XCTAssertEqual(utc.start, instant(2026, 9, 15, 14, 0, in: newYork), "18:00Z is 14:00 in New York")
-        XCTAssertEqual(utc.end, instant(2026, 9, 15, 15, 30, in: newYork), "DURATION supplies the end")
+        XCTAssertEqual(utc.start, .at(instant(2026, 9, 15, 14, 0, in: newYork)), "18:00Z is 14:00 in New York")
+        XCTAssertEqual(utc.end, .at(instant(2026, 9, 15, 15, 30, in: newYork)), "DURATION supplies the end")
         XCTAssertNil(utc.timeZoneID)
 
         let floating = try XCTUnwrap(parse("""
@@ -230,11 +231,22 @@ final class InviteParserTests: XCTestCase {
         END:VEVENT
         END:VCALENDAR
         """, zone: newYork))
-        XCTAssertEqual(floating.start, instant(2026, 9, 15, 9, 0, in: newYork), "a floating time is wall-clock in the default zone")
+        XCTAssertEqual(floating.start, .floating(DateComponents(year: 2026, month: 9, day: 15, hour: 9, minute: 0, second: 0)), "a floating time stays wall clock")
         XCTAssertEqual(floating.end, floating.start, "no DTEND and no DURATION: a point in time")
+
+        let floatingSpan = try XCTUnwrap(parse("""
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:floating-span@x
+        DTSTART:20260915T233000
+        DURATION:PT1H
+        END:VEVENT
+        END:VCALENDAR
+        """))
+        XCTAssertEqual(floatingSpan.end, .floating(DateComponents(year: 2026, month: 9, day: 16, hour: 0, minute: 30, second: 0)), "DURATION moves a wall-clock end across midnight")
     }
 
-    func testAnUnknownTZIDFallsBackToTheDefaultZone() throws {
+    func testAnUnknownTZIDWithoutAVTimezoneStaysWallClock() throws {
         let invite = try XCTUnwrap(parse("""
         BEGIN:VCALENDAR
         BEGIN:VEVENT
@@ -243,7 +255,7 @@ final class InviteParserTests: XCTestCase {
         END:VEVENT
         END:VCALENDAR
         """, zone: newYork))
-        XCTAssertEqual(invite.start, instant(2026, 9, 15, 9, 0, in: newYork))
+        XCTAssertEqual(invite.start, .floating(DateComponents(year: 2026, month: 9, day: 15, hour: 9, minute: 0, second: 0)))
         XCTAssertNil(invite.timeZoneID)
     }
 
@@ -286,17 +298,38 @@ final class InviteParserTests: XCTestCase {
     // MARK: Join links
 
     func testJoinLinkIsFoundInLocationBeforeDescriptionAndTrimmed() {
-        let url = InviteParser.joinURL(
-            explicit: [],
-            searching: ["Zoom: https://us02web.zoom.us/j/123456789?pwd=abc.", "https://teams.microsoft.com/l/x"]
-        )
+        let url = InviteParser.joinURL(in: ["Zoom: https://us02web.zoom.us/j/123456789?pwd=abc.", "https://teams.microsoft.com/l/x"])
         XCTAssertEqual(url?.absoluteString, "https://us02web.zoom.us/j/123456789?pwd=abc", "the trailing period is not part of the link")
 
-        let none = InviteParser.joinURL(explicit: [], searching: ["See https://example.com/agenda for details"])
+        let none = InviteParser.joinURL(in: ["See https://example.com/agenda for details"])
         XCTAssertNil(none, "an ordinary link is not a join link")
+    }
 
-        let explicit = InviteParser.joinURL(explicit: ["https://teams.microsoft.com/l/meetup-join/abc"], searching: ["https://zoom.us/j/1"])
-        XCTAssertEqual(explicit?.host, "teams.microsoft.com")
+    func testAJoinLinkMustBeHTTPS() throws {
+        XCTAssertNil(InviteParser.joinURL(in: ["http://zoom.us/j/1"]), "an http Zoom link is not a join link")
+        let invite = try XCTUnwrap(parse("""
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:join@x
+        LOCATION:Zoom http://zoom.us/j/1
+        URL:https://teams.live.com/meet/9876
+        END:VEVENT
+        END:VCALENDAR
+        """))
+        XCTAssertEqual(invite.joinURL?.absoluteString, "https://teams.live.com/meet/9876", "a URL property is a join link")
+    }
+
+    func testAConferencePropertyComesBeforeTheLocation() throws {
+        let invite = try XCTUnwrap(parse("""
+        BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:join@x
+        LOCATION:https://zoom.us/j/1
+        X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/abc
+        END:VEVENT
+        END:VCALENDAR
+        """))
+        XCTAssertEqual(invite.joinURL?.host, "teams.microsoft.com")
     }
 
     // MARK: Text handling
@@ -304,7 +337,7 @@ final class InviteParserTests: XCTestCase {
     func testUnfoldingAndUnescaping() {
         XCTAssertEqual(InviteParser.unfold("A:1\r\n b\r\nC:2\r\n\tc\r\n\r\nD:3"), ["A:1b", "C:2c", "D:3"])
         XCTAssertEqual(InviteParser.unescape(#"one\, two\; three\\ four\nfive\N"#), "one, two; three\\ four\nfive\n".trimmingCharacters(in: .whitespacesAndNewlines))
-        XCTAssertEqual(InviteParser.unescape(#"a\qb"#), #"a\qb"#, "an unknown escape is kept verbatim")
+        XCTAssertEqual(InviteParser.unescape(#"a\qb"#), "aqb", "an unknown escape drops its backslash")
     }
 
     func testAColonInsideAQuotedParameterDoesNotEndTheName() throws {
@@ -317,48 +350,28 @@ final class InviteParserTests: XCTestCase {
 
     // MARK: Malformed input
 
-    func testGarbageAndAMissingUIDYieldNothing() {
+    func testGarbageYieldsNothing() {
         XCTAssertNil(parse("hello"))
         XCTAssertNil(parse(""))
-        XCTAssertNil(parse("""
+        XCTAssertNil(parse("BEGIN:VCALENDAR\nMETHOD:REQUEST\nEND:VCALENDAR"), "a calendar with no VEVENT is no invite")
+    }
+
+    func testAFileWithoutAUIDStillParses() throws {
+        let invite = try XCTUnwrap(parse("""
         BEGIN:VCALENDAR
         BEGIN:VEVENT
         SUMMARY:No identity
         DTSTART:20260915T090000Z
         END:VEVENT
         END:VCALENDAR
-        """), "a VEVENT without a UID can't be threaded, so it is nothing")
+        """))
+        XCTAssertEqual(invite.uid, "")
+        XCTAssertEqual(invite.summary, "No identity")
     }
 
-    func testATruncatedFileStillYieldsWhatItHas() throws {
+    func testAFileCutOffInsideItsEventIsNoInvite() {
         let truncated = String(outlookTeams.prefix(through: outlookTeams.range(of: "DTEND;TZID=Eastern Standard Time:20260915T150000")!.upperBound))
-        let invite = try XCTUnwrap(parse(truncated))
-        XCTAssertEqual(invite.summary, "Q3 Review; budget")
-        XCTAssertEqual(invite.end, instant(2026, 9, 15, 15, 0, in: newYork))
-        XCTAssertNil(invite.location, "cut off before LOCATION")
-    }
-
-    func testOnlyTheFirstVEVENTIsRead() throws {
-        let two = """
-        BEGIN:VCALENDAR
-        METHOD:REQUEST
-        BEGIN:VEVENT
-        UID:series@x
-        SUMMARY:Standup
-        DTSTART:20260915T090000Z
-        RRULE:FREQ=DAILY
-        END:VEVENT
-        BEGIN:VEVENT
-        UID:series@x
-        RECURRENCE-ID:20260916T090000Z
-        SUMMARY:Standup (moved)
-        DTSTART:20260916T100000Z
-        END:VEVENT
-        END:VCALENDAR
-        """
-        let invite = try XCTUnwrap(parse(two))
-        XCTAssertEqual(invite.summary, "Standup")
-        XCTAssertEqual(invite.recurrence, "Daily")
+        XCTAssertNil(parse(truncated), "an event is read only once it ends")
     }
 
     func testInviteRoundTripsThroughJSON() throws {
@@ -374,5 +387,142 @@ extension InviteParserTests {
         XCTAssertEqual(InviteParser.method(iCalendar: "BEGIN:VCALENDAR\r\nMETHOD:reply\r\nBEGIN:VEVENT\r\nUID:1\r\nEND:VEVENT\r\nEND:VCALENDAR"), "REPLY")
         XCTAssertNil(InviteParser.method(iCalendar: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:1\r\nEND:VEVENT\r\nEND:VCALENDAR"))
         XCTAssertNil(InviteParser.method(iCalendar: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nMETHOD:REQUEST\r\nEND:VEVENT\r\nEND:VCALENDAR"))
+    }
+}
+
+extension InviteParserTests {
+    private static let troop = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VTIMEZONE\r\nTZID:Central Standard Time\r\nBEGIN:STANDARD\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0500\r\nTZOFFSETTO:-0600\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=11\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:-0600\r\nTZOFFSETTO:-0500\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=2SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:troop-1\r\nDTSTAMP:20261101T120000Z\r\nSUMMARY:Troop committee\\, November\r\nDTSTART;TZID=Central Standard Time:20261115T190000\r\nDTEND;TZID=Central Standard Time:20261115T200000\r\nORGANIZER;CN=\"Harris, J.R.\":mailto:JR@example.com\r\nATTENDEE;CN=Ana Lopez;PARTSTAT=NEEDS-ACTION:mailto:Ana@Example.com\r\nATTENDEE:mailto:bo@example.com\r\nLOCATION:Room 4\r\nDESCRIPTION:Join here: https://teams.microsoft.com/l/meetup-join/abc\r\n 123 or call in.\r\nSEQUENCE:1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+
+    private func utc(_ text: String) -> Date {
+        let formatter = ISO8601DateFormatter()
+        return formatter.date(from: text)!
+    }
+
+    private func event(_ lines: String) -> String {
+        "BEGIN:VCALENDAR\nMETHOD:REQUEST\n\(lines)END:VCALENDAR\n"
+    }
+
+    private func read(_ text: String) -> Invite? {
+        InviteParser.parse(iCalendar: text, defaultTimeZone: berlin)
+    }
+
+    func testReadsAnInvitation() throws {
+        let invite = try XCTUnwrap(read(Self.troop))
+        XCTAssertEqual(invite.method, .request)
+        XCTAssertEqual(invite.summary, "Troop committee, November")
+        XCTAssertEqual(invite.organizer?.name, "Harris, J.R.")
+        XCTAssertEqual(invite.organizer?.address, "jr@example.com")
+        XCTAssertEqual(invite.location, "Room 4")
+        XCTAssertEqual(invite.joinURL?.absoluteString, "https://teams.microsoft.com/l/meetup-join/abc123")
+        XCTAssertNotNil(invite.start)
+        XCTAssertEqual(invite.sequence, 1)
+        XCTAssertEqual(invite.stamp, utc("2026-11-01T12:00:00Z"))
+        XCTAssertFalse(invite.isCancelled)
+        XCTAssertEqual(invite.ics, Self.troop, "the file is kept as given")
+    }
+
+    func testExchangeTimesResolveThroughTheirVTimezone() throws {
+        let invite = try XCTUnwrap(read(Self.troop))
+        XCTAssertEqual(invite.start, .at(utc("2026-11-16T01:00:00Z")))
+        XCTAssertEqual(invite.end, .at(utc("2026-11-16T02:00:00Z")))
+    }
+
+    func testUIDAttendeesAndOrganizerAddress() throws {
+        let invite = try XCTUnwrap(read(Self.troop))
+        XCTAssertEqual(invite.uid, "troop-1")
+        XCTAssertEqual(invite.attendees.count, 2)
+        XCTAssertEqual(invite.attendees[0].address, "ana@example.com")
+        XCTAssertEqual(invite.attendees[0].name, "Ana Lopez")
+        XCTAssertEqual(invite.attendees[0].status, .needsAction)
+        XCTAssertEqual(invite.attendees[1].address, "bo@example.com")
+        XCTAssertNil(invite.attendees[1].name)
+        XCTAssertNil(invite.attendees[1].status, "no PARTSTAT is no status")
+        XCTAssertNil(invite.answer(from: nil), "an invitation is no answer")
+    }
+
+    func testAnEmailParameterIsTheAddressOverMailto() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nORGANIZER;CN=Ana;EMAIL=Ana@Example.com:mailto:2_RELAY@imip.example.net\nATTENDEE;EMAIL=\"Bo@Example.com\";PARTSTAT=ACCEPTED:mailto:3_RELAY@imip.example.net\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:Cy@Example.com\nATTENDEE;email=Di@Example.com:mailto:4_RELAY@imip.example.net\nEND:VEVENT\n")))
+        XCTAssertEqual(invite.organizer?.address, "ana@example.com")
+        XCTAssertEqual(invite.organizer?.name, "Ana")
+        XCTAssertEqual(invite.attendees.map(\.address), ["bo@example.com", "cy@example.com", "di@example.com"])
+    }
+
+    func testOnlyALeadingMailtoIsStrippedIgnoringCase() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nORGANIZER:MAILTO:Ana@Example.com\nATTENDEE:Bo@Example.com\nATTENDEE:x-mailto:cy@example.com\nEND:VEVENT\n")))
+        XCTAssertEqual(invite.organizer?.address, "ana@example.com")
+        XCTAssertEqual(invite.attendees.map(\.address), ["bo@example.com", "x-mailto:cy@example.com"])
+    }
+
+    func testTheMasterIsTheVEventWithoutARecurrenceID() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261201T100000Z\nSUMMARY:Moved one\nDTSTART:20261201T110000Z\nEND:VEVENT\nBEGIN:VEVENT\nUID:a\nSUMMARY:The series\nDTSTART:20261124T100000Z\nEND:VEVENT\n")))
+        XCTAssertEqual(invite.summary, "The series")
+        XCTAssertNil(invite.recurrenceID)
+        XCTAssertEqual(invite.moreEvents, 0)
+    }
+
+    func testTheFirstEventIsTheMasterWhenAllAreOverrides() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261201T100000Z\nSUMMARY:One\nEND:VEVENT\nBEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261208T100000Z\nSUMMARY:Two\nEND:VEVENT\n")))
+        XCTAssertEqual(invite.summary, "One")
+    }
+
+    func testACancelledOccurrenceCarriesItsRecurrenceID() throws {
+        let invite = try XCTUnwrap(read("BEGIN:VCALENDAR\nMETHOD:CANCEL\nBEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20261201T100000Z\nSTATUS:CANCELLED\nSUMMARY:Weekly\nEND:VEVENT\nEND:VCALENDAR\n"))
+        XCTAssertTrue(invite.isCancelled)
+        XCTAssertEqual(invite.method, .cancel)
+        XCTAssertEqual(invite.recurrenceID, .at(utc("2026-12-01T10:00:00Z")))
+    }
+
+    func testAnAlarmInsideTheEventAddsNothing() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nSUMMARY:Real\nATTENDEE:mailto:ana@example.com\nBEGIN:VALARM\nACTION:EMAIL\nSUMMARY:Reminder\nATTENDEE:mailto:alarm@example.com\nEND:VALARM\nLOCATION:Room 4\nEND:VEVENT\n")))
+        XCTAssertEqual(invite.summary, "Real")
+        XCTAssertEqual(invite.attendees.count, 1)
+        XCTAssertEqual(invite.location, "Room 4")
+    }
+
+    func testPublishAndAMissingMethodAreEvents() throws {
+        let body = "BEGIN:VEVENT\nUID:a\nSUMMARY:Fair\nEND:VEVENT\n"
+        XCTAssertEqual(read("BEGIN:VCALENDAR\nMETHOD:PUBLISH\n\(body)END:VCALENDAR\n")?.method, .publish)
+        XCTAssertEqual(read("BEGIN:VCALENDAR\n\(body)END:VCALENDAR\n")?.method, .publish)
+        XCTAssertEqual(read("BEGIN:VCALENDAR\nMETHOD:REFRESH\n\(body)END:VCALENDAR\n")?.method, .request)
+    }
+
+    func testACounterIsAnAnswer() throws {
+        let invite = try XCTUnwrap(read("BEGIN:VCALENDAR\nMETHOD:COUNTER\nBEGIN:VEVENT\nUID:a\nATTENDEE;PARTSTAT=TENTATIVE:mailto:ana@example.com\nEND:VEVENT\nEND:VCALENDAR\n"))
+        XCTAssertEqual(invite.method, .counter)
+        XCTAssertTrue(invite.isAnswer)
+        XCTAssertEqual(invite.answer(from: nil)?.address, "ana@example.com")
+    }
+
+    func testASharedFileCountsItsOtherEvents() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nSUMMARY:One\nEND:VEVENT\nBEGIN:VEVENT\nUID:b\nSUMMARY:Two\nEND:VEVENT\nBEGIN:VEVENT\nUID:c\nSUMMARY:Three\nEND:VEVENT\n")))
+        XCTAssertEqual(invite.summary, "One")
+        XCTAssertEqual(invite.moreEvents, 2)
+    }
+
+    func testReadsAReplyAndACancellation() throws {
+        let reply = "BEGIN:VCALENDAR\nMETHOD:REPLY\nBEGIN:VEVENT\nATTENDEE;PARTSTAT=ACCEPTED;CN=Ana Lopez:mailto:ana@example.com\nSUMMARY:Lunch\nDTSTART:20261116T170000Z\nEND:VEVENT\nEND:VCALENDAR\n"
+        let invite = try XCTUnwrap(read(reply))
+        XCTAssertEqual(invite.uid, "")
+        let answer = try XCTUnwrap(invite.answer(from: nil))
+        XCTAssertEqual(answer.name, "Ana Lopez")
+        XCTAssertEqual(answer.status, .accepted)
+        XCTAssertTrue(try XCTUnwrap(read(reply.replacingOccurrences(of: "METHOD:REPLY", with: "METHOD:CANCEL"))).isCancelled)
+    }
+
+    func testTheAnswerIsTheFromLineElseTheFirstWithAStatus() throws {
+        let invite = try XCTUnwrap(read("BEGIN:VCALENDAR\nMETHOD:REPLY\nBEGIN:VEVENT\nUID:a\nATTENDEE:mailto:ana@example.com\nATTENDEE;PARTSTAT=DECLINED:mailto:bo@example.com\nATTENDEE;PARTSTAT=DELEGATED:mailto:cy@example.com\nEND:VEVENT\nEND:VCALENDAR\n"))
+        XCTAssertEqual(invite.answer(from: " CY@example.com ")?.status, .delegated)
+        XCTAssertEqual(invite.answer(from: "ana@example.com")?.address, "bo@example.com", "a From line without a status is passed over")
+        XCTAssertEqual(invite.answer(from: nil)?.address, "bo@example.com")
+    }
+
+    func testADTStampWithoutZIsIgnored() throws {
+        let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nDTSTAMP:20261101T120000\nEND:VEVENT\n")))
+        XCTAssertNil(invite.stamp)
+    }
+
+    func testIsAllDayFollowsTheStart() throws {
+        XCTAssertTrue(try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nDTSTART:20261126\nEND:VEVENT\n"))).isAllDay)
+        XCTAssertFalse(try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nDTSTART:20261126T100000Z\nEND:VEVENT\n"))).isAllDay)
     }
 }

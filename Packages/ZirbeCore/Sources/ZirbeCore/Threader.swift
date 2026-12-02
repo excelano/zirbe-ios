@@ -270,7 +270,7 @@ public enum Threader {
         // its updates, its cancellation, each attendee's answer) descends from
         // one synthetic ancestor keyed by the meeting's UID, whatever the mail
         // headers say. Outlook's updates carry no References at all.
-        if let invite = message.invite {
+        if let invite = message.invite, !invite.uid.isEmpty {
             chain.insert(invite.threadKey, at: 0)
         }
         return chain

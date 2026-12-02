@@ -28,14 +28,14 @@ public struct InviteResponse: Sendable, Hashable, Identifiable {
         case .accepted: "\(attendee.label) accepted"
         case .tentative: "\(attendee.label) might attend"
         case .declined: "\(attendee.label) declined"
-        case .needsAction, .other: "\(attendee.label) replied"
+        default: "\(attendee.label) replied"
         }
     }
 
     /// The answers in `messages`, oldest first.
     public static func responses(in messages: [Message]) -> [InviteResponse] {
         messages.compactMap { message in
-            guard let attendee = message.invite?.replyingAttendee else { return nil }
+            guard let attendee = message.invite?.answer(from: message.from?.address) else { return nil }
             return InviteResponse(messageID: message.id, attendee: attendee, date: message.date)
         }
         .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }

@@ -69,7 +69,7 @@ public struct Thread: Sendable, Hashable, Identifiable {
         let current = currentInviteMessageIDs
         return messages.filter { message in
             if message.isReaction || message.isInviteResponse { return false }
-            if let invite = message.invite { return current[invite.uid] == message.id }
+            if let invite = message.invite, !invite.uid.isEmpty { return current[invite.uid] == message.id }
             return true
         }
     }
@@ -81,7 +81,7 @@ public struct Thread: Sendable, Hashable, Identifiable {
     private var currentInviteMessageIDs: [String: String] {
         var best: [String: Message] = [:]
         for message in messages {
-            guard let invite = message.invite, !invite.isReply else { continue }
+            guard let invite = message.invite, !invite.isAnswer, !invite.uid.isEmpty else { continue }
             if let existing = best[invite.uid], let existingInvite = existing.invite,
                (existingInvite.sequence, existing.date ?? .distantPast) >= (invite.sequence, message.date ?? .distantPast) {
                 continue

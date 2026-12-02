@@ -47,6 +47,15 @@ final class ZoneTests: XCTestCase {
         XCTAssertEqual(zoned("20261202T130000", "america/chicago"), utc("2026-12-02T19:00"))
     }
 
+    func testADarwinAliasResolves() {
+        XCTAssertEqual(zoned("20261202T130000", "US/Pacific"), utc("2026-12-02T21:00"))
+    }
+
+    func testAnIANAZoneGapAndOverlap() {
+        XCTAssertEqual(zoned("20260308T023000", "America/Chicago"), utc("2026-03-08T08:30"), "a time in the gap takes the offset of the day before")
+        XCTAssertEqual(zoned("20261101T013000", "America/Chicago"), utc("2026-11-01T06:30"), "an ambiguous time takes the first offset")
+    }
+
     func testAWindowsZoneWithoutAVTimezone() {
         let cases = [
             ("Central Standard Time", "20261202T130000", "2026-12-02T19:00"),

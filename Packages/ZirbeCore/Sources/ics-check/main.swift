@@ -30,14 +30,16 @@ for path in paths {
         continue
     }
     guard let invite = InviteParser.parse(iCalendar: text) else {
-        print("   no invite (no VEVENT with a UID)")
+        print("   no invite (no VEVENT)")
         failures += 1
         continue
     }
     let zone = invite.timeZoneID.flatMap(TimeZone.init(identifier:)) ?? .current
     formatter.timeZone = zone
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
     let when: String
-    if let start = invite.start, let end = invite.end {
+    if let start = invite.start?.resolved(in: calendar), let end = invite.end?.resolved(in: calendar) {
         when = invite.isAllDay
             ? "\(formatter.string(from: start).components(separatedBy: " at ").first ?? "") (all day)"
             : "\(formatter.string(from: start)) to \(formatter.string(from: end)) \(zone.abbreviation() ?? zone.identifier)"
@@ -52,7 +54,7 @@ for path in paths {
     if let location = invite.location { print("   location:   \(location)") }
     if let organizer = invite.organizer { print("   organizer:  \(organizer.label) <\(organizer.address)>") }
     for attendee in invite.attendees {
-        print("   attendee:   \(attendee.label) <\(attendee.address)>  \(attendee.status)")
+        print("   attendee:   \(attendee.label) <\(attendee.address)>  \(attendee.status.map { "\($0)" } ?? "no status")")
     }
     if let url = invite.joinURL { print("   join:       \(url.absoluteString)") }
     if let description = invite.description {

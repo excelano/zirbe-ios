@@ -1,15 +1,6 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 //
-// Read an iCalendar (RFC 5545) body into an `Invite`. Pure and offline: line
-// unfolding, property parameters, text unescaping, the date forms (all-day,
-// floating, zoned by TZID, UTC), DTEND defaults from DURATION, attendees with
-// their answers, a readable rendering of RRULE, and a meeting join link from
-// the Microsoft, Google, and Zoom conventions. Outlook names time zones in
-// Windows form ("Eastern Standard Time"), so a Windows-to-Olson table rides
-// along (WindowsZones.swift). Never throws: an unreadable property is dropped, not fatal, and only a
-// VEVENT without a UID yields nothing, since nothing could be threaded by it.
-//
 // This lives in ZirbeCore rather than Klartext on purpose: Klartext admits a
 // thing only with two real consumers, and Blick reads meetings as typed Graph
 // fields, so today this has one. It moves if a second consumer appears.
@@ -18,89 +9,107 @@ import Foundation
 import Klartext
 
 public enum InviteParser {
-    /// Parse one iCalendar body. `defaultTimeZone` resolves floating times and
-    /// all-day dates, and any TZID the table can't name.
     public static func parse(iCalendar text: String, defaultTimeZone: TimeZone = .current) -> Invite? {
-        let lines = unfold(text)
-        var method: Invite.Method = .publish
-        var event: [ContentLine] = []
-        var inEvent = false
-        var depth: [String] = []
-
-        for line in lines {
-            guard let parsed = ContentLine(line) else { continue }
-            switch parsed.name {
-            case "BEGIN":
-                depth.append(parsed.value.uppercased())
-                if parsed.value.uppercased() == "VEVENT", event.isEmpty { inEvent = true }
-            case "END":
-                if parsed.value.uppercased() == "VEVENT", inEvent {
-                    inEvent = false
-                    // Only the first VEVENT is read; a later one is a recurrence
-                    // exception, out of scope for now.
-                    depth.removeLast()
-                    continue
-                }
-                if !depth.isEmpty { depth.removeLast() }
-            case "METHOD" where depth == ["VCALENDAR"]:
-                method = Invite.Method(raw: parsed.value)
+        var methodText: String?
+        var zoneLines: [ContentLine] = []
+        var events: [[ContentLine]] = []
+        var event: [ContentLine]?
+        var inZone = false
+        var nested = 0
+        for raw in unfold(text) {
+            guard let line = ContentLine(raw) else { continue }
+            switch (line.name, line.value.trimmingCharacters(in: .whitespaces).uppercased()) {
+            case ("BEGIN", "VEVENT") where event == nil:
+                event = []
+            case ("END", "VEVENT") where nested == 0:
+                if let event { events.append(event) }
+                event = nil
+            case ("BEGIN", _) where event != nil:
+                nested += 1
+            case ("END", _) where event != nil:
+                nested = max(nested - 1, 0)
+            case _ where nested > 0:
+                break
+            case ("BEGIN", "VTIMEZONE") where event == nil:
+                inZone = true
+                zoneLines.append(line)
+            case ("END", "VTIMEZONE") where inZone:
+                inZone = false
+                zoneLines.append(line)
+            case _ where inZone:
+                zoneLines.append(line)
+            case ("METHOD", _) where event == nil:
+                methodText = line.value
             default:
-                if inEvent, depth.last == "VEVENT" { event.append(parsed) }
+                event?.append(line)
             }
         }
+        guard let master = events.first(where: { !$0.contains { $0.name == "RECURRENCE-ID" } }) ?? events.first else { return nil }
+        let zones = ZoneRules.read(zoneLines)
+        let uids = Set(events.map { $0.first { $0.name == "UID" }?.value.trimmingCharacters(in: .whitespaces) ?? "" })
+        return read(master, method: Invite.Method(raw: methodText), zones: zones, defaultTimeZone: defaultTimeZone, moreEvents: uids.count - 1, ics: text)
+    }
 
-        guard let uid = event.first(where: { $0.name == "UID" })?.value.trimmingCharacters(in: .whitespaces),
-              !uid.isEmpty else { return nil }
-
+    private static func read(_ event: [ContentLine], method: Invite.Method, zones: ZoneRules, defaultTimeZone: TimeZone, moreEvents: Int, ics: String) -> Invite {
         func first(_ name: String) -> ContentLine? { event.first { $0.name == name } }
         func property(_ name: String) -> String? {
             first(name).map { unescape($0.value) }.flatMap { $0.isEmpty ? nil : $0 }
         }
+        func moment(_ line: ContentLine?) -> Moment? {
+            guard let line else { return nil }
+            let isDate = line.params["VALUE"]?.uppercased() == "DATE" || line.value.trimmingCharacters(in: .whitespaces).count == 8
+            return resolve(line.value, tzid: line.params["TZID"], isDate: isDate, zones: zones)
+        }
 
-        let startLine = first("DTSTART")
-        let isAllDay = startLine?.params["VALUE"]?.uppercased() == "DATE"
-            || (startLine.map { $0.value.count == 8 } ?? false)
-        let (start, zoneID) = startLine.map { date(from: $0, allDay: isAllDay, defaultZone: defaultTimeZone) } ?? (nil, nil)
-        let zone = zoneID.flatMap(TimeZone.init(identifier:)) ?? defaultTimeZone
-
-        var end: Date?
-        if let endLine = first("DTEND") {
-            end = date(from: endLine, allDay: isAllDay, defaultZone: defaultTimeZone).0
-        } else if let start {
+        let start = moment(first("DTSTART"))
+        let zoneID = first("DTSTART")?.params["TZID"].flatMap(timeZone(named:))?.identifier
+        var end = moment(first("DTEND"))
+        if end == nil, let start {
             if let duration = first("DURATION").flatMap({ self.duration($0.value) }) {
-                end = start.addingTimeInterval(duration)
-            } else if isAllDay {
-                end = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1, to: start)
+                end = shifted(start, by: duration)
+            } else if case .day = start {
+                end = shifted(start, by: 86_400)
             } else {
                 end = start
             }
         }
+        var stamp: Date?
+        if let line = first("DTSTAMP"), case .at(let date) = resolve(line.value, tzid: nil, isDate: false, zones: zones) {
+            stamp = date
+        }
 
-        let organizer = first("ORGANIZER").flatMap(attendee)
-        let attendees = event.filter { $0.name == "ATTENDEE" }.compactMap(attendee)
         let location = property("LOCATION")
         let description = property("DESCRIPTION")
             ?? first("X-ALT-DESC").map { Klartext.plainText(fromHTML: unescape($0.value)) }
                 .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-        let status = first("STATUS")?.value.uppercased()
+        var linkSources: [String] = []
+        for line in event {
+            switch line.name {
+            case "URL", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-GOOGLE-CONFERENCE": linkSources.insert(unescape(line.value), at: 0)
+            case "LOCATION", "DESCRIPTION": linkSources.append(unescape(line.value))
+            default: break
+            }
+        }
 
         return Invite(
-            uid: uid,
+            uid: first("UID")?.value.trimmingCharacters(in: .whitespaces) ?? "",
+            recurrenceID: moment(first("RECURRENCE-ID")),
+            stamp: stamp,
             sequence: first("SEQUENCE").flatMap { Int($0.value.trimmingCharacters(in: .whitespaces)) } ?? 0,
             method: method,
             summary: property("SUMMARY"),
             start: start,
             end: end,
-            isAllDay: isAllDay,
             timeZoneID: zoneID,
             location: location,
-            organizer: organizer,
-            attendees: attendees,
-            recurrence: first("RRULE").flatMap { recurrence($0.value, zone: zone) },
-            joinURL: joinURL(explicit: [first("X-MICROSOFT-SKYPETEAMSMEETINGURL"), first("X-GOOGLE-CONFERENCE")].compactMap { $0?.value },
-                             searching: [location, description].compactMap { $0 }),
+            organizer: first("ORGANIZER").map(person),
+            attendees: event.filter { $0.name == "ATTENDEE" }.map(person),
+            recurrence: first("RRULE").flatMap { recurrence($0.value, zone: zoneID.flatMap(TimeZone.init(identifier:)) ?? defaultTimeZone) },
+            joinURL: joinURL(in: linkSources),
             description: description,
-            isCancelled: method == .cancel || status == "CANCELLED"
+            isCancelled: method == .cancel || first("STATUS")?.value.trimmingCharacters(in: .whitespaces).uppercased() == "CANCELLED",
+            moreEvents: moreEvents,
+            ics: ics
         )
     }
 
@@ -191,44 +200,17 @@ public enum InviteParser {
         var result = ""
         var iterator = value.makeIterator()
         while let ch = iterator.next() {
-            guard ch == "\\", let next = iterator.next() else { result.append(ch); continue }
-            switch next {
-            case "n", "N": result.append("\n")
-            case ",", ";", "\\": result.append(next)
-            default: result.append("\\"); result.append(next)
+            guard ch == "\\" else { result.append(ch); continue }
+            switch iterator.next() {
+            case "n"?, "N"?: result.append("\n")
+            case let next?: result.append(next)
+            case nil: break
             }
         }
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: Dates
-
-    /// A date property's instant and the Olson zone it was resolved in (nil for
-    /// UTC and for floating or all-day values resolved in the default zone).
-    private static func date(from line: ContentLine, allDay: Bool, defaultZone: TimeZone) -> (Date?, String?) {
-        let raw = line.value.trimmingCharacters(in: .whitespaces)
-        let digits = raw.filter(\.isNumber)
-        guard digits.count >= 8,
-              let year = Int(digits.prefix(4)), let month = Int(digits.dropFirst(4).prefix(2)),
-              let day = Int(digits.dropFirst(6).prefix(2)) else { return (nil, nil) }
-        var components = DateComponents(year: year, month: month, day: day)
-        if !allDay, digits.count >= 14 {
-            components.hour = Int(digits.dropFirst(8).prefix(2))
-            components.minute = Int(digits.dropFirst(10).prefix(2))
-            components.second = Int(digits.dropFirst(12).prefix(2))
-        }
-        var zone = defaultZone
-        var zoneID: String?
-        if raw.hasSuffix("Z"), !allDay {
-            zone = TimeZone(identifier: "UTC")!
-        } else if let tzid = line.params["TZID"], let resolved = timeZone(named: tzid) {
-            zone = resolved
-            zoneID = resolved.identifier
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return (calendar.date(from: components), zoneID)
-    }
 
     /// A date property's value as the invitation meant it: UTC as written, a
     /// day for a date value, an instant in a named or file-defined zone, and
@@ -247,6 +229,25 @@ public enum InviteParser {
         guard !name.isEmpty else { return .floating(wall) }
         let instant = timeZone(named: name).flatMap { zoneInstant(wall, in: $0) } ?? zones.instant(wall, tzid: name)
         return instant.map(Moment.at) ?? .floating(wall)
+    }
+
+    private static func shifted(_ moment: Moment, by seconds: TimeInterval) -> Moment? {
+        switch moment {
+        case .at(let date):
+            return .at(date.addingTimeInterval(seconds))
+        case .day(let components):
+            return shiftedWall(components, by: seconds).map { Moment.day(DateComponents(year: $0.year, month: $0.month, day: $0.day)) }
+        case .floating(let components):
+            return shiftedWall(components, by: seconds).map(Moment.floating)
+        }
+    }
+
+    private static func shiftedWall(_ components: DateComponents, by seconds: TimeInterval) -> DateComponents? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        guard let date = calendar.date(from: components) else { return nil }
+        let moved = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date.addingTimeInterval(seconds))
+        return DateComponents(year: moved.year, month: moved.month, day: moved.day, hour: moved.hour, minute: moved.minute, second: moved.second)
     }
 
     private static func zoneInstant(_ wall: DateComponents, in zone: TimeZone) -> Date? {
@@ -283,7 +284,7 @@ public enum InviteParser {
     )
 
     private static func ianaZone(_ name: String) -> TimeZone? {
-        ianaZones[name.lowercased()].flatMap { TimeZone(identifier: $0) }
+        ianaZones[name.lowercased()].flatMap { TimeZone(identifier: $0) } ?? TimeZone(identifier: name)
     }
 
     /// An RFC 5545 DURATION (`P1DT2H30M`, `PT45M`, `P2W`) in seconds.
@@ -315,15 +316,14 @@ public enum InviteParser {
 
     // MARK: People
 
-    private static func attendee(_ line: ContentLine) -> Invite.Attendee? {
-        var address = line.value.trimmingCharacters(in: .whitespaces)
-        if let range = address.range(of: "mailto:", options: .caseInsensitive) { address = String(address[range.upperBound...]) }
-        guard !address.isEmpty else { return nil }
-        let name = line.params["CN"].flatMap { $0.isEmpty || $0.caseInsensitiveCompare(address) == .orderedSame ? nil : $0 }
+    private static func person(_ line: ContentLine) -> Invite.Attendee {
+        let email = line.params["EMAIL"]?.trimmingCharacters(in: .whitespaces) ?? ""
+        var address = email.isEmpty ? line.value.trimmingCharacters(in: .whitespaces) : email
+        if address.prefix(7).lowercased() == "mailto:" { address = String(address.dropFirst(7)) }
         return Invite.Attendee(
-            name: name,
-            address: address,
-            status: line.params["PARTSTAT"].map(Invite.ParticipationStatus.init(raw:)) ?? .needsAction
+            name: line.params["CN"],
+            address: address.trimmingCharacters(in: .whitespaces),
+            status: line.params["PARTSTAT"].map(Invite.ParticipationStatus.init(raw:))
         )
     }
 
@@ -370,7 +370,8 @@ public enum InviteParser {
 
         if let count = fields["COUNT"].flatMap(Int.init) {
             text += count == 1 ? ", once" : ", \(count) times"
-        } else if let until = fields["UNTIL"], let date = ContentLine("UNTIL:\(until)").flatMap({ self.date(from: $0, allDay: until.count == 8, defaultZone: zone).0 }) {
+        } else if let until = fields["UNTIL"],
+                  let date = resolve(until, tzid: nil, isDate: until.count == 8, zones: ZoneRules.read([]))?.resolved(in: calendar(in: zone)) {
             let formatter = DateFormatter()
             formatter.dateStyle = .medium
             formatter.timeStyle = .none
@@ -378,6 +379,12 @@ public enum InviteParser {
             text += " until \(formatter.string(from: date))"
         }
         return text
+    }
+
+    private static func calendar(in zone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar
     }
 
     private static func weekdayName(_ code: String) -> String? {
@@ -417,13 +424,8 @@ public enum InviteParser {
 
     private static let meetingHosts = ["teams.microsoft.com", "teams.live.com", "zoom.us", "meet.google.com", "webex.com", "gotomeeting.com"]
 
-    /// An explicit conference property wins; else the first meeting-host URL in
-    /// the searched texts (location before description).
-    static func joinURL(explicit: [String], searching texts: [String]) -> URL? {
-        for value in explicit {
-            if let url = URL(string: value.trimmingCharacters(in: .whitespaces)), url.scheme != nil { return url }
-        }
-        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>"']+"#) else { return nil }
+    static func joinURL(in texts: [String]) -> URL? {
+        guard let regex = try? NSRegularExpression(pattern: #"https://[^\s<>"']+"#, options: .caseInsensitive) else { return nil }
         for text in texts {
             for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 guard let range = Range(match.range, in: text) else { continue }
@@ -439,13 +441,13 @@ public enum InviteParser {
 }
 
 extension Invite.Method {
-    init(raw: String) {
-        switch raw.trimmingCharacters(in: .whitespaces).uppercased() {
-        case "REQUEST": self = .request
+    init(raw: String?) {
+        switch raw?.trimmingCharacters(in: .whitespaces).uppercased() {
+        case nil, "PUBLISH": self = .publish
         case "CANCEL": self = .cancel
         case "REPLY": self = .reply
-        case "PUBLISH", "": self = .publish
-        case let other: self = .other(other)
+        case "COUNTER": self = .counter
+        default: self = .request
         }
     }
 }
@@ -457,6 +459,7 @@ extension Invite.ParticipationStatus {
         case "ACCEPTED": self = .accepted
         case "TENTATIVE": self = .tentative
         case "DECLINED": self = .declined
+        case "DELEGATED": self = .delegated
         case let other: self = .other(other)
         }
     }

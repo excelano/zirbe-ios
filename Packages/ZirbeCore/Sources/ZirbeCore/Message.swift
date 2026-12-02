@@ -123,7 +123,7 @@ public struct Message: Sendable, Hashable, Identifiable {
 
     /// Whether this message answers a meeting invitation (an attendee's accept,
     /// tentative, or decline), shown as a line in the conversation, not a bubble.
-    public var isInviteResponse: Bool { invite?.isReply ?? false }
+    public var isInviteResponse: Bool { invite?.isAnswer ?? false }
 
     /// Whether this message is a reaction (tapback) rather than a chat message.
     public var isReaction: Bool { reaction != nil }

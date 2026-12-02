@@ -102,8 +102,8 @@ struct InviteCard: View {
     /// to 12:45 PM", "Tue, Sep 15 (all day)", or a two-day span. A meeting with
     /// no time reads as such rather than as a blank.
     static func timeRange(for invite: Invite, now: Date = .now, calendar: Calendar = .current) -> String {
-        guard let start = invite.start else { return "No time set" }
-        let end = invite.end ?? start
+        guard let start = invite.start?.resolved(in: calendar) else { return "No time set" }
+        let end = invite.end?.resolved(in: calendar) ?? start
         let sameYear = calendar.component(.year, from: start) == calendar.component(.year, from: now)
         let day: Date.FormatStyle = sameYear
             ? .dateTime.weekday(.abbreviated).month(.abbreviated).day()

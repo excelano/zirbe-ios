@@ -192,7 +192,7 @@ public enum DemoData {
         func invite(sequence: Int, method: Invite.Method = .request, offset: TimeInterval = 0, attendees: [Invite.Attendee] = []) -> Invite {
             Invite(
                 uid: "cabin-call-2026@hey.com", sequence: sequence, method: method, summary: planning,
-                start: start.addingTimeInterval(offset), end: start.addingTimeInterval(offset + 30 * 60),
+                start: .at(start.addingTimeInterval(offset)), end: .at(start.addingTimeInterval(offset + 30 * 60)),
                 location: "Video call",
                 organizer: Invite.Attendee(name: "Priya Menon", address: priya.address, status: .accepted),
                 attendees: attendees.isEmpty ? [
