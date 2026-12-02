@@ -18,6 +18,7 @@ extension Message {
             references: envelope.references,
             subject: envelope.subject,
             from: AddressParser.parseList(envelope.from).first,
+            replyTo: envelope.replyTo.flatMap(AddressParser.parseList),
             to: envelope.to.flatMap(AddressParser.parseList),
             cc: envelope.cc.flatMap(AddressParser.parseList),
             date: envelope.date,

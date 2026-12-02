@@ -46,6 +46,21 @@ final class ReplyTests: XCTestCase {
         XCTAssertEqual(cc.map(\.address), ["r@x.com"])
     }
 
+    func testReplyAllGoesToReplyToInPlaceOfTheSender() {
+        var m = message(id: "<a@x>", from: "forms@site.example", to: ["me@x.com"], minutes: 0)
+        m.replyTo = [participant("visitor@x.com", "Visitor")]
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        XCTAssertEqual(to.map(\.address), ["visitor@x.com"])
+        XCTAssertEqual(cc, [])
+    }
+
+    func testReplyAllIgnoresAReplyToNamingOnlyTheAccount() {
+        var m = message(id: "<a@x>", from: "p@x.com", to: ["me@x.com"], minutes: 0)
+        m.replyTo = [participant("ME@x.com")]
+        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        XCTAssertEqual(to.map(\.address), ["p@x.com"])
+    }
+
     func testReplyAllDedupesAcrossToAndCcWithToWinning() {
         // q is on both To and Cc; it should appear once, on To.
         let m = message(id: "<a@x>", from: "p@x.com", to: ["q@x.com"], cc: ["q@x.com", "r@x.com"], minutes: 0)

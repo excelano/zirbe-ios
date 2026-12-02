@@ -603,6 +603,20 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(summary?.isUnread, true)
     }
 
+    func testAReplyGoesToTheReplyToTheSyncStored() async throws {
+        var notice = incoming("New submission", id: "<a@x>", from: "Forms <forms@site.example>")
+        notice.replyTo = ["Visitor <visitor@x.com>"]
+        await server.add(notice)
+        let synced = try await sync.syncInbox(login: login)
+        let id = try XCTUnwrap(synced.first?.id)
+
+        let loaded = try await sync.loadConversation(id: id, login: login)
+        let thread = try XCTUnwrap(loaded)
+
+        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread, as: account)
+        XCTAssertEqual(to.map(\.address), ["visitor@x.com"])
+    }
+
     func testSetFlaggedReachesEveryFolderTheThreadSpans() async throws {
         let thread = try await seedThreadAcrossTwoFolders()
 

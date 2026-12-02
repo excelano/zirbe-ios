@@ -33,6 +33,8 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var references: [String]
     public var subject: String?
     public var from: Participant?
+    /// `Reply-To`: where the sender asks replies to go, in place of `from`.
+    public var replyTo: [Participant]
     public var to: [Participant]
     public var cc: [Participant]
     public var date: Date?
@@ -79,6 +81,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         references: [String] = [],
         subject: String? = nil,
         from: Participant? = nil,
+        replyTo: [Participant] = [],
         to: [Participant] = [],
         cc: [Participant] = [],
         date: Date? = nil,
@@ -102,6 +105,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.references = references
         self.subject = subject
         self.from = from
+        self.replyTo = replyTo
         self.to = to
         self.cc = cc
         self.date = date

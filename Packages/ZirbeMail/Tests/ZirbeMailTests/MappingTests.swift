@@ -23,6 +23,7 @@ final class MappingTests: XCTestCase {
             uid: UID(42),
             subject: "Re: Plan",
             from: "Pat <pat@x.com>",
+            replyTo: ["Visitor <visitor@x.com>"],
             to: ["me@x.com", "sam@x.com"],
             cc: ["cc@x.com"],
             date: date,
@@ -40,6 +41,7 @@ final class MappingTests: XCTestCase {
         XCTAssertEqual(envelope.from, "Pat <pat@x.com>")
         XCTAssertEqual(envelope.to, ["me@x.com", "sam@x.com"])
         XCTAssertEqual(envelope.cc, ["cc@x.com"])
+        XCTAssertEqual(envelope.replyTo, ["Visitor <visitor@x.com>"])
         XCTAssertEqual(envelope.date, date)
         XCTAssertEqual(envelope.messageID, "<b@x>")
         XCTAssertEqual(envelope.inReplyTo, "<a@x>")

@@ -54,6 +54,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     var unsubscribe: [String]?
     /// The message's kinds as raw values in `MessageKind` order; nil when it has none.
     var kinds: [String]?
+    /// `Reply-To`, as JSON; nil when the message names none.
+    var replyTo: [Participant]?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
         self.id = message.id
@@ -82,6 +84,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.mailingList = message.mailingList
         self.unsubscribe = message.unsubscribe.isEmpty ? nil : message.unsubscribe
         self.kinds = message.kinds.isEmpty ? nil : MessageKind.allCases.filter(message.kinds.contains).map(\.rawValue)
+        self.replyTo = message.replyTo.isEmpty ? nil : message.replyTo
         self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
     }
@@ -125,6 +128,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             references: referenceIDs,
             subject: subject,
             from: fromAddress.map { Participant(address: $0, displayName: fromName) },
+            replyTo: replyTo ?? [],
             to: toParticipants,
             cc: ccParticipants,
             date: date,
@@ -1975,6 +1979,12 @@ public final class MailStore: @unchecked Sendable {
             }
             try db.execute(sql: "INSERT OR IGNORE INTO inviteRebuild (accountID, id) SELECT accountID, id FROM message WHERE invite IS NOT NULL")
             try db.execute(sql: "UPDATE message SET invite = NULL WHERE invite IS NOT NULL")
+        }
+        migrator.registerMigration("v33-message-reply-to") { db in
+            // Filled as the sync re-fetches each folder's recent envelopes.
+            try db.alter(table: "message") { t in
+                t.add(column: "replyTo", .text)
+            }
         }
         return migrator
     }()

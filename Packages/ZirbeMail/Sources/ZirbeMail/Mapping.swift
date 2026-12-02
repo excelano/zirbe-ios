@@ -14,6 +14,7 @@ extension MailEnvelope {
             uid: info.uid?.value,
             subject: info.subject,
             from: info.from,
+            replyTo: info.replyTo,
             to: info.to,
             cc: info.cc,
             // Some automated senders (E*TRADE's alerts) omit the Date header;

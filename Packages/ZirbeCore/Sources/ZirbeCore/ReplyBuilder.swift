@@ -13,7 +13,8 @@ public enum ReplyBuilder {
     /// The recipients of a reply-all into `thread`, sent as `account`.
     ///
     /// To keeps the latest message's sender together with its To recipients; Cc
-    /// keeps its Cc. The account's own address is removed from both (you don't
+    /// keeps its Cc. When that message names a `Reply-To` other than the account's
+    /// own addresses, those addresses take the sender's place. The account's own address is removed from both (you don't
     /// reply to yourself), and no address appears twice, with To winning over Cc.
     /// In a mailing list's conversation the reply goes to the list's posting
     /// address instead. Returns empty lists for an empty thread.
@@ -28,7 +29,9 @@ public enum ReplyBuilder {
         var placed = account.ownAddresses
 
         var to: [Participant] = []
-        for p in ([latest.from].compactMap { $0 } + latest.to) where placed.insert(p.address).inserted {
+        let replyTo = latest.replyTo.filter { !account.owns($0.address) }
+        let answering = replyTo.isEmpty ? [latest.from].compactMap { $0 } : replyTo
+        for p in (answering + latest.to) where placed.insert(p.address).inserted {
             to.append(p)
         }
         var cc: [Participant] = []

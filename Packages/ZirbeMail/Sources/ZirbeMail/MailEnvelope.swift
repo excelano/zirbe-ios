@@ -119,6 +119,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
     public var uid: UInt32?
     public var subject: String?
     public var from: String?
+    /// `Reply-To`: where the sender asks replies to go, raw like `to`.
+    public var replyTo: [String]
     public var to: [String]
     public var cc: [String]
     public var date: Date?
@@ -164,6 +166,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         uid: UInt32? = nil,
         subject: String? = nil,
         from: String? = nil,
+        replyTo: [String] = [],
         to: [String] = [],
         cc: [String] = [],
         date: Date? = nil,
@@ -185,6 +188,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         self.uid = uid
         self.subject = subject
         self.from = from
+        self.replyTo = replyTo
         self.to = to
         self.cc = cc
         self.date = date
