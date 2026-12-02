@@ -184,8 +184,7 @@ public actor MailEngine {
                 let structure: [MessagePart]
                 do {
                     structure = try await self.server.fetchStructure(uid)
-                } catch {
-                    guard case IMAPError.fetchFailed = error, await self.server.isConnected else { throw error }
+                } catch IMAPError.fetchFailed(let reason) where reason == "No body structure received" {
                     continue
                 }
                 candidates.append((
