@@ -114,6 +114,13 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(shapes(threads), [["<root>", "<r>"]])
     }
 
+    func testAReactionToAMessageNotHeldMakesNoConversation() {
+        let other = msg(id: "<x>", from: "ana@x.com", to: [me], minutes: 0)
+        let thumbs = msg(id: "<r>", inReplyTo: "<gone>", references: ["<gone>"], from: "peter@x.com", to: [me], minutes: 1, reaction: "👍")
+
+        XCTAssertEqual(shapes(Threader.thread([other, thumbs], ownAddresses: [me])), [["<x>"]])
+    }
+
     func testAnAddressOfMineIsNotSomeoneAReplyCanLeaveOut() {
         let shared = "hello@x.org"
         let a = msg(id: "<a>", from: "ilyas@x.com", to: [shared], minutes: 0)

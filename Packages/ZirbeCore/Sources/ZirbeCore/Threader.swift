@@ -36,6 +36,10 @@ public enum Threader {
         mergeBySubject: Bool = false,
         sentMailbox: String? = nil
     ) -> [Thread] {
+        let ids = Set(messages.compactMap(\.messageID))
+        let messages = messages.filter { message in
+            !message.isReaction || message.inReplyTo.map(ids.contains) == true
+        }
         let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages))
         let forest = buildForest(rest, events: events)
         var roots = prune(forest, isRoot: true)

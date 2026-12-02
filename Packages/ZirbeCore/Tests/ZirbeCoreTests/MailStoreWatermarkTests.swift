@@ -154,12 +154,15 @@ final class MailStoreWatermarkTests: XCTestCase {
         let store = try MailStore()
         let acct = account()
         try await store.upsert(acct)
+        let target = msg(id: "<t@x>", uid: 3, subject: "T", seen: true)
         var reaction = msg(id: "<r@x>", uid: 1, subject: "R")
+        reaction.inReplyTo = "<t@x>"
         reaction.reaction = "\u{1F44D}"
         reaction.kinds = [.reactions]
         var withdrawal = msg(id: "<w@x>", uid: 2, subject: "W")
+        withdrawal.inReplyTo = "<t@x>"
         withdrawal.reaction = ""
-        try await store.save([reaction, withdrawal], accountID: acct.id, mailboxName: "INBOX")
+        try await store.save([reaction, withdrawal, target], accountID: acct.id, mailboxName: "INBOX")
         try await store.rethread(accountID: acct.id)
         let arrivals = try await store.unnotifiedInboxArrivals(accountID: acct.id)
         XCTAssertEqual(arrivals.map(\.subject), ["R"])
@@ -180,5 +183,25 @@ final class MailStoreWatermarkTests: XCTestCase {
 
         let unread = try await store.unreadInboxItems(accountID: acct.id)
         XCTAssertEqual(unread.map(\.subject), ["A"])
+    }
+
+    func testAReactionToAMessageNotHeldStaysQuiet() async throws {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+        var reaction = msg(id: "<r@x>", uid: 1, subject: "Re: Gone")
+        reaction.inReplyTo = "<gone@x>"
+        reaction.references = ["<gone@x>"]
+        reaction.reaction = "\u{1F44D}"
+        reaction.kinds = [.reactions]
+        try await store.save([reaction, msg(id: "<a@x>", uid: 2, subject: "A")], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+
+        let arrivals = try await store.unnotifiedInboxArrivals(accountID: acct.id)
+        XCTAssertEqual(arrivals.map(\.subject), ["A"])
+        let unread = try await store.unreadInboxItems(accountID: acct.id)
+        XCTAssertEqual(unread.map(\.subject), ["A"])
+        let threads = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertEqual(threads.map(\.subject), ["A"])
     }
 }

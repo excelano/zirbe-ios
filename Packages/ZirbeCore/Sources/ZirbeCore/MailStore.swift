@@ -1376,10 +1376,12 @@ public final class MailStore: @unchecked Sendable {
             db,
             sql: """
                 SELECT threadID, fromName, fromAddress, subject, kinds, reaction, flags FROM message
-                WHERE accountID = ? AND mailboxName = ? AND uid > ? AND (reaction IS NULL OR reaction != '')
+                WHERE accountID = ? AND mailboxName = ? AND uid > ?
+                AND (reaction IS NULL OR (reaction != '' AND inReplyTo IN
+                    (SELECT messageID FROM message WHERE accountID = ? AND messageID IS NOT NULL)))
                 ORDER BY uid
                 """,
-            arguments: [accountID, inboxMailbox, watermark]
+            arguments: [accountID, inboxMailbox, watermark, accountID]
         )
         .filter { !$0.flags.contains(.seen) }
         .map { row in
