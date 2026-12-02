@@ -1,53 +1,44 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
-//
-// A meeting invitation as a card inside its bubble, in the three-row shape
-// Blick's meeting card uses: a calendar icon with the time range, the title,
-// then who it's with, plus a location line, a Join button when there is a
-// link, and an Add to Calendar action. A badge says when the card is an update
-// or a cancellation. The message's own text, if any, still shows under it.
 
 import SwiftUI
 import ZirbeCore
 
 struct InviteCard: View {
     let invite: Invite
+    let card: MeetingCard
+    let relayedBy: String?
+    let mainAddress: String
     let isOwn: Bool
+    let details: Binding<Bool>?
     let onAddToCalendar: () -> Void
+
+    @State private var openingFile = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let (text, style) = heading {
+                Text(text)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(style)
+            }
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(primary)
+                .strikethrough(cancelling)
+            if live && invite.method == .publish && invite.moreEvents > 0 {
+                Text("and \(invite.moreEvents) more")
+                    .font(.caption)
+                    .foregroundStyle(muted)
+            }
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: invite.isCancelled ? "calendar.badge.minus" : "calendar")
-                    .foregroundStyle(invite.isCancelled ? AnyShapeStyle(.red) : accent)
+                Image(systemName: cancelling ? "calendar.badge.minus" : "calendar")
+                    .foregroundStyle(cancelling ? AnyShapeStyle(.red) : accent)
                 Text(InviteCard.timeRange(for: invite))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(muted)
-                    .strikethrough(invite.isCancelled)
+                    .strikethrough(cancelling)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(invite.isCancelled ? Color.red.opacity(0.18) : Color.accentColor.opacity(0.18)))
-                        .foregroundStyle(invite.isCancelled ? AnyShapeStyle(.red) : accent)
-                }
-            }
-            Text(invite.summary?.isEmpty == false ? invite.summary! : "Meeting")
-                .font(.headline)
-                .foregroundStyle(primary)
-                .strikethrough(invite.isCancelled)
-            if let organizer = invite.organizer {
-                Text("with \(organizer.label)")
-                    .font(.subheadline)
-                    .foregroundStyle(muted)
-            }
-            if let recurrence = invite.recurrence {
-                Label(recurrence, systemImage: "repeat")
-                    .font(.caption)
-                    .foregroundStyle(muted)
             }
             if let location = invite.location, !location.isEmpty {
                 Label(location, systemImage: "mappin.and.ellipse")
@@ -55,29 +46,36 @@ struct InviteCard: View {
                     .foregroundStyle(muted)
                     .lineLimit(2)
             }
-            if !invite.isCancelled {
-                VStack(spacing: 8) {
-                    if let url = invite.joinURL {
-                        Link(destination: url) {
-                            Label("Join", systemImage: "video.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 7)
-                                .background(Capsule().fill(Color.accentColor))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    Button(action: onAddToCalendar) {
-                        Label("Add to Calendar", systemImage: "calendar.badge.plus")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(isOwn ? Color.white.opacity(0.22) : Color(.tertiarySystemFill)))
-                            .foregroundStyle(primary)
-                    }
-                    .buttonStyle(.plain)
+            if let recurrence = invite.recurrence {
+                Label(recurrence, systemImage: "repeat")
+                    .font(.caption)
+                    .foregroundStyle(muted)
+            }
+            if let organizer = invite.organizer {
+                Text(relayedBy.map { "From \(organizer.label) via \($0)" } ?? "From \(organizer.label)")
+                    .font(.subheadline)
+                    .foregroundStyle(muted)
+            }
+            if let alias = card.invitedAs {
+                Text("To \(alias)")
+                    .font(.subheadline)
+                    .foregroundStyle(muted)
+            }
+            if let answer, live, !cancelling {
+                Text(answer)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(primary)
+            }
+            if live { actions.padding(.top, 4) }
+            if let details {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { details.wrappedValue.toggle() }
+                } label: {
+                    Text(details.wrappedValue ? "Hide details" : "Details")
+                        .font(.caption)
+                        .foregroundStyle(muted)
                 }
-                .padding(.top, 4)
+                .buttonStyle(.plain)
             }
         }
         .padding(10)
@@ -85,13 +83,78 @@ struct InviteCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isOwn ? Color.white.opacity(0.14) : Color(.secondarySystemBackground))
         )
-        .accessibilityElement(children: .combine)
     }
 
-    private var badge: String? {
-        if invite.isCancelled { return "Cancelled" }
-        if invite.sequence > 0 { return "Updated" }
-        return nil
+    private var actions: some View {
+        VStack(spacing: 8) {
+            if !cancelling {
+                if let url = invite.joinURL {
+                    Link(destination: url) {
+                        Label("Join", systemImage: "video.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(Color.accentColor))
+                            .foregroundStyle(.white)
+                    }
+                }
+                Button(action: onAddToCalendar) {
+                    actionLabel("Add to Calendar", systemImage: "calendar.badge.plus")
+                }
+                .buttonStyle(.plain)
+            }
+            Button { openingFile = true } label: {
+                actionLabel("Open in\u{2026}", systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.plain)
+            .background(CalendarFileSheet(ics: invite.ics, isPresented: $openingFile))
+        }
+    }
+
+    private func actionLabel(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.subheadline.weight(.medium))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(isOwn ? Color.white.opacity(0.22) : Color(.tertiarySystemFill)))
+            .foregroundStyle(primary)
+    }
+
+    private var title: String { InviteCard.title(of: card) }
+
+    static func title(of card: MeetingCard) -> String {
+        card.title.isEmpty ? "Meeting" : card.title
+    }
+
+    private var live: Bool { card.state == .live }
+
+    private var cancelling: Bool {
+        card.state == .cancelled || (live && (invite.isCancelled || invite.method == .cancel))
+    }
+
+    private var heading: (String, AnyShapeStyle)? {
+        switch card.state {
+        case .replaced: ("Replaced by a later update", muted)
+        case .cancelled: ("Cancelled", AnyShapeStyle(.red))
+        case .live where cancelling: ("Cancelled", AnyShapeStyle(.red))
+        case .live where invite.method == .publish: ("Event", muted)
+        case .live where card.updated: ("Updated", accent)
+        case .live: nil
+        }
+    }
+
+    private var answer: String? {
+        guard let mine = card.mine else { return nil }
+        let said: String
+        switch mine.status {
+        case .accepted: said = "You accepted"
+        case .declined: said = "You declined"
+        case .tentative: said = "You said maybe"
+        case .delegated: said = "You delegated it"
+        default: return nil
+        }
+        let main = mainAddress.trimmingCharacters(in: .whitespaces)
+        return mine.address.caseInsensitiveCompare(main) == .orderedSame ? said : "\(said) as \(mine.address)"
     }
 
     private var accent: AnyShapeStyle { isOwn ? AnyShapeStyle(.white) : AnyShapeStyle(Color.accentColor) }
@@ -125,16 +188,37 @@ struct InviteCard: View {
     }
 }
 
-/// A line in the conversation for an attendee's answer ("Pat accepted"), the
-/// way join-and-leave lines read, under the bubble it followed.
 struct InviteResponseLine: View {
     let response: InviteResponse
+    let details: String?
+
+    @State private var showsDetails = false
 
     var body: some View {
-        Text(response.text)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 2)
+        VStack(spacing: 4) {
+            Text(response.text)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if let details {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { showsDetails.toggle() }
+                } label: {
+                    Text(showsDetails ? "Hide details" : "Details")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                if showsDetails {
+                    Text(details)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.zirbeReceived, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
     }
 }

@@ -15,17 +15,19 @@ import ZirbeCore
 /// The invitation to add, as a sheet item keyed by its meeting.
 struct InviteToAdd: Identifiable {
     let invite: Invite
+    let title: String
     var id: String { invite.uid }
 }
 
 struct CalendarEventEditor: UIViewControllerRepresentable {
     let invite: Invite
+    let title: String
     @Environment(\.dismiss) private var dismiss
 
     func makeUIViewController(context: Context) -> EKEventEditViewController {
         let store = EKEventStore()
         let event = EKEvent(eventStore: store)
-        event.title = invite.summary?.isEmpty == false ? invite.summary : "Meeting"
+        event.title = title
         event.isAllDay = invite.isAllDay
         event.startDate = invite.start?.resolved(in: .current) ?? .now
         event.endDate = invite.end?.resolved(in: .current) ?? event.startDate.addingTimeInterval(3600)

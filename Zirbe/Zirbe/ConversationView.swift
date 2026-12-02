@@ -106,6 +106,8 @@ struct ConversationView: View {
     @State private var reactionsByTarget: [String: [Reaction]] = [:]
     /// Attendees' answers to a meeting, grouped under the bubble each followed.
     @State private var inviteResponses: [String: [InviteResponse]] = [:]
+    @State private var cards: [String: MeetingCard] = [:]
+    @State private var answerDetails: [String: String] = [:]
     @State private var isSending = false
     /// Unread bubbles that have come into view, collected for a moment so a
     /// scroll marks them read in one round trip.
@@ -416,6 +418,8 @@ struct ConversationView: View {
             participantDeltas = [:]
             reactionsByTarget = [:]
             inviteResponses = [:]
+            cards = [:]
+            answerDetails = [:]
             return
         }
         let messages = [newValue.context].compactMap { $0 } + newValue.conversationMessages
@@ -429,6 +433,14 @@ struct ConversationView: View {
         )
         reactionsByTarget = newValue.reactionsByTarget
         let cards = newValue.cards(account: model.account, draftsFolder: model.draftsFolder)
+        self.cards = cards
+        answerDetails = Dictionary(uniqueKeysWithValues: newValue.messages.compactMap { message in
+            guard message.isInviteResponse, cards[message.id] != nil,
+                  let body = message.bodyText?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty
+            else { return nil }
+            let visible = QuotedText.fold(body).visible
+            return visible.isEmpty ? nil : (message.id, visible)
+        })
         inviteResponses = InviteResponse.byPrecedingMessage(
             newValue.inviteResponses(cards: cards, account: model.account),
             visible: messages
@@ -460,6 +472,7 @@ struct ConversationView: View {
                             MessageBubble(
                                 model: model,
                                 message: row.message,
+                                card: cards[row.message.id],
                                 folded: row.folded,
                                 isAwaitingBody: isFetchingBodies && row.message.bodyText == nil,
                                 isOwn: row.isOwn,
@@ -483,7 +496,7 @@ struct ConversationView: View {
                             .padding(.top, row.needsRunSpacing ? 8 : 0)
                             if let responses = inviteResponses[row.id] {
                                 ForEach(responses) { response in
-                                    InviteResponseLine(response: response)
+                                    InviteResponseLine(response: response, details: answerDetails[response.messageID])
                                         .padding(.top, 6)
                                         .modifier(PeekShift(peek: peek))
                                 }
@@ -1351,6 +1364,7 @@ private struct ReplyTargetChip: View {
 private struct MessageBubble: View {
     let model: InboxModel
     let message: Message
+    let card: MeetingCard?
     let folded: QuotedText.Folded?
     let isAwaitingBody: Bool
     let isOwn: Bool
@@ -1401,6 +1415,7 @@ private struct MessageBubble: View {
     @State private var isRetrying = false
     /// The invitation being added to the calendar, presenting the system editor.
     @State private var addingToCalendar: InviteToAdd?
+    @State private var showsDetails = false
     /// Whether the reaction picker popover is showing for this bubble.
     @State private var showingReactionPicker = false
     /// The live horizontal offset while swiping the bubble to reply; springs back
@@ -1442,7 +1457,7 @@ private struct MessageBubble: View {
         HStack(alignment: .bottom, spacing: avatarGap) {
             if !isOwn { avatarGutter }
             VStack(alignment: isOwn ? .trailing : .leading, spacing: 3) {
-                if showSender, let name = message.from?.label {
+                if showSender, let name = senderName {
                     Text(name)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1557,17 +1572,24 @@ private struct MessageBubble: View {
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let invite = message.invite {
-                InviteCard(invite: invite, isOwn: isOwn) { addingToCalendar = InviteToAdd(invite: invite) }
+            if let card, let invite = message.invite {
+                InviteCard(
+                    invite: invite,
+                    card: card,
+                    relayedBy: relayedOrganizer == nil ? nil : message.from?.address,
+                    mainAddress: selfAddress,
+                    isOwn: isOwn,
+                    details: hasDetails ? $showsDetails : nil
+                ) { addingToCalendar = InviteToAdd(invite: invite, title: InviteCard.title(of: card)) }
             }
-            if message.hasHTML { webViewControls }
+            if showsBody && message.hasHTML { webViewControls }
             // Let an attachment or an invite card carry the bubble on its own when
             // there's no visible text to show above it: a photo or voice message
             // sent with no words, or a bare invitation, whether the body is truly
             // empty or nothing but a folded reply quote. The "(no text content)" /
             // "(quoted message)" placeholder would just clutter the bubble, and
             // the quote stays reachable below either way.
-            if hasVisibleBody || (message.attachments.isEmpty && message.invite == nil) {
+            if showsBody && (hasVisibleBody || (message.attachments.isEmpty && card == nil)) {
                 if isAwaitingBody {
                     Text("Loading…")
                         .foregroundStyle(.secondary)
@@ -1610,7 +1632,7 @@ private struct MessageBubble: View {
                 }
                 .padding(.top, 2)
             }
-            if let quoted = folded?.quoted {
+            if showsBody, let quoted = folded?.quoted {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { quoteExpanded.toggle() }
                 } label: {
@@ -1690,7 +1712,7 @@ private struct MessageBubble: View {
             .presentationCompactAdaptation(.popover)
         }
         .sheet(item: $addingToCalendar) { item in
-            CalendarEventEditor(invite: item.invite)
+            CalendarEventEditor(invite: item.invite, title: item.title)
                 .ignoresSafeArea()
         }
         // Swipe the bubble right to reply to it: it slides under the finger,
@@ -1783,6 +1805,17 @@ private struct MessageBubble: View {
     private var hasVisibleBody: Bool {
         !(folded?.visible.isEmpty ?? true)
     }
+
+    private var relayedOrganizer: String? { MeetingCards.relayedSender(of: message) }
+
+    private var senderName: String? {
+        guard let from = message.from else { return nil }
+        return relayedOrganizer.map { "\($0) via \(from.address)" } ?? from.label
+    }
+
+    private var hasDetails: Bool { folded != nil || message.hasHTML }
+
+    private var showsBody: Bool { card == nil || showsDetails }
 
     /// Image attachments, rendered inline as thumbnails.
     private var imageAttachments: [MessageAttachment] {
