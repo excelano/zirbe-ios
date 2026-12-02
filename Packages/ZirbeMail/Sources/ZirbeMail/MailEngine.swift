@@ -120,6 +120,17 @@ public actor MailEngine {
         }
     }
 
+    /// The mailbox's UIDVALIDITY, from selecting it, without listing its UIDs.
+    public func uidValidity(in mailbox: String) async throws -> UInt32 {
+        try await perform {
+            do {
+                return try await self.server.selectMailbox(mailbox).uidValidity.value
+            } catch IMAPError.selectFailed {
+                throw MailEngineError.mailboxNotFound
+            }
+        }
+    }
+
     public func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope] {
         try await perform {
             _ = try await self.server.selectMailbox(mailbox)

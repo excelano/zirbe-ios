@@ -186,12 +186,16 @@ actor FakeMailServer: IMAPTransport {
     /// UID 1, the way a server rebuild or migration invalidates a client's cache.
     func renumber(_ mailbox: String = "INBOX") {
         guard var folder = folders[mailbox] else { return }
-        let ordered = folder.messages.keys.sorted().compactMap { folder.messages[$0] }
+        let held = folder.messages.keys.sorted().compactMap { uid in
+            folder.messages[uid].map { (envelope: $0, body: folder.bodies[uid], html: folder.htmlBodies[uid]) }
+        }
         folder.uidValidity += 1
         folder.messages = [:]
+        folder.bodies = [:]
+        folder.htmlBodies = [:]
         folder.nextUID = 1
         folders[mailbox] = folder
-        for envelope in ordered { add(envelope, to: mailbox) }
+        for message in held { add(message.envelope, to: mailbox, body: message.body, html: message.html) }
     }
 
     /// Fire one IDLE change notification, if a watch is running.
@@ -242,6 +246,11 @@ actor FakeMailServer: IMAPTransport {
             }
             return fetched
         }
+    }
+
+    func uidValidity(in mailbox: String) async throws -> UInt32 {
+        guard let folder = folders[mailbox] else { throw MailEngineError.mailboxNotFound }
+        return folder.uidValidity
     }
 
     func mailboxState(in mailbox: String) async throws -> MailboxState {

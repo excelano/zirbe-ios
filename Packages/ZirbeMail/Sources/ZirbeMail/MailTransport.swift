@@ -25,6 +25,7 @@ public protocol IMAPTransport: Sendable {
     func connect(username: String, login: MailLogin) async throws
     func fetchRecentEnvelopes(in mailbox: String, limit: Int, calendarsHeld: Set<UInt32>) async throws -> [MailEnvelope]
     func mailboxState(in mailbox: String) async throws -> MailboxState
+    func uidValidity(in mailbox: String) async throws -> UInt32
     func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope]
     func listMailboxes() async throws -> [MailboxInfo]
     func sentMailbox() async throws -> String

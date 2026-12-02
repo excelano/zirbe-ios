@@ -642,6 +642,54 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertTrue(remaining.isEmpty)
     }
 
+    func testTrashLeavesAFolderTheServerRenumberedAlone() async throws {
+        await server.add(incoming("Plan", id: "<a@x>"))
+        await server.add(incoming("Budget", id: "<b@x>", minutes: 1))
+        let synced = try await sync.syncInbox(login: login)
+        let plan = try XCTUnwrap(synced.first { $0.subject == "Plan" }?.id)
+        // Budget takes Plan's old UID 1 once the server renumbers.
+        await server.delete(uid: 1)
+        await server.renumber()
+
+        try? await sync.trash(threadIDs: [plan], login: login)
+
+        let trash = await server.messages(in: "Trash").map(\.subject)
+        XCTAssertTrue(trash.isEmpty, "a cached UID from before the renumber names another message")
+        let inbox = await server.messages(in: "INBOX").map(\.subject)
+        XCTAssertEqual(inbox, ["Budget"])
+    }
+
+    func testOpeningAConversationFetchesNothingFromARenumberedFolder() async throws {
+        await server.add(incoming("Zero", id: "<z@x>"), body: MessageBody(text: "zero", hasHTML: false))
+        await server.add(incoming("Plan", id: "<a@x>", minutes: 1), body: MessageBody(text: "first", hasHTML: false))
+        await server.add(incoming("Re: Plan", id: "<b@x>", inReplyTo: "<a@x>", minutes: 5), body: MessageBody(text: "second", hasHTML: false))
+        let synced = try await sync.syncInbox(login: login)
+        let plan = try XCTUnwrap(synced.first { $0.subject == "Plan" || $0.subject == "Re: Plan" }?.id)
+        // Plan's cached UID 2 names "Re: Plan" once the server renumbers.
+        await server.delete(uid: 1)
+        await server.renumber()
+
+        let opened = try await sync.loadConversation(id: plan, login: login)
+
+        let first = opened?.messages.first { $0.subject == "Plan" }
+        XCTAssertNotEqual(first?.bodyText, "second", "a stale UID fetched another message's body")
+    }
+
+    func testMarkingReadLeavesAFolderTheServerRenumberedAlone() async throws {
+        await server.add(incoming("Plan", id: "<a@x>"))
+        await server.add(incoming("Budget", id: "<b@x>", minutes: 1))
+        let synced = try await sync.syncInbox(login: login)
+        let plan = try XCTUnwrap(synced.first { $0.subject == "Plan" }?.id)
+        await server.delete(uid: 1)
+        await server.renumber()
+
+        try? await sync.setRead(threadIDs: [plan], seen: true, login: login)
+
+        let budget = await server.messages(in: "INBOX").first
+        XCTAssertEqual(budget?.subject, "Budget")
+        XCTAssertFalse(budget?.flags.contains("\\Seen") ?? true)
+    }
+
     func testServerRefusalLeavesTheStoreIntact() async throws {
         await server.add(incoming("Plan", id: "<a@x>"))
         let synced = try await sync.syncInbox(login: login)

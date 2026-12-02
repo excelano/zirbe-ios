@@ -174,6 +174,7 @@ public actor SyncService {
         guard let pending = try? await store.invitesToRebuild(accountID: account.id) else { return }
         for (mailbox, group) in Dictionary(grouping: pending, by: \.mailbox) {
             do {
+                guard try await stillNumbered(mailbox) else { continue }
                 let fetched = try await engine.fetchTextBodies(in: mailbox, messages: group.map { (id: $0.id, uid: $0.uid) })
                 try await store.storeBodies(fetched.mapValues { FetchedBody($0) }, accountID: account.id)
                 try await store.invitesRebuilt(group.map(\.id), accountID: account.id)
@@ -205,6 +206,7 @@ public actor SyncService {
             if !needing.isEmpty {
                 var bodies: [String: FetchedBody] = [:]
                 for (mailbox, group) in Dictionary(grouping: needing, by: \.mailbox) {
+                    guard try await stillNumbered(mailbox) else { continue }
                     let fetched = try await engine.fetchTextBodies(
                         in: mailbox,
                         messages: group.map { (id: $0.id, uid: $0.uid) }
@@ -255,6 +257,7 @@ public actor SyncService {
             try await engine.connect(username: account.username, login: login)
             var bodies: [String: FetchedBody] = [:]
             for (mailbox, group) in Dictionary(grouping: targets, by: \.mailbox) {
+                guard try await stillNumbered(mailbox) else { continue }
                 let fetched = try await engine.fetchTextBodies(
                     in: mailbox,
                     messages: group.map { (id: $0.id, uid: $0.uid) }
@@ -436,6 +439,7 @@ public actor SyncService {
         if !refs.isEmpty {
             try await engine.connect(username: account.username, login: login)
             for (mailbox, group) in Dictionary(grouping: refs, by: \.mailbox) {
+                guard try await stillNumbered(mailbox) else { continue }
                 try await engine.setSeen(true, in: mailbox, uids: group.map(\.uid))
             }
         }
@@ -461,7 +465,24 @@ public actor SyncService {
         guard !refs.isEmpty else { return }
         try await engine.connect(username: account.username, login: login)
         for (mailbox, group) in Dictionary(grouping: refs, by: \.mailbox) {
+            guard try await stillNumbered(mailbox) else { continue }
             try await operation(mailbox, group.map(\.uid))
+        }
+    }
+
+    /// Whether the server still numbers `mailbox` the way the store last saw it.
+    /// After a renumber (a new UIDVALIDITY) a cached UID can name another
+    /// message, so nothing is done there until the next sync rebuilds the folder.
+    /// A folder the server no longer has is left to the call that follows, which
+    /// reports it the way it always does.
+    private func stillNumbered(_ mailbox: String) async throws -> Bool {
+        guard let cached = try await store.uidValidity(accountID: account.id, mailboxName: mailbox) else {
+            return true
+        }
+        do {
+            return try await Int64(engine.uidValidity(in: mailbox)) == cached
+        } catch MailEngineError.mailboxNotFound {
+            return true
         }
     }
 
@@ -521,6 +542,7 @@ public actor SyncService {
             try await engine.connect(username: account.username, login: login)
             for (mailbox, group) in Dictionary(grouping: refs, by: \.mailbox) {
                 do {
+                    guard try await stillNumbered(mailbox) else { throw FolderRenumbered(mailbox: mailbox) }
                     try await move(mailbox, group.map(\.uid))
                     accepted += group.map(\.id)
                 } catch {
@@ -608,5 +630,15 @@ extension MailboxRole {
         case .junk: self = .junk
         case nil: return nil
         }
+    }
+}
+
+/// A change refused because the server renumbered the folder since the last
+/// sync; it can be tried again once a sync has rebuilt the folder.
+public struct FolderRenumbered: Error, LocalizedError {
+    public let mailbox: String
+
+    public var errorDescription: String? {
+        "The \(mailbox) folder changed on the server. Try again once Zirbe has checked for mail."
     }
 }
