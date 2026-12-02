@@ -177,6 +177,8 @@ public actor SyncService {
                 let fetched = try await engine.fetchTextBodies(in: mailbox, messages: group.map { (id: $0.id, uid: $0.uid) })
                 try await store.storeBodies(fetched.mapValues { FetchedBody($0) }, accountID: account.id)
                 try await store.invitesRebuilt(group.map(\.id), accountID: account.id)
+            } catch MailEngineError.mailboxNotFound {
+                try? await store.invitesRebuilt(group.map(\.id), accountID: account.id)
             } catch {}
         }
     }

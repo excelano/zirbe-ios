@@ -996,6 +996,10 @@ public final class MailStore: @unchecked Sendable {
                     SELECT 1 FROM message
                     WHERE message.accountID = inviteRebuild.accountID AND message.id = inviteRebuild.id
                       AND message.invite IS NULL AND message.uid IS NOT NULL
+                      AND EXISTS (
+                          SELECT 1 FROM mailbox
+                          WHERE mailbox.accountID = message.accountID AND mailbox.name = message.mailboxName
+                      )
                 )
                 """, arguments: [accountID])
             return try Row.fetchAll(db, sql: """

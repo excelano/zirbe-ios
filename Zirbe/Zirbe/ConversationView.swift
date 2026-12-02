@@ -357,7 +357,7 @@ struct ConversationView: View {
             isLoading = false
             if let loaded {
                 isFlagged = loaded.isFlagged
-                await model.markSeen(loaded.messages.filter(\.isReaction))
+                await model.markSeen(loaded.messagesSeenOnOpening)
             }
         }
         // A pending reaction's undo window is a courtesy, not a way to silently

@@ -154,6 +154,15 @@ actor FakeMailServer: IMAPTransport {
         folders[info.name] = Folder(info: info, uidValidity: UInt32(2000 + folders.count))
     }
 
+    func removeFolder(_ name: String) {
+        folders[name] = nil
+    }
+
+    func removeMessage(uid: UInt32, from mailbox: String) {
+        folders[mailbox]?.messages[uid] = nil
+        folders[mailbox]?.bodies[uid] = nil
+    }
+
     /// Rename a folder, keeping its role, to model a server whose special-use
     /// folders carry their own names (Gmail's `[Gmail]/Drafts`).
     func renameFolder(_ name: String, to newName: String) {
@@ -273,7 +282,7 @@ actor FakeMailServer: IMAPTransport {
     func fetchTextBodies(in mailbox: String, messages: [(id: String, uid: UInt32)]) async throws -> [String: MessageBody] {
         calls.append(.fetchTextBodies(mailbox: mailbox, uids: messages.map(\.uid)))
         try check(.fetchTextBodies)
-        let folder = try folder(mailbox)
+        guard let folder = folders[mailbox] else { throw MailEngineError.mailboxNotFound }
         var result: [String: MessageBody] = [:]
         for (id, uid) in messages {
             if let body = folder.bodies[uid] { result[id] = body }

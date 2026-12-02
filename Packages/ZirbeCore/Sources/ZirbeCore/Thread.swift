@@ -69,6 +69,10 @@ public struct Thread: Sendable, Hashable, Identifiable {
         messages.filter { !$0.isReaction && !$0.isInviteResponse }
     }
 
+    public var messagesSeenOnOpening: [Message] {
+        messages.filter { $0.isReaction || $0.isInviteResponse }
+    }
+
     public func cards(account: Account, draftsFolder: String?) -> [String: MeetingCard] {
         MeetingCards.mark(messages, account: account, draftsFolder: draftsFolder)
     }

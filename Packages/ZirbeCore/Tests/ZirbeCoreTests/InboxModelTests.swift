@@ -534,6 +534,21 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(seenCalls.count, 1, "already-read mail costs no round trip")
     }
 
+    func testOpeningAConversationMarksItsMeetingAnswersRead() async throws {
+        let (fixture, body) = try FixtureMessage.load("outlook-sent-answer")
+        var answer = fixture
+        answer.from = "Pat <pat@example.com>"
+        answer.flags = []
+        await server.add(answer, body: body)
+        try await model.signIn(password: "pw")
+        XCTAssertEqual(model.summaries.first?.isUnread, true)
+
+        let thread = try await openFirstConversation()
+        await model.markSeen(thread.messagesSeenOnOpening)
+
+        XCTAssertEqual(model.summaries.first?.isUnread, false)
+    }
+
     func testSeeingOneMessageLeavesTheRestUnread() async throws {
         await server.add(incoming("Plan", id: "<a@x>", minutes: 1))
         await server.add(incoming("Re: Plan", id: "<b@x>", inReplyTo: "<a@x>", minutes: 2))

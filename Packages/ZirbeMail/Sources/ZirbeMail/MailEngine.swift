@@ -27,6 +27,7 @@ public enum MailEngineError: Error {
     case authenticationRejected
     /// The server stopped answering partway through connecting or signing in.
     case timedOut
+    case mailboxNotFound
 }
 
 extension MailEngineError: LocalizedError {
@@ -34,7 +35,7 @@ extension MailEngineError: LocalizedError {
         switch self {
         case .authenticationRejected: "The mail server didn’t accept that password."
         case .timedOut: "The mail server stopped answering. Try again in a moment."
-        case .notConnected, .partNotFound, .decodeFailed: nil
+        case .notConnected, .partNotFound, .decodeFailed, .mailboxNotFound: nil
         }
     }
 }
@@ -168,7 +169,11 @@ public actor MailEngine {
     ) async throws -> [String: MessageBody] {
         guard !messages.isEmpty else { return [:] }
         return try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
+            do {
+                _ = try await self.server.selectMailbox(mailbox)
+            } catch IMAPError.selectFailed {
+                throw MailEngineError.mailboxNotFound
+            }
 
             // For each message, locate its plain and html text leaves (either may
             // be absent) from the cheap structure. The full structure is kept too,
@@ -176,7 +181,13 @@ public actor MailEngine {
             var candidates: [(id: String, uid: UID, plain: MessagePart?, html: MessagePart?, calendar: MessagePart?, structure: [MessagePart])] = []
             for message in messages {
                 let uid = UID(message.uid)
-                let structure = try await self.server.fetchStructure(uid)
+                let structure: [MessagePart]
+                do {
+                    structure = try await self.server.fetchStructure(uid)
+                } catch {
+                    guard case IMAPError.fetchFailed = error, await self.server.isConnected else { throw error }
+                    continue
+                }
                 candidates.append((
                     message.id, uid,
                     Self.textLeaf(in: structure, type: "text/plain"),

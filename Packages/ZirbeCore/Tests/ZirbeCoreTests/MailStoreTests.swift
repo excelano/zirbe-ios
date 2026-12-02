@@ -1081,22 +1081,42 @@ extension MailStoreTests {
         XCTAssertEqual(after - before, 1, "one fetch after the migration, whatever it read", line: line)
     }
 
-    func testARecordedInvitationInAFolderNotSyncedIsRebuiltOnceByAnInboxSync() async throws {
-        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-folder-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let dbPath = directory.appendingPathComponent("mail.sqlite").path
-        let account = Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
-        let server = FakeMailServer()
-        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
-        let uid = await server.add(envelope, to: "Archive", body: body)
-        func fetchesOfTheArchivedRow() async -> Int {
+    private struct ArchivedInvitation {
+        let account: Account
+        let server: FakeMailServer
+        let store: MailStore
+        let sync: SyncService
+        let id: String
+        let uid: UInt32
+        let fetchesBefore: Int
+
+        func fetches() async -> Int {
+            await Self.fetchCount(of: uid, on: server) - fetchesBefore
+        }
+
+        static func fetchCount(of uid: UInt32, on server: FakeMailServer) async -> Int {
             await server.calls(.fetchTextBodies).filter {
                 if case .fetchTextBodies("Archive", let uids) = $0 { return uids.contains(uid) }
                 return false
             }.count
         }
-        let id = try "mid:\(XCTUnwrap(envelope.messageID))"
+
+        func invite() async throws -> Invite? {
+            let threadID = try await store.threadID(ofMessage: id, accountID: account.id)
+            let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
+            return thread?.messages.first { $0.id == id }?.invite
+        }
+    }
+
+    private func archivedInvitationRecordedForRebuild() async throws -> ArchivedInvitation {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-folder-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let dbPath = directory.appendingPathComponent("mail.sqlite").path
+        let account = Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
+        let server = FakeMailServer()
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        let uid = await server.add(envelope, to: "Archive", body: body)
 
         do {
             let store = try MailStore(path: dbPath)
@@ -1108,18 +1128,78 @@ extension MailStoreTests {
         try await database.write { db in
             try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v32-invite-moments'")
         }
-        let before = await fetchesOfTheArchivedRow()
-
         let store = try MailStore(path: dbPath)
-        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
-        try await sync.syncInbox(login: .password("pw"))
-        try await sync.syncInbox(login: .password("pw"))
+        return ArchivedInvitation(
+            account: account, server: server, store: store,
+            sync: SyncService(account: account, store: store, engine: server, sender: FakeMailSender()),
+            id: try "mid:\(XCTUnwrap(envelope.messageID))", uid: uid,
+            fetchesBefore: await ArchivedInvitation.fetchCount(of: uid, on: server)
+        )
+    }
 
-        let threadID = try await store.threadID(ofMessage: id, accountID: account.id)
-        let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
-        XCTAssertEqual(thread?.messages.first { $0.id == id }?.invite?.uid, "xec4d31499df0a0b0")
-        let after = await fetchesOfTheArchivedRow()
-        XCTAssertEqual(after - before, 1)
+    func testARecordedInvitationInAFolderNotSyncedIsRebuiltOnceByAnInboxSync() async throws {
+        let archived = try await archivedInvitationRecordedForRebuild()
+
+        try await archived.sync.syncInbox(login: .password("pw"))
+        try await archived.sync.syncInbox(login: .password("pw"))
+
+        let invite = try await archived.invite()
+        XCTAssertEqual(invite?.uid, "xec4d31499df0a0b0")
+        let fetches = await archived.fetches()
+        XCTAssertEqual(fetches, 1)
+    }
+
+    func testAFailedRebuildFetchIsTriedAgainByTheNextSync() async throws {
+        let archived = try await archivedInvitationRecordedForRebuild()
+
+        await archived.server.failNext(.fetchTextBodies)
+        try await archived.sync.syncInbox(login: .password("pw"))
+        let missing = try await archived.invite()
+        XCTAssertNil(missing)
+        try await archived.sync.syncInbox(login: .password("pw"))
+
+        let invite = try await archived.invite()
+        XCTAssertEqual(invite?.uid, "xec4d31499df0a0b0")
+    }
+
+    func testARebuildInAFolderNoLongerListedIsDropped() async throws {
+        let archived = try await archivedInvitationRecordedForRebuild()
+        await archived.server.removeFolder("Archive")
+
+        try await archived.sync.discoverFolders(login: .password("pw"))
+        try await archived.sync.syncInbox(login: .password("pw"))
+        try await archived.sync.syncInbox(login: .password("pw"))
+
+        let fetches = await archived.fetches()
+        XCTAssertEqual(fetches, 0)
+        let pending = try await archived.store.invitesToRebuild(accountID: archived.account.id)
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    func testARebuildInAFolderTheServerNoLongerHasIsTriedOnce() async throws {
+        let archived = try await archivedInvitationRecordedForRebuild()
+        await archived.server.removeFolder("Archive")
+
+        try await archived.sync.syncInbox(login: .password("pw"))
+        try await archived.sync.syncInbox(login: .password("pw"))
+
+        let fetches = await archived.fetches()
+        XCTAssertEqual(fetches, 1)
+        let pending = try await archived.store.invitesToRebuild(accountID: archived.account.id)
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    func testARebuildOfAMessageTheServerNoLongerHasIsTriedOnce() async throws {
+        let archived = try await archivedInvitationRecordedForRebuild()
+        await archived.server.removeMessage(uid: archived.uid, from: "Archive")
+
+        try await archived.sync.syncInbox(login: .password("pw"))
+        try await archived.sync.syncInbox(login: .password("pw"))
+
+        let fetches = await archived.fetches()
+        XCTAssertEqual(fetches, 1)
+        let pending = try await archived.store.invitesToRebuild(accountID: archived.account.id)
+        XCTAssertTrue(pending.isEmpty)
     }
 
     func testAnInviteThatNoLongerDecodesReadsAsNone() async throws {
