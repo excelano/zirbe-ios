@@ -129,6 +129,34 @@ final class MailStoreTests: XCTestCase {
         XCTAssertEqual(summaries.first?.alert, .default)
     }
 
+    func testAccountRemovalClearsTheInviteRebuildList() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-erase-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let dbPath = directory.appendingPathComponent("mail.sqlite").path
+        let acct = account()
+        var a = msg(id: "<a@x>", subject: "Plan", from: "p@x.com", minutes: 1)
+        a.uid = 1
+        do {
+            let store = try MailStore(path: dbPath)
+            try await store.upsert(acct)
+            try await store.save([a], accountID: acct.id, mailboxName: "INBOX")
+        }
+        do {
+            let database = try DatabaseQueue(path: dbPath)
+            try await database.write { db in
+                try db.execute(sql: "INSERT INTO inviteRebuild (accountID, id) VALUES (?, ?)", arguments: [acct.id, a.id])
+            }
+        }
+
+        let store = try MailStore(path: dbPath)
+        try await store.eraseAccount(acct.id)
+        try await store.upsert(acct)
+        try await store.save([a], accountID: acct.id, mailboxName: "INBOX")
+        let pending = try await store.invitesToRebuild(accountID: acct.id, mailboxName: "INBOX")
+        XCTAssertTrue(pending.isEmpty)
+    }
+
     func testAPrivateReplyIsItsOwnConversationAndLeavesTheOriginalAlone() async throws {
         let store = try MailStore()
         let acct = account()

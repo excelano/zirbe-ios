@@ -30,6 +30,7 @@ public final class InboxModel {
     /// The account's folders, for the mailbox switcher. Populated from the cache
     /// and refreshed from the server when the switcher opens.
     public private(set) var mailboxes: [Mailbox] = []
+    public private(set) var draftsFolder: String?
     /// Per-folder unread badge counts, keyed by mailbox name, from the local
     /// cache; a folder not yet visited has no entry. See `MailStore.unreadCounts`.
     public private(set) var unreadCounts: [String: Int] = [:]
@@ -187,6 +188,7 @@ public final class InboxModel {
         summaries = pendingRemovals.isEmpty ? current : current.filter { !pendingRemovals.contains($0.id) }
         unreadCounts = try await store.unreadCounts(accountID: account.id)
         unreadInbox = try await store.unreadInboxItems(accountID: account.id)
+        draftsFolder = try await store.mailboxName(role: .drafts, accountID: account.id)
     }
 
     public private(set) var hasSynced = false
@@ -1099,6 +1101,7 @@ public final class InboxModel {
         login = nil
         summaries = []
         mailboxes = []
+        draftsFolder = nil
         unreadCounts = [:]
         unreadInbox = []
         currentMailbox = Mailbox(accountID: account.id, name: "INBOX", role: .inbox)

@@ -66,34 +66,15 @@ public struct Thread: Sendable, Hashable, Identifiable {
     /// The messages shown as chat bubbles: every message that isn't a reaction,
     /// in the thread's existing oldest-first order.
     public var conversationMessages: [Message] {
-        let current = currentInviteMessageIDs
-        return messages.filter { message in
-            if message.isReaction || message.isInviteResponse { return false }
-            if let invite = message.invite, !invite.uid.isEmpty { return current[invite.uid] == message.id }
-            return true
-        }
+        messages.filter { !$0.isReaction && !$0.isInviteResponse }
     }
 
-    /// For each meeting in the thread, the id of the message that currently
-    /// describes it: the highest sequence, the latest date on a tie. Earlier
-    /// invitations for the same meeting are superseded and stay out of the chat,
-    /// so an update replaces its card in place.
-    private var currentInviteMessageIDs: [String: String] {
-        var best: [String: Message] = [:]
-        for message in messages {
-            guard let invite = message.invite, !invite.isAnswer, !invite.uid.isEmpty else { continue }
-            if let existing = best[invite.uid], let existingInvite = existing.invite,
-               (existingInvite.sequence, existing.date ?? .distantPast) >= (invite.sequence, message.date ?? .distantPast) {
-                continue
-            }
-            best[invite.uid] = message
-        }
-        return best.mapValues(\.id)
+    public func cards(account: Account, draftsFolder: String?) -> [String: MeetingCard] {
+        MeetingCards.mark(messages, account: account, draftsFolder: draftsFolder)
     }
 
-    /// The attendees' answers in this thread, oldest first.
-    public var inviteResponses: [InviteResponse] {
-        InviteResponse.responses(in: messages)
+    public func inviteResponses(cards: [String: MeetingCard], account: Account) -> [InviteResponse] {
+        InviteResponse.responses(in: messages, cards: cards, account: account)
     }
 
     /// The reactions on each message, keyed by the target message's `Message-ID`

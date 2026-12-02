@@ -82,15 +82,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.mailingList = message.mailingList
         self.unsubscribe = message.unsubscribe.isEmpty ? nil : message.unsubscribe
         self.kinds = message.kinds.isEmpty ? nil : MessageKind.allCases.filter(message.kinds.contains).map(\.rawValue)
-        self.snippet = Self.preview(text: message.bodyText, invite: message.invite)
+        self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
-    }
-
-    /// The stored preview for a fetched body: the text's glance, else the
-    /// invitation's one-line summary when the message is an invite with no text.
-    static func preview(text: String?, invite: Invite?) -> String? {
-        if let text, let glance = preview(of: text) { return glance }
-        return invite?.glance
     }
 
     /// The stored preview for a body, or nil when it reduces to nothing.
@@ -253,9 +246,6 @@ struct ThreadRow: Codable, FetchableRecord, PersistableRecord {
     var isFlagged: Bool
     var messageCount: Int
     var participants: [Participant]
-    /// A one-line preview of the thread's newest message, computed from its
-    /// cached body so the inbox list reads it directly without parsing per row.
-    /// Recomputed on every rethread; nil until that body is fetched.
     var snippet: String?
     /// The id of the message a split-off conversation answers, shown above its
     /// own messages. That message belongs to another conversation.
@@ -276,14 +266,10 @@ struct ThreadRow: Codable, FetchableRecord, PersistableRecord {
         self.media = thread.conversationMessages.reduce(MessageMedia()) { $0.union($1.media) }.rawValue
     }
 
-    /// The id of the message the row's preview is drawn from: the newest chat
-    /// message, never a reaction, since a tapback shouldn't become the inbox row's
-    /// glance. Nil for a thread of nothing but reactions. The rethread asks this so
-    /// it can read one body per thread instead of every body in the account.
-    static func snippetSource(of thread: Thread) -> String? {
-        thread.conversationMessages.max {
+    static func snippetSource(of thread: Thread) -> Message? {
+        thread.messages.filter { !$0.isReaction }.max {
             ($0.date ?? .distantPast) < ($1.date ?? .distantPast)
-        }?.id
+        }
     }
 
     var summary: ThreadSummary {
@@ -404,7 +390,7 @@ enum SearchIndex {
             subject: row.subject,
             sender: senderText(name: row.fromName, address: row.fromAddress),
             participants: participantText(to: row.toParticipants, cc: row.ccParticipants),
-            body: bodyText(row.bodyText, invite: nil, transcript: row.transcript),
+            body: bodyText(row.bodyText, invite: row.invite, transcript: row.transcript),
             in: db
         )
     }
@@ -427,6 +413,17 @@ enum SearchIndex {
             ]
         )
         if db.changesCount == 0 { try index(row, in: db) }
+    }
+
+    static func indexInvite(_ row: MessageRow, in db: Database) throws {
+        guard row.invite != nil else { return }
+        let stored = try Row.fetchOne(
+            db,
+            sql: "SELECT bodyText, transcript FROM message WHERE accountID = ? AND id = ?",
+            arguments: [row.accountID, row.id]
+        )
+        let body = bodyText(stored?["bodyText"], invite: row.invite, transcript: stored?["transcript"])
+        try indexBody(body, messageID: row.id, accountID: row.accountID, in: db)
     }
 
     static func bodyText(_ body: String?, invite: Invite?, transcript: String?) -> String {
@@ -567,7 +564,7 @@ public final class MailStore: @unchecked Sendable {
 
     public func eraseAccount(_ accountID: String) async throws {
         try await database.write { db in
-            for table in ["message", "thread", "mailbox", "syncState", "pinnedThread", "threadAlert", "blockedSender"] {
+            for table in ["message", "thread", "mailbox", "syncState", "pinnedThread", "threadAlert", "blockedSender", "inviteRebuild"] {
                 try db.execute(sql: "DELETE FROM \(table) WHERE accountID = ?", arguments: [accountID])
             }
             try db.execute(sql: "DELETE FROM account WHERE id = ?", arguments: [accountID])
@@ -617,6 +614,7 @@ public final class MailStore: @unchecked Sendable {
                     try row.update(db, columns: row.invite == nil ? headerColumns : headerColumns + ["invite"])
                     try MessageRow.mergeMedia(row.media, id: row.id, accountID: accountID, in: db)
                     try SearchIndex.indexHeaders(row, in: db)
+                    try SearchIndex.indexInvite(row, in: db)
                 } else {
                     try row.save(db)
                     try SearchIndex.index(row, in: db)
@@ -953,7 +951,7 @@ public final class MailStore: @unchecked Sendable {
                 let attachmentsJSON = String(decoding: try attachmentsEncoder.encode(body.attachments), as: UTF8.self)
                 let inviteJSON = try body.invite.map { String(decoding: try inviteEncoder.encode($0), as: UTF8.self) }
                 let transcript = transcripts[id]
-                let snippet = MessageRow.preview(text: body.text, invite: body.invite)
+                let snippet = MessageRow.preview(of: body.text)
                     ?? transcript.flatMap(MessageRow.preview(of:))
                 try db.execute(
                     sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = COALESCE(?, snippet), invite = COALESCE(?, invite) WHERE accountID = ? AND id = ?",
@@ -1062,7 +1060,7 @@ public final class MailStore: @unchecked Sendable {
                 try db.execute(
                     sql: """
                         UPDATE thread
-                        SET snippet = (SELECT snippet FROM message WHERE accountID = :acct AND id = :id)
+                        SET snippet = COALESCE((SELECT snippet FROM message WHERE accountID = :acct AND id = :id), snippet)
                         WHERE accountID = :acct
                           AND id = (SELECT threadID FROM message WHERE accountID = :acct AND id = :id)
                         """,
@@ -1104,7 +1102,7 @@ public final class MailStore: @unchecked Sendable {
             let threads = Threader.thread(
                 rows.map(\.message),
                 ownAddresses: ownAddresses,
-                sentMailbox: try Self.sentMailbox(in: db, accountID: accountID)
+                sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID)
             )
             var snippetByMessage: [String: String] = [:]
             for row in rows where row.snippet != nil { snippetByMessage[row.id] = row.snippet }
@@ -1113,7 +1111,13 @@ public final class MailStore: @unchecked Sendable {
 
             var threadByMessage: [String: String] = [:]
             for thread in threads {
-                let snippet = ThreadRow.snippetSource(of: thread).flatMap { snippetByMessage[$0] }
+                let snippet = ThreadRow.snippetSource(of: thread).flatMap { source in
+                    snippetByMessage[source.id] ?? MeetingCards.line(
+                        for: source,
+                        title: MeetingCards.title(of: source, in: thread.messages),
+                        mine: source.from.map { ownAddresses.contains($0.address.trimmingCharacters(in: .whitespaces).lowercased()) } ?? true
+                    )
+                }
                 try ThreadRow(thread, accountID: accountID, snippet: snippet).insert(db)
                 for message in thread.messages { threadByMessage[message.id] = thread.id }
             }
@@ -1139,11 +1143,15 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    private static func sentMailbox(in db: Database, accountID: String) throws -> String? {
+    public func mailboxName(role: MailboxRole, accountID: String) async throws -> String? {
+        try await database.read { db in try Self.mailboxName(role: role, in: db, accountID: accountID) }
+    }
+
+    private static func mailboxName(role: MailboxRole, in db: Database, accountID: String) throws -> String? {
         try String.fetchOne(
             db,
             sql: "SELECT name FROM mailbox WHERE accountID = ? AND role = ?",
-            arguments: [accountID, MailboxRole.sent.rawValue]
+            arguments: [accountID, role.rawValue]
         )
     }
 
@@ -1462,7 +1470,7 @@ public final class MailStore: @unchecked Sendable {
                 .filter(Column("accountID") == accountID && Column("threadID") == id)
                 .fetchAll(db)
                 .map(\.message)
-                .chronological(sentMailbox: try Self.sentMailbox(in: db, accountID: accountID))
+                .chronological(sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID))
             let context = try row.contextMessageID.flatMap {
                 try MessageRow.fetchOne(db, key: MessageRow.key(id: $0, accountID: accountID))?.message
             }
@@ -1916,6 +1924,27 @@ public final class MailStore: @unchecked Sendable {
             }
             try db.execute(sql: "INSERT OR IGNORE INTO inviteRebuild (accountID, id) SELECT accountID, id FROM message WHERE invite IS NOT NULL")
             try db.execute(sql: "UPDATE message SET invite = NULL WHERE invite IS NOT NULL")
+        }
+        migrator.registerMigration("v33-meeting-snippets") { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT accountID, id, bodyText, transcript FROM message
+                WHERE snippet IS NOT NULL AND (invite IS NOT NULL OR EXISTS (
+                    SELECT 1 FROM inviteRebuild
+                    WHERE inviteRebuild.accountID = message.accountID AND inviteRebuild.id = message.id
+                ))
+                """)
+            for row in rows {
+                let body: String? = row["bodyText"]
+                let transcript: String? = row["transcript"]
+                try db.execute(
+                    sql: "UPDATE message SET snippet = ? WHERE accountID = ? AND id = ?",
+                    arguments: [
+                        body.flatMap(MessageRow.preview(of:)) ?? transcript.flatMap(MessageRow.preview(of:)),
+                        row["accountID"] as String,
+                        row["id"] as String,
+                    ]
+                )
+            }
         }
         return migrator
     }()

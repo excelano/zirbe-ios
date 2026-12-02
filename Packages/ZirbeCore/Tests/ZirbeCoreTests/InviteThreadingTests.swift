@@ -1,11 +1,5 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
-//
-// A meeting is a conversation: the invitation, its updates, its cancellation,
-// and every attendee's answer thread together by the meeting's UID whatever
-// the mail headers say; an update replaces the card in place; an answer reads
-// as a line, not a bubble. Covered here at the threader, the thread's rules,
-// the store, and the sync against the fake server.
 
 import XCTest
 import ZirbeMail
@@ -293,40 +287,63 @@ final class InviteThreadingTests: XCTestCase {
         return Threader.thread([first, chat, update, reply, later], ownAddresses: [me.address]).first!
     }
 
+    private let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+
     func testAnUpdateReplacesTheCardAndAnAnswerIsALine() {
         let thread = lunchThread()
 
         let visible = thread.conversationMessages.compactMap(\.messageID)
-        XCTAssertEqual(visible, ["<b@x>", "<c@x>", "<e@x>"], "the superseded invite and the answer are not bubbles")
-        XCTAssertEqual(thread.conversationMessages.first { $0.invite != nil }?.invite?.summary, "Lunch at 1")
-        XCTAssertEqual(thread.messageCount, 3)
+        XCTAssertEqual(visible, ["<a@x>", "<b@x>", "<c@x>", "<e@x>"], "the replaced invite stays a card; the answer is not a bubble")
+        XCTAssertEqual(thread.messageCount, 4)
+        let cards = thread.cards(account: account, draftsFolder: nil)
+        XCTAssertEqual(cards["mid:<a@x>"]?.state, .replaced)
+        XCTAssertEqual(cards["mid:<c@x>"]?.state, .live)
+        XCTAssertEqual(cards["mid:<c@x>"]?.updated, true)
+        XCTAssertEqual(cards["mid:<d@x>"]?.title, "Lunch at 1")
 
-        let responses = thread.inviteResponses
-        XCTAssertEqual(responses.map(\.text), ["Sam accepted"])
+        let responses = thread.inviteResponses(cards: cards, account: account)
+        XCTAssertEqual(responses.map(\.text), ["Sam accepted Lunch at 1"])
         let grouped = InviteResponse.byPrecedingMessage(responses, visible: thread.conversationMessages)
-        XCTAssertEqual(grouped["mid:<c@x>"]?.map(\.text), ["Sam accepted"], "the line hangs under the latest bubble before it")
+        XCTAssertEqual(grouped["mid:<c@x>"]?.map(\.text), ["Sam accepted Lunch at 1"], "the line hangs under the latest bubble before it")
     }
 
     func testATiedSequenceKeepsTheNewerMessage() {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1", sequence: 1))
         let resend = message("<b@x>", from: pat, minutes: 10, invite: invite("M1", sequence: 1, summary: "Lunch (resent)"))
         let thread = Threader.thread([first, resend], ownAddresses: [me.address]).first!
-        XCTAssertEqual(thread.conversationMessages.map(\.messageID), ["<b@x>"])
+        XCTAssertEqual(thread.conversationMessages.map(\.messageID), ["<a@x>", "<b@x>"])
+        let cards = thread.cards(account: account, draftsFolder: nil)
+        XCTAssertEqual(cards["mid:<a@x>"]?.state, .replaced)
+        XCTAssertEqual(cards["mid:<b@x>"]?.state, .live)
     }
 
     func testResponseLineTexts() {
-        for (status, text) in [(Invite.ParticipationStatus.accepted, "Pat accepted"), (.tentative, "Pat might attend"), (.declined, "Pat declined"), (.needsAction, "Pat replied")] {
-            let response = InviteResponse(messageID: "x", attendee: .init(name: "Pat", address: "pat@x.com", status: status), date: nil)
-            XCTAssertEqual(response.text, text)
-        }
+        let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
+        let mine = message("<b@x>", from: me, minutes: 10,
+                           invite: invite("M1", method: .reply, summary: "Accepted: Lunch", replyFrom: .init(address: "me@x.com", status: .accepted)))
+        let maybe = message("<c@x>", from: sam, minutes: 20,
+                            invite: invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .tentative)))
+        let counter = message("<d@x>", from: sam, minutes: 30,
+                              invite: invite("M1", method: .counter, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .tentative)))
+        let thread = Threader.thread([first, mine, maybe, counter], ownAddresses: [me.address]).first!
+        let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account)
+        XCTAssertEqual(responses.map(\.text), ["You accepted Lunch", "Sam said maybe to Lunch", "Sam proposed a new time for Lunch"])
     }
 
-    func testGlanceReadsTheMethod() {
-        XCTAssertEqual(invite("M1").glance, "Invitation: Lunch")
-        XCTAssertEqual(invite("M1", sequence: 2).glance, "Updated: Lunch")
-        XCTAssertEqual(invite("M1", method: .cancel, cancelled: true).glance, "Cancelled: Lunch")
-        XCTAssertEqual(invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .declined)).glance, "Sam declined: Lunch")
-        XCTAssertEqual(invite("M1", summary: "").glance, "Invitation")
+    func testAnAnswerWithoutAStatusHasNoLineAndNoPreview() async throws {
+        let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
+        let bare = message("<b@x>", from: sam, minutes: 10,
+                           invite: invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com")), body: "")
+        let thread = Threader.thread([first, bare], ownAddresses: [me.address]).first!
+        XCTAssertTrue(thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account).isEmpty)
+
+        let store = try MailStore()
+        try await store.upsert(account)
+        try await store.save([first, bare], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+        let summaries = try await store.threadSummaries(accountID: account.id)
+        XCTAssertEqual(summaries.count, 1)
+        XCTAssertNil(summaries.first?.preview, "never Invitation: or Updated:")
     }
 
     // MARK: Store
@@ -344,7 +361,7 @@ final class InviteThreadingTests: XCTestCase {
         try await store.rethread(accountID: account.id)
 
         let summaries = try await store.threadSummaries(accountID: account.id)
-        XCTAssertEqual(summaries.first?.preview, "Invitation: Lunch with Pat", "an invite with no text previews as the meeting")
+        XCTAssertEqual(summaries.first?.preview, "Lunch with Pat", "an invite with no text previews as the meeting")
         let thread = try await store.thread(id: XCTUnwrap(summaries.first?.id), accountID: account.id)
         XCTAssertEqual(thread?.messages.first?.invite, parsed)
         XCTAssertEqual(thread?.messages.first?.bodyText, "")
@@ -391,7 +408,7 @@ final class InviteThreadingTests: XCTestCase {
             body: MessageBody(text: "", hasHTML: false, calendar: calendar(sequence: 0, summary: "Lunch"))
         )
         let firstSync = try await sync.syncInbox(login: .password("pw"))
-        XCTAssertEqual(firstSync.map(\.preview), ["Invitation: Lunch"])
+        XCTAssertEqual(firstSync.map(\.preview), ["Lunch"])
 
         // The update arrives with no References header, as Outlook sends it.
         await server.add(
@@ -405,8 +422,10 @@ final class InviteThreadingTests: XCTestCase {
         XCTAssertEqual(secondSync.first?.preview, "Moved to 1pm")
         let thread = try await sync.loadConversation(id: XCTUnwrap(secondSync.first?.id), login: .password("pw"))
         XCTAssertEqual(thread?.messages.count, 2)
-        XCTAssertEqual(thread?.conversationMessages.map(\.messageID), ["<b@x>"], "the first card is superseded")
-        XCTAssertEqual(thread?.conversationMessages.first?.invite?.sequence, 1)
+        XCTAssertEqual(thread?.conversationMessages.map(\.messageID), ["<a@x>", "<b@x>"], "the first card stays, replaced")
+        let cards = try XCTUnwrap(thread).cards(account: account, draftsFolder: nil)
+        XCTAssertEqual(cards["mid:<a@x>"]?.state, .replaced)
+        XCTAssertEqual(cards["mid:<b@x>"]?.state, .live)
         let needing = try await store.latestMessagesNeedingBodies(accountID: account.id)
         XCTAssertTrue(needing.isEmpty, "an invite-only body is cached, not refetched every sync")
     }

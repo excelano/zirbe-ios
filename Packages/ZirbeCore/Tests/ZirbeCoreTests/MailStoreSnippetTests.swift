@@ -1,3 +1,6 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
 import XCTest
 import GRDB
 @testable import ZirbeCore
@@ -251,6 +254,131 @@ final class MessageSnippetMigrationTests: XCTestCase {
             XCTAssertEqual(withBody, "One works.", "a cached body is previewed, quote folded")
             let headerOnly = try String.fetchOne(db, sql: "SELECT snippet FROM message WHERE id = '<b@x>'")
             XCTAssertNil(headerOnly, "a header-only row has no body to preview")
+        }
+    }
+}
+
+extension MailStoreSnippetTests {
+    private func meetingMessage(from: String, invite: Invite) -> Message {
+        Message(
+            messageID: "<m@x>", uid: 1, subject: "Lunch", from: Participant(address: from, displayName: from == "me@x.com" ? nil : "Ana"),
+            date: Date(timeIntervalSince1970: 60), flags: [.seen], bodyText: "", invite: invite
+        )
+    }
+
+    private func preview(_ message: Message) async throws -> String? {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+        try await store.save([message], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+        return try await store.threadSummaries(accountID: acct.id).first?.preview
+    }
+
+    private func answer(_ method: Invite.Method, _ status: Invite.ParticipationStatus, _ address: String) -> Invite {
+        Invite(uid: "lunch@x", method: method, summary: "Lunch", attendees: [.init(name: "Ana", address: address, status: status)])
+    }
+
+    func testATextLessMeetingMessagePreviewsAsItsLine() async throws {
+        let own = try await preview(meetingMessage(from: "me@x.com", invite: answer(.reply, .accepted, "me@x.com")))
+        XCTAssertEqual(own, "You accepted Lunch")
+        let theirs = try await preview(meetingMessage(from: "ana@x.com", invite: answer(.reply, .declined, "ana@x.com")))
+        XCTAssertEqual(theirs, "Ana declined Lunch")
+        let counter = try await preview(meetingMessage(from: "ana@x.com", invite: answer(.counter, .tentative, "ana@x.com")))
+        XCTAssertEqual(counter, "Ana proposed a new time for Lunch")
+        let request = Invite(uid: "lunch@x", summary: "Lunch")
+        let invited = try await preview(meetingMessage(from: "ana@x.com", invite: request))
+        XCTAssertEqual(invited, "Lunch")
+        var cancel = request
+        cancel.method = .cancel
+        let cancelled = try await preview(meetingMessage(from: "ana@x.com", invite: cancel))
+        XCTAssertEqual(cancelled, "Cancelled: Lunch")
+    }
+
+    func testAnAnswerPreviewsWithItsMeetingsTitle() async throws {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+        let request = Message(
+            messageID: "<a@x>", uid: 1, subject: "Lunch", from: Participant(address: "ana@x.com"),
+            date: Date(timeIntervalSince1970: 60), bodyText: "", invite: Invite(uid: "lunch@x", summary: "Lunch", organizer: .init(address: "ana@x.com"), attendees: [.init(address: "ben@x.com")])
+        )
+        let reply = Message(
+            messageID: "<b@x>", uid: 2, subject: "Declined: Lunch", from: Participant(address: "ben@x.com", displayName: "Ben"),
+            date: Date(timeIntervalSince1970: 120), bodyText: "",
+            invite: Invite(uid: "lunch@x", method: .reply, summary: "Declined: Lunch", organizer: .init(address: "ana@x.com"),
+                           attendees: [.init(name: "Ben", address: "ben@x.com", status: .declined)])
+        )
+        try await store.save([request, reply], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+        let summaries = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertEqual(summaries.map(\.preview), ["Ben declined Lunch"])
+    }
+
+    func testAHeaderResaveThatBringsAnInviteRefreshesThePreviewAndTheSearch() async throws {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+        var header = Message(messageID: "<a@x>", uid: 1, subject: "Plans", from: Participant(address: "ana@x.com"), date: Date(timeIntervalSince1970: 60))
+        try await store.save([header], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+        var summaries = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertNil(summaries.first?.preview)
+
+        header.invite = Invite(uid: "picnic@x", summary: "Picnic", location: "Riverside")
+        try await store.save([header], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+        summaries = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertEqual(summaries.first?.preview, "Picnic")
+        let hits = try await store.searchThreads(accountID: acct.id, query: "riverside")
+        XCTAssertEqual(hits.count, 1, "the meeting's words are searchable once the envelope brings it")
+    }
+
+    func testAnEmptyBackfilledBodyKeepsTheMeetingLine() async throws {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+        let header = Message(
+            messageID: "<a@x>", uid: 1, subject: "Lunch", from: Participant(address: "ana@x.com"),
+            date: Date(timeIntervalSince1970: 60), invite: Invite(uid: "lunch@x", summary: "Lunch")
+        )
+        try await store.save([header], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+        try await store.storeBodies([header.id: FetchedBody(text: "", hasHTML: false, invite: header.invite)], accountID: acct.id)
+        try await store.refreshThreadSnippets(fromLatestMessages: [header.id], accountID: acct.id)
+        let summaries = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertEqual(summaries.first?.preview, "Lunch")
+    }
+}
+
+final class MeetingSnippetMigrationTests: XCTestCase {
+    func testUpgradeDropsTheOldMeetingGlance() throws {
+        let dbQueue = try DatabaseQueue()
+        try MailStore.migrator.migrate(dbQueue, upTo: "v31-thread-alert")
+        try dbQueue.write { db in
+            for (id, body, snippet, invite) in [
+                ("<invite@x>", "", "Invitation: Lunch", "{}"),
+                ("<update@x>", "Moved to 1pm", "Moved to 1pm", "{}"),
+                ("<plain@x>", "Hello", "Hello", nil),
+            ] as [(String, String, String, String?)] {
+                try db.execute(
+                    sql: """
+                        INSERT INTO message
+                            (id, accountID, mailboxName, referenceIDs, toParticipants, ccParticipants,
+                             flags, bodyText, hasHTML, attachments, sendState, snippet, invite, media)
+                        VALUES (?, 'acct', 'INBOX', '[]', '[]', '[]', '[]', ?, 0, '[]', 'sent', ?, ?, 0)
+                        """,
+                    arguments: [id, body, snippet, invite]
+                )
+            }
+        }
+
+        try MailStore.migrator.migrate(dbQueue)
+
+        try dbQueue.read { db in
+            XCTAssertNil(try String.fetchOne(db, sql: "SELECT snippet FROM message WHERE id = '<invite@x>'"))
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT snippet FROM message WHERE id = '<update@x>'"), "Moved to 1pm")
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT snippet FROM message WHERE id = '<plain@x>'"), "Hello")
         }
     }
 }

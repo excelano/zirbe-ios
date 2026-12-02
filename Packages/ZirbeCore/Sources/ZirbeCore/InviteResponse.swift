@@ -1,10 +1,5 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
-//
-// An attendee's answer to a meeting, shown in the conversation as a line
-// ("Pat accepted") rather than a bubble, the way join-and-leave lines already
-// read. The answer message itself stays out of the chat; this is what the view
-// renders in its place, under the visible message it followed.
 
 import Foundation
 
@@ -13,30 +8,24 @@ public struct InviteResponse: Sendable, Hashable, Identifiable {
     public var messageID: String
     public var attendee: Invite.Attendee
     public var date: Date?
+    public var text: String
 
-    public init(messageID: String, attendee: Invite.Attendee, date: Date?) {
+    public init(messageID: String, attendee: Invite.Attendee, date: Date?, text: String) {
         self.messageID = messageID
         self.attendee = attendee
         self.date = date
+        self.text = text
     }
 
     public var id: String { messageID }
 
-    /// The line's text.
-    public var text: String {
-        switch attendee.status {
-        case .accepted: "\(attendee.label) accepted"
-        case .tentative: "\(attendee.label) might attend"
-        case .declined: "\(attendee.label) declined"
-        default: "\(attendee.label) replied"
-        }
-    }
-
-    /// The answers in `messages`, oldest first.
-    public static func responses(in messages: [Message]) -> [InviteResponse] {
+    public static func responses(in messages: [Message], cards: [String: MeetingCard], account: Account) -> [InviteResponse] {
         messages.compactMap { message in
-            guard let attendee = message.invite?.answer(from: message.from?.address) else { return nil }
-            return InviteResponse(messageID: message.id, attendee: attendee, date: message.date)
+            guard let invite = message.invite, let attendee = invite.answer(from: message.from?.address) else { return nil }
+            let title = cards[message.id]?.title ?? invite.summary ?? ""
+            let mine = message.from.map { account.owns($0.address) } ?? true
+            guard let text = MeetingCards.line(for: message, title: title, mine: mine) else { return nil }
+            return InviteResponse(messageID: message.id, attendee: attendee, date: message.date, text: text)
         }
         .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
     }

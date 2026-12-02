@@ -119,28 +119,6 @@ public struct Invite: Sendable, Hashable, Codable {
         } ?? answering.first
     }
 
-    /// A one-line reading for the inbox row and a notification: what this
-    /// message does to the meeting, then its title.
-    public var glance: String {
-        let title = summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let lead: String
-        if let attendee = answer(from: nil) {
-            switch attendee.status {
-            case .accepted: lead = "\(attendee.label) accepted"
-            case .tentative: lead = "\(attendee.label) might attend"
-            case .declined: lead = "\(attendee.label) declined"
-            default: lead = "\(attendee.label) replied"
-            }
-        } else if isCancelled {
-            lead = "Cancelled"
-        } else if sequence > 0 {
-            lead = "Updated"
-        } else {
-            lead = "Invitation"
-        }
-        return title.isEmpty ? lead : "\(lead): \(title)"
-    }
-
     /// The words search should find this invitation by.
     public var searchText: String {
         [summary, location, organizer?.label, description].compactMap { $0 }.joined(separator: "\n")

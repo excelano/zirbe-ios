@@ -428,7 +428,11 @@ struct ConversationView: View {
             uniquingKeysWith: { first, _ in first }
         )
         reactionsByTarget = newValue.reactionsByTarget
-        inviteResponses = InviteResponse.byPrecedingMessage(newValue.inviteResponses, visible: messages)
+        let cards = newValue.cards(account: model.account, draftsFolder: model.draftsFolder)
+        inviteResponses = InviteResponse.byPrecedingMessage(
+            newValue.inviteResponses(cards: cards, account: model.account),
+            visible: messages
+        )
     }
 
     private func conversation(_ thread: ZirbeCore.Thread) -> some View {
