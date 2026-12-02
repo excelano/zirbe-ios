@@ -940,9 +940,96 @@ extension MailStoreTests {
         let summaries = try await SyncService(account: account, store: upgraded, engine: server, sender: FakeMailSender()).syncInbox(login: .password("pw"))
         let thread = try await upgraded.thread(id: XCTUnwrap(summaries.first?.id), accountID: account.id)
         let invite = thread?.messages.first?.invite
-        XCTExpectFailure("the next sync rebuilds the invite from the envelope") {
-            XCTAssertEqual(invite?.start, .at(Date(timeIntervalSince1970: 1_796_144_400)))
-            XCTAssertEqual(invite?.ics.isEmpty, false)
+        XCTAssertEqual(invite?.start, .at(Date(timeIntervalSince1970: 1_796_144_400)))
+        XCTAssertEqual(invite?.ics.isEmpty, false)
+    }
+
+    func testAHeldInvitationOutsideTheWindowIsRebuiltOnceByTheNextSync() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-window-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let dbPath = directory.appendingPathComponent("mail.sqlite").path
+        let account = Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
+        let server = FakeMailServer()
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        let uid = await server.add(envelope, body: body)
+        await server.add(
+            MailEnvelope(subject: "Later", from: "Pat <pat@example.com>", to: ["me@example.org"], date: envelope.date?.addingTimeInterval(3_600), messageID: "<later@example.com>"),
+            body: MessageBody(text: "Later", hasHTML: false)
+        )
+
+        do {
+            let store = try MailStore(path: dbPath)
+            try await store.upsert(account)
+            _ = try await SyncService(account: account, store: store, engine: server, sender: FakeMailSender()).syncInbox(login: .password("pw"))
         }
+        let database = try DatabaseQueue(path: dbPath)
+        try await database.write { db in
+            try db.execute(sql: "UPDATE message SET invite = NULL")
+        }
+
+        let store = try MailStore(path: dbPath)
+        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+        _ = try await sync.syncInbox(login: .password("pw"), limit: 1)
+        _ = try await sync.syncInbox(login: .password("pw"), limit: 1)
+
+        let id = try "mid:\(XCTUnwrap(envelope.messageID))"
+        let threadID = try await store.threadID(ofMessage: id, accountID: account.id)
+        let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
+        XCTAssertEqual(thread?.messages.first { $0.id == id }?.invite?.uid, "xec4d31499df0a0b0")
+        let refetches = await server.calls(.fetchTextBodies).filter {
+            if case .fetchTextBodies(_, let uids) = $0 { return uids.contains(uid) }
+            return false
+        }
+        XCTAssertEqual(refetches.count, 2, "one backfill on the first sync, one rebuild after")
+    }
+
+    func testAnInviteThatNoLongerDecodesReadsAsNone() async throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("zirbe-invite-unreadable-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let dbPath = directory.appendingPathComponent("mail.sqlite").path
+        let account = account()
+        let (envelope, _) = try FixtureMessage.load("outlook-invitation")
+        do {
+            let store = try MailStore(path: dbPath)
+            try await store.upsert(account)
+            try await store.save([Message(envelope), msg(id: "<other@x>", subject: "Other", from: "pat@x.com", minutes: 1)], accountID: account.id, mailboxName: "INBOX")
+        }
+        let id = try "mid:\(XCTUnwrap(envelope.messageID))"
+        let database = try DatabaseQueue(path: dbPath)
+        try await database.write { db in
+            try db.execute(sql: #"UPDATE message SET invite = '{"shape":"from a later version"}' WHERE id = ?"#, arguments: [id])
+        }
+
+        let store = try MailStore(path: dbPath)
+        try await store.rethread(accountID: account.id)
+        let summaries = try await store.threadSummaries(accountID: account.id)
+        XCTAssertEqual(summaries.count, 2)
+        let threadID = try await store.threadID(ofMessage: id, accountID: account.id)
+        let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
+        XCTAssertNotNil(thread?.messages.first { $0.id == id })
+        XCTAssertNil(thread?.messages.first { $0.id == id }?.invite)
+    }
+
+    func testAHeaderReSaveWritesANewInviteAndKeepsAHeldOne() async throws {
+        let store = try MailStore()
+        let account = account()
+        try await store.upsert(account)
+        let (envelope, body) = try FixtureMessage.load("outlook-invitation")
+        let invite = try XCTUnwrap(InviteParser.parse(iCalendar: XCTUnwrap(body.calendar)))
+        var header = Message(envelope)
+        header.invite = nil
+        var withInvite = header
+        withInvite.invite = invite
+
+        try await store.save([header], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([withInvite], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([header], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+
+        let threadID = try await store.threadID(ofMessage: header.id, accountID: account.id)
+        let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
+        XCTAssertEqual(thread?.messages.first?.invite, invite)
     }
 }

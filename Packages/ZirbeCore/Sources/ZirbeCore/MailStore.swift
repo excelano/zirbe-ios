@@ -52,10 +52,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     /// while the body is (a header-only row), and whenever the body yields nothing
     /// worth showing.
     var snippet: String?
-    /// The parsed calendar invitation, as JSON, when the message carries one.
-    /// Stored with the body (it comes from the same fetch) and read by the
-    /// rethread, which threads invitations by their meeting's UID.
-    var invite: Invite?
+    @Readable var invite: Invite?
     var transcript: String?
     var media: Int
     /// The mailing list the message came through, as JSON, from its `List-Id`.
@@ -111,7 +108,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
 
     /// The columns a fetched body owns. A synced envelope carries none of them, so
     /// a re-save of an already-cached message must leave them alone.
-    static let bodyColumns: Set<String> = ["bodyText", "hasHTML", "attachments", "snippet", "invite", "transcript"]
+    static let bodyColumns: Set<String> = ["bodyText", "hasHTML", "attachments", "snippet", "transcript"]
 
     /// Every other column: what a sync refreshes on a row it already has. Read off
     /// the table itself rather than listed by hand, so a column added in a later
@@ -120,7 +117,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     static func headerColumns(in db: Database) throws -> [String] {
         try db.columns(in: databaseTableName)
             .map(\.name)
-            .filter { $0 != "id" && $0 != "accountID" && $0 != "media" && !bodyColumns.contains($0) }
+            .filter { $0 != "id" && $0 != "accountID" && $0 != "media" && $0 != "invite" && !bodyColumns.contains($0) }
     }
 
     static func mergeMedia(_ media: Int, id: String, accountID: String, in db: Database) throws {
@@ -155,7 +152,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             transcript: transcript,
             media: MessageMedia(rawValue: media),
             mailingList: mailingList,
-            unsubscribe: unsubscribe ?? []
+            unsubscribe: unsubscribe ?? [],
+            mailboxName: mailboxName
         )
     }
 }
@@ -213,13 +211,14 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
     var reaction: String?
     var snippet: String?
     /// Read for the meeting UID an invitation threads by; nil on ordinary mail.
-    var invite: Invite?
+    @Readable var invite: Invite?
     var media: Int
+    var mailboxName: String
     /// Read so a mailing list's messages thread as one conversation.
     var mailingList: MailingList?
 
     /// The columns to select, in one place so the SQL and the decoder can't drift.
-    static let columns = "id, uid, messageID, inReplyTo, referenceIDs, subject, fromAddress, fromName, toParticipants, ccParticipants, date, flags, hasHTML, threadID, sendState, reaction, snippet, invite, media, mailingList"
+    static let columns = "id, uid, messageID, inReplyTo, referenceIDs, subject, fromAddress, fromName, toParticipants, ccParticipants, date, flags, hasHTML, threadID, sendState, reaction, snippet, invite, media, mailboxName, mailingList"
 
     /// The domain message, with an empty body and no attachments. Enough to thread
     /// and to build a thread row, and never written back.
@@ -242,7 +241,8 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
             reaction: reaction,
             invite: invite,
             media: MessageMedia(rawValue: media),
-            mailingList: mailingList
+            mailingList: mailingList,
+            mailboxName: mailboxName
         )
     }
 }
@@ -621,7 +621,7 @@ public final class MailStore: @unchecked Sendable {
                 // whole row per message per sync, decoding the KB-scale bodyText of
                 // every conversation already opened only to hand it back unchanged.
                 if row.bodyText == nil, try MessageRow.exists(db, key: MessageRow.key(id: row.id, accountID: accountID)) {
-                    try row.update(db, columns: headerColumns)
+                    try row.update(db, columns: row.invite == nil ? headerColumns : headerColumns + ["invite"])
                     try MessageRow.mergeMedia(row.media, id: row.id, accountID: accountID, in: db)
                     try SearchIndex.indexHeaders(row, in: db)
                 } else {
@@ -935,23 +935,27 @@ public final class MailStore: @unchecked Sendable {
     /// Persist fetched bodies, keyed by message id. The invitation, when the
     /// message carries one, is stored beside the text as JSON; an invite with no
     /// text takes its preview and its search text from the invitation.
-    public func storeBodies(_ bodiesByMessageID: [String: FetchedBody], accountID: String) async throws {
-        guard !bodiesByMessageID.isEmpty else { return }
+    @discardableResult
+    public func storeBodies(_ bodiesByMessageID: [String: FetchedBody], accountID: String) async throws -> Bool {
+        guard !bodiesByMessageID.isEmpty else { return false }
         // The record's own encoders, so a column reads back through `MessageRow`
         // the way it was written: GRDB's JSON keeps dates as milliseconds since 1970.
         let attachmentsEncoder = MessageRow.databaseJSONEncoder(for: "attachments")
         let inviteEncoder = MessageRow.databaseJSONEncoder(for: "invite")
-        try await database.write { db in
+        return try await database.write { db in
             let ids = Array(bodiesByMessageID.keys)
             var transcripts: [String: String] = [:]
+            var holdingInvites: Set<String> = []
             for row in try Row.fetchAll(
                 db,
                 MessageRow
-                    .select(Column("id"), Column("transcript"))
-                    .filter(Column("accountID") == accountID && ids.contains(Column("id")) && Column("transcript") != nil)
+                    .select(Column("id"), Column("transcript"), Column("invite") != nil)
+                    .filter(Column("accountID") == accountID && ids.contains(Column("id")))
             ) {
                 transcripts[row["id"]] = row["transcript"]
+                if row[2] as Bool { holdingInvites.insert(row["id"]) }
             }
+            var storedNewInvite = false
             for (id, body) in bodiesByMessageID {
                 let attachmentsJSON = String(decoding: try attachmentsEncoder.encode(body.attachments), as: UTF8.self)
                 let inviteJSON = try body.invite.map { String(decoding: try inviteEncoder.encode($0), as: UTF8.self) }
@@ -959,9 +963,10 @@ public final class MailStore: @unchecked Sendable {
                 let snippet = MessageRow.preview(text: body.text, invite: body.invite)
                     ?? transcript.flatMap(MessageRow.preview(of:))
                 try db.execute(
-                    sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = ?, invite = ? WHERE accountID = ? AND id = ?",
+                    sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = COALESCE(?, snippet), invite = COALESCE(?, invite) WHERE accountID = ? AND id = ?",
                     arguments: [body.text, body.hasHTML, attachmentsJSON, snippet, inviteJSON, accountID, id]
                 )
+                if body.invite != nil, !holdingInvites.contains(id), db.changesCount > 0 { storedNewInvite = true }
                 try MessageRow.mergeMedia(
                     MessageMedia(mimeTypes: body.attachments.map(\.mimeType)).rawValue,
                     id: id, accountID: accountID, in: db
@@ -969,6 +974,37 @@ public final class MailStore: @unchecked Sendable {
                 let searchable = SearchIndex.bodyText(body.text, invite: body.invite, transcript: transcript)
                 try SearchIndex.indexBody(searchable, messageID: id, accountID: accountID, in: db)
             }
+            return storedNewInvite
+        }
+    }
+
+    public func heldCalendars(accountID: String, mailboxName: String) async throws -> [UInt32: String] {
+        let decoder = MessageRow.databaseJSONDecoder(for: "invite")
+        return try await database.read { db in
+            var calendars: [UInt32: String] = [:]
+            for row in try Row.fetchAll(
+                db,
+                sql: "SELECT uid, invite FROM message WHERE accountID = ? AND mailboxName = ? AND uid IS NOT NULL AND invite IS NOT NULL",
+                arguments: [accountID, mailboxName]
+            ) {
+                guard let json = row["invite"] as String?,
+                      let invite = try? decoder.decode(Invite.self, from: Data(json.utf8)),
+                      !invite.ics.isEmpty
+                else { continue }
+                calendars[UInt32(truncatingIfNeeded: row["uid"] as Int64)] = invite.ics
+            }
+            return calendars
+        }
+    }
+
+    public func meetingsMissingInvites(accountID: String, mailboxName: String) async throws -> [(id: String, uid: UInt32)] {
+        try await database.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT id, uid FROM message
+                WHERE accountID = ? AND mailboxName = ? AND uid IS NOT NULL AND invite IS NULL AND bodyText IS NOT NULL
+                  AND (kinds LIKE '%"\(MessageKind.invitations.rawValue)"%' OR kinds LIKE '%"\(MessageKind.invitationReplies.rawValue)"%')
+                """, arguments: [accountID, mailboxName])
+                .map { (id: $0["id"], uid: UInt32(truncatingIfNeeded: $0["uid"] as Int64)) }
         }
     }
 

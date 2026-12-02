@@ -71,6 +71,7 @@ actor FakeMailServer: IMAPTransport {
     private(set) var session: (username: String, password: String)?
     /// Every message appended by `saveToSent`, in order.
     private(set) var sentCopies: [OutgoingMessage] = []
+    private(set) var calendarDownloads = 0
 
     private var failOnce: Set<Operation> = []
     private var failAlways: Set<Operation> = []
@@ -218,10 +219,20 @@ actor FakeMailServer: IMAPTransport {
         session = (username, secret)
     }
 
-    func fetchRecentEnvelopes(in mailbox: String, limit: Int) async throws -> [MailEnvelope] {
+    func fetchRecentEnvelopes(in mailbox: String, limit: Int, calendarsHeld: Set<UInt32>) async throws -> [MailEnvelope] {
         calls.append(.fetchRecentEnvelopes(mailbox: mailbox, limit: limit))
         try check(.fetchRecentEnvelopes)
-        return Array(messages(in: mailbox).suffix(limit))
+        return messages(in: mailbox).suffix(limit).map { envelope in
+            var fetched = envelope
+            for index in fetched.parts.indices where fetched.parts[index].calendar != nil {
+                if calendarsHeld.contains(envelope.uid ?? 0) || (fetched.parts[index].size ?? 0) > 262_144 {
+                    fetched.parts[index].calendar = nil
+                } else {
+                    calendarDownloads += 1
+                }
+            }
+            return fetched
+        }
     }
 
     func mailboxState(in mailbox: String) async throws -> MailboxState {

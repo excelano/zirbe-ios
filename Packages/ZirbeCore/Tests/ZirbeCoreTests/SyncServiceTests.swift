@@ -787,3 +787,87 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(after)
     }
 }
+
+extension SyncServiceTests {
+    private var meetingAccount: Account {
+        Account(emailAddress: "me@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
+    }
+
+    private var meetingSync: SyncService {
+        SyncService(account: meetingAccount, store: store, engine: server, sender: sender)
+    }
+
+    private func stored(_ messageID: String?) async throws -> Message? {
+        let id = try "mid:\(XCTUnwrap(messageID))"
+        guard let threadID = try await store.threadID(ofMessage: id, accountID: meetingAccount.id) else { return nil }
+        return try await store.thread(id: threadID, accountID: meetingAccount.id)?.messages.first { $0.id == id }
+    }
+
+    func testASeenInvitationWhoseBodyIsNeverFetchedHasItsInvite() async throws {
+        let fixture = try FixtureMessage.load("outlook-invitation")
+        var invitation = fixture.envelope
+        invitation.flags = ["\\Seen"]
+        await server.add(invitation, body: fixture.body)
+        await server.fail(.fetchTextBodies)
+
+        try await meetingSync.syncInbox(login: login)
+
+        let message = try await stored(invitation.messageID)
+        XCTAssertEqual(message?.invite?.uid, "xec4d31499df0a0b0")
+        XCTAssertNil(message?.bodyText)
+    }
+
+    func testASentAnswerBehindItsThreadsNewestHasItsInvite() async throws {
+        let (invitation, invitationBody) = try FixtureMessage.load("outlook-invitation")
+        let (answer, answerBody) = try FixtureMessage.load("outlook-sent-answer")
+        await server.add(invitation, body: invitationBody)
+        await server.add(answer, to: "Sent", body: answerBody)
+        for (index, minutes) in [20, 30].enumerated() {
+            var reply = incoming("Re: Test from Zirbe Test (outlook.com personal)", id: "<follow-\(index)@example.com>", from: "Outlook Organizer <organizer-outlook@example.com>", inReplyTo: invitation.messageID)
+            reply.date = answer.date?.addingTimeInterval(TimeInterval(minutes * 60))
+            await server.add(reply)
+        }
+        await server.fail(.fetchTextBodies)
+
+        try await meetingSync.syncInbox(login: login)
+
+        let stored = try await stored(answer.messageID)
+        XCTAssertEqual(stored?.invite?.method, .reply)
+        let answerThread = try await store.threadID(ofMessage: "mid:\(XCTUnwrap(answer.messageID))", accountID: meetingAccount.id)
+        let invitationThread = try await store.threadID(ofMessage: "mid:\(XCTUnwrap(invitation.messageID))", accountID: meetingAccount.id)
+        XCTAssertEqual(answerThread, invitationThread)
+    }
+
+    func testAHeldCalendarIsNotDownloadedAgain() async throws {
+        let answer = try FixtureMessage.load("outlook-sent-answer").envelope
+        var received = answer
+        received.from = "Pat <pat@example.com>"
+        await server.add(received)
+
+        try await meetingSync.syncInbox(login: login)
+        try await meetingSync.syncInbox(login: login)
+
+        let downloads = await server.calendarDownloads
+        XCTAssertEqual(downloads, 1)
+        let message = try await stored(answer.messageID)
+        XCTAssertEqual(message?.invite?.method, .reply)
+        let arrivals = try await store.unnotifiedInboxArrivals(accountID: meetingAccount.id)
+        XCTAssertEqual(arrivals.map(\.kinds), [[.invitationReplies]])
+    }
+
+    func testALargeCalendarWaitsForTheBody() async throws {
+        let fixture = try FixtureMessage.load("outlook-invitation")
+        var invitation = fixture.envelope
+        invitation.parts[0].size = 300_000
+        await server.add(invitation, body: fixture.body)
+        await server.fail(.fetchTextBodies)
+
+        let summaries = try await meetingSync.syncInbox(login: login)
+        let before = try await stored(invitation.messageID)
+        XCTAssertNil(before?.invite)
+
+        await server.succeed(.fetchTextBodies)
+        let thread = try await meetingSync.loadConversation(id: XCTUnwrap(summaries.first?.id), login: login)
+        XCTAssertEqual(thread?.messages.first?.invite?.uid, "xec4d31499df0a0b0")
+    }
+}

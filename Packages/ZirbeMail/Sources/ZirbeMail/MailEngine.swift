@@ -91,13 +91,13 @@ public actor MailEngine {
 
     /// Selects `mailbox` and returns the envelopes of the most recent `limit`
     /// messages, newest last (server order).
-    public func fetchRecentEnvelopes(in mailbox: String, limit: Int = 20) async throws -> [MailEnvelope] {
+    public func fetchRecentEnvelopes(in mailbox: String, limit: Int = 20, calendarsHeld: Set<UInt32> = []) async throws -> [MailEnvelope] {
         try await perform {
             let selection = try await self.server.selectMailbox(mailbox)
             self.logger.debug("selected \(mailbox): \(selection.messageCount) message(s)")
             guard let identifiers = selection.latest(limit) else { return [] }
             let infos = try await self.server.fetchMessageInfosBulk(using: identifiers)
-            return try await self.envelopesReadingParts(infos)
+            return try await self.envelopesReadingParts(infos, calendarsHeld: calendarsHeld)
         }
     }
 
@@ -655,9 +655,7 @@ public actor MailEngine {
     /// from another client carries its emoji in a body part instead (RFC 9078,
     /// or Gmail's own JSON part). Those small parts are downloaded in one
     /// pipelined burst, and only messages whose structure shows one pay for it.
-    /// The `text/calendar` parts of unread messages follow in a second burst
-    /// whose failure leaves the invitations unread and the sync going.
-    private func envelopesReadingParts(_ infos: [MessageInfo]) async throws -> [MailEnvelope] {
+    private func envelopesReadingParts(_ infos: [MessageInfo], calendarsHeld: Set<UInt32> = []) async throws -> [MailEnvelope] {
         var envelopes = infos.map(MailEnvelope.init)
         var wanted: [(index: Int, uid: UID, parts: [MessagePart])] = []
         for (index, info) in infos.enumerated() {
@@ -678,14 +676,14 @@ public actor MailEngine {
                 }
             }
         }
-        await readCalendarParts(of: infos, into: &envelopes)
+        await readCalendarParts(of: infos, into: &envelopes, skipping: calendarsHeld)
         return envelopes
     }
 
-    private func readCalendarParts(of infos: [MessageInfo], into envelopes: inout [MailEnvelope]) async {
+    private func readCalendarParts(of infos: [MessageInfo], into envelopes: inout [MailEnvelope], skipping held: Set<UInt32>) async {
         var wanted: [(index: Int, uid: UID, parts: [MessagePart])] = []
         for (index, info) in infos.enumerated() {
-            guard let uid = info.uid else { continue }
+            guard let uid = info.uid, !held.contains(uid.value) else { continue }
             let parts = Self.calendarParts(in: info)
             if !parts.isEmpty { wanted.append((index, uid, parts)) }
         }
@@ -716,11 +714,8 @@ public actor MailEngine {
         return [part]
     }
 
-    /// The `text/calendar` parts worth downloading: those of a message not yet
-    /// seen, no larger than `maxCalendarPartSize` decoded octets.
     static func calendarParts(in info: MessageInfo) -> [MessagePart] {
-        guard !info.flags.contains(.seen) else { return [] }
-        return info.parts.filter { part in
+        info.parts.filter { part in
             isCalendarType(part) && (EnvelopePart(part).size.map { $0 <= maxCalendarPartSize } ?? true)
         }
     }

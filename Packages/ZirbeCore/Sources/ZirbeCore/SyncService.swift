@@ -109,21 +109,22 @@ public actor SyncService {
         // UIDVALIDITY and the full set of UIDs it holds right now.
         let state = try await engine.mailboxState(in: mailbox)
         let cachedValidity = try await store.uidValidity(accountID: account.id, mailboxName: mailbox)
+        let validityChanged = cachedValidity.map { $0 != Int64(state.uidValidity) } ?? false
+        let held: [UInt32: String] = try await validityChanged ? [:] : store.heldCalendars(accountID: account.id, mailboxName: mailbox)
 
-        let envelopes = try await engine.fetchRecentEnvelopes(in: mailbox, limit: limit)
+        let envelopes = try await engine.fetchRecentEnvelopes(in: mailbox, limit: limit, calendarsHeld: Set(held.keys))
 
         try await store.upsert(account)
         try await store.upsert(Mailbox(accountID: account.id, name: mailbox, role: role))
 
         // A changed UIDVALIDITY invalidates every cached UID for the mailbox; the
         // cache can't be reconciled, only rebuilt, so drop it before re-saving.
-        let validityChanged = cachedValidity.map { $0 != Int64(state.uidValidity) } ?? false
         if validityChanged {
             try await store.clearMessages(accountID: account.id, mailboxName: mailbox)
         }
         try await store.setUIDValidity(Int64(state.uidValidity), accountID: account.id, mailboxName: mailbox)
 
-        var messages = envelopes.map(Message.init)
+        var messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
         // A message filed in INBOX and in Sent (mail to yourself, or a Cc to
         // yourself) is one row, keyed by Message-ID; it stays in INBOX so its
         // conversation stays in the inbox.
@@ -140,6 +141,7 @@ public actor SyncService {
             mailboxName: mailbox,
             keepingUIDs: Set(state.uids.map(Int64.init))
         )
+        await rebuildInvites(in: mailbox)
         // A UIDVALIDITY renumber leaves the new-mail high-water mark pointing at
         // stale UIDs from the old scheme, usually higher than the renumbered ones,
         // so genuinely new INBOX mail would sit below the mark and never notify
@@ -156,6 +158,24 @@ public actor SyncService {
         if mailbox == Self.inboxMailbox {
             try await enforceBlocklist()
         }
+    }
+
+    private static func envelope(_ envelope: MailEnvelope, filledFrom held: [UInt32: String]) -> MailEnvelope {
+        guard let uid = envelope.uid, let calendar = held[uid],
+              let index = envelope.parts.firstIndex(where: { $0.mimeType == "text/calendar" })
+        else { return envelope }
+        var filled = envelope
+        filled.parts[index].calendar = calendar
+        return filled
+    }
+
+    private func rebuildInvites(in mailbox: String) async {
+        do {
+            let missing = try await store.meetingsMissingInvites(accountID: account.id, mailboxName: mailbox)
+            guard !missing.isEmpty else { return }
+            let fetched = try await engine.fetchTextBodies(in: mailbox, messages: missing)
+            try await store.storeBodies(fetched.mapValues { FetchedBody($0) }, accountID: account.id)
+        } catch {}
     }
 
     public func searchServer(_ query: String, in mailbox: String, login: MailLogin, limit: Int = 50) async throws -> [String] {
@@ -186,12 +206,7 @@ public actor SyncService {
                     )
                     for (id, body) in fetched { bodies[id] = FetchedBody(body) }
                 }
-                try await store.storeBodies(bodies, accountID: account.id)
-                // An invitation threads by its meeting's UID, which is only known
-                // once its body is read, so a sync that fetched one rethreads to
-                // fold it in with the meeting's earlier messages. Ordinary bodies
-                // move only their own thread's snippet.
-                if bodies.values.contains(where: { $0.invite != nil }) {
+                if try await store.storeBodies(bodies, accountID: account.id) {
                     try await store.rethread(accountID: account.id)
                 } else {
                     try await store.refreshThreadSnippets(fromLatestMessages: Array(bodies.keys), accountID: account.id)
@@ -241,10 +256,9 @@ public actor SyncService {
                 )
                 for (id, body) in fetched { bodies[id] = FetchedBody(body) }
             }
-            try await store.storeBodies(bodies, accountID: account.id)
             // A newly read invitation may fold this thread into its meeting's
             // conversation under another id; follow one of its messages there.
-            if bodies.values.contains(where: { $0.invite != nil }) {
+            if try await store.storeBodies(bodies, accountID: account.id) {
                 try await store.rethread(accountID: account.id)
                 if let anyMessage = targets.first?.id, let moved = try await store.threadID(ofMessage: anyMessage, accountID: account.id) {
                     threadID = moved

@@ -123,7 +123,7 @@ final class EngineHelperTests: XCTestCase {
         XCTAssertTrue(MailEngine.reactionParts(in: info([part("text/plain"), calendar], replying: true), reaction: nil).isEmpty)
     }
 
-    func testCalendarPartsAreSelectedOnlyForUnseenMessagesAndSmallParts() {
+    func testCalendarPartsAreSelectedForSmallPartsSeenOrNot() {
         func calendar(size: Int?) -> MessagePart {
             MessagePart(sectionString: "2", contentType: "text/calendar; charset=utf-8; method=REQUEST", size: size)
         }
@@ -135,7 +135,8 @@ final class EngineHelperTests: XCTestCase {
         XCTAssertEqual(unseenSections(size: 1_000), ["2"])
         XCTAssertEqual(unseenSections(size: 262_144), ["2"])
         XCTAssertTrue(unseenSections(size: 262_145).isEmpty)
-        XCTAssertTrue(MailEngine.calendarParts(in: info([calendar(size: 1_000)], seen: true)).isEmpty)
+        XCTAssertEqual(MailEngine.calendarParts(in: info([calendar(size: 1_000)], seen: true)).map(\.section.description), ["2"])
+        XCTAssertTrue(MailEngine.calendarParts(in: info([calendar(size: 300_000)], seen: true)).isEmpty)
         XCTAssertTrue(MailEngine.calendarParts(in: info([part("text/plain")])).isEmpty)
         XCTAssertTrue(MailEngine.calendarParts(in: info([part("text/calendarx", section: "2")])).isEmpty)
     }

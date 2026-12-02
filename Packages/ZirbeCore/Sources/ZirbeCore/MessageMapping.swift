@@ -23,6 +23,7 @@ extension Message {
             date: envelope.date,
             flags: Set(envelope.flags.map(Flag.init(imap:))),
             reaction: envelope.reaction,
+            invite: envelope.parts.lazy.compactMap(\.calendar).first.flatMap { InviteParser.parse(iCalendar: $0) },
             media: MessageMedia(mimeTypes: envelope.parts.map(\.mimeType)),
             mailingList: envelope.listID.map {
                 MailingList(id: $0, name: envelope.listName ?? $0, post: envelope.listPost)

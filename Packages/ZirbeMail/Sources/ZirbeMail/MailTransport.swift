@@ -23,7 +23,7 @@ public enum MailLogin: Sendable {
 /// idempotent and every other call assumes it has been made.
 public protocol IMAPTransport: Sendable {
     func connect(username: String, login: MailLogin) async throws
-    func fetchRecentEnvelopes(in mailbox: String, limit: Int) async throws -> [MailEnvelope]
+    func fetchRecentEnvelopes(in mailbox: String, limit: Int, calendarsHeld: Set<UInt32>) async throws -> [MailEnvelope]
     func mailboxState(in mailbox: String) async throws -> MailboxState
     func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope]
     func listMailboxes() async throws -> [MailboxInfo]
