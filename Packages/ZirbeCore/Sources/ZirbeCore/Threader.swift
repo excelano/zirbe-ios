@@ -207,11 +207,22 @@ public enum Threader {
             if let known = eventLists[event], !earlier(message, known.message) { continue }
             eventLists[event] = (message, list)
         }
+        var placed = zip(messages, events).map { message, event in
+            directList(message) ?? event.flatMap { eventLists[$0]?.list }
+        }
+        var listed: [String: String] = [:]
+        for (message, list) in zip(messages, placed) {
+            if let id = message.messageID, let list { listed[id] = list }
+        }
+        // A reaction goes to the post's author, not the list, but stays with the post.
+        for (index, message) in messages.enumerated() where placed[index] == nil && message.isReaction {
+            placed[index] = message.inReplyTo.flatMap { listed[$0] }
+        }
         var lists: [String: [Message]] = [:]
         var rest: [Message] = []
         var restEvents: [String?] = []
-        for (message, event) in zip(messages, events) {
-            if let listID = directList(message) ?? event.flatMap({ eventLists[$0]?.list }) {
+        for ((message, event), list) in zip(zip(messages, events), placed) {
+            if let listID = list {
                 lists[listID, default: []].append(message)
             } else {
                 rest.append(message)

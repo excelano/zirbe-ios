@@ -269,6 +269,17 @@ final class ThreaderTests: XCTestCase {
     }
 
 
+    func testAReactionToAListPostStaysInTheList() {
+        let post = listed(msg(id: "<a>", from: "ana@x.com", to: ["hiking@example.org"], minutes: 1))
+        let thumbs = msg(id: "<r>", inReplyTo: "<a>", references: ["<a>"], from: "ben@x.com", to: ["ana@x.com"], minutes: 2, reaction: "👍")
+
+        let threads = Threader.thread([post, thumbs], ownAddresses: [me])
+
+        XCTAssertEqual(shapes(threads), [["<a>", "<r>"]])
+        XCTAssertEqual(threads.first?.mailingList, hiking)
+    }
+
+
     // MARK: - Replies that lost their threading headers
 
     func testAReplyThatLostItsHeadersJoinsItsConversation() {
