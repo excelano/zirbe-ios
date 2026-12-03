@@ -143,10 +143,11 @@ public final class InboxModel {
 
     #if DEBUG
     /// Enter demo/screenshot mode: mark the session connected against an already
-    /// seeded in-memory store, with no password prompt and no network. `isConnected`
-    /// then reads true so the UI shows the inbox; every sync path checks `isDemo`
-    /// and no-ops. Compiled out of release builds.
-    public func enterDemoMode() {
+    /// seeded in-memory store, with no password prompt. `isConnected` then reads
+    /// true so the UI shows the inbox; refresh and search skip the server, and
+    /// `DemoData.model` gives the model transports that reach none. Compiled out
+    /// of release builds.
+    func enterDemoMode() {
         isDemo = true
         login = .password("demo")
     }

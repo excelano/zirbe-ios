@@ -243,8 +243,7 @@ public final class AppSession {
         do {
             let demoStore = try MailStore()
             try await DemoData.seed(into: demoStore)
-            let candidate = InboxModel(account: DemoData.account, store: demoStore)
-            candidate.enterDemoMode()
+            let candidate = DemoData.model(store: demoStore)
             await candidate.loadCached()
             store = demoStore
             models = [candidate]

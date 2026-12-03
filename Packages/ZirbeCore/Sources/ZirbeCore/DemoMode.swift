@@ -89,6 +89,17 @@ public enum DemoData {
     /// Seed a fresh in-memory store with the sample account, an INBOX, and the
     /// conversations, then rethread so the inbox list and previews are ready to
     /// read with no network.
+    /// A model for the demo account over `store`, in demo mode, whose sync runs
+    /// on the demo transports so nothing it does reaches a server.
+    @MainActor
+    public static func model(store: MailStore) -> InboxModel {
+        let offline = DemoTransport()
+        let sync = SyncService(account: account, store: store, engine: offline, sender: offline)
+        let model = InboxModel(account: account, store: store, sync: sync)
+        model.enterDemoMode()
+        return model
+    }
+
     public static func seed(into store: MailStore) async throws {
         try await store.upsert(account)
         try await store.upsert(Mailbox(accountID: account.id, name: "INBOX", role: .inbox))

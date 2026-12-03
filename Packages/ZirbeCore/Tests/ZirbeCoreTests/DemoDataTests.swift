@@ -8,6 +8,35 @@ import XCTest
 @testable import ZirbeCore
 
 final class DemoDataTests: XCTestCase {
+    /// Demo mode reaches no server: a reply goes through the demo transports
+    /// and is recorded as sent. Real transports could only fail here, at best,
+    /// since the demo account's password is not real.
+    @MainActor
+    func testADemoReplyIsSentWithoutAServer() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+        let model = DemoData.model(store: store)
+        let summaries = try await store.threadSummaries(accountID: DemoData.account.id)
+        let cabin = try XCTUnwrap(summaries.first { $0.subject == "Cabin weekend" })
+        let loaded = try await store.thread(id: cabin.id, accountID: DemoData.account.id)
+        let thread = try XCTUnwrap(loaded)
+
+        let sent = await model.sendReply(to: thread, body: "Bringing the board games too")
+        let updated = try XCTUnwrap(sent, model.errorMessage ?? "no thread came back")
+
+        let reply = try XCTUnwrap(updated.messages.last)
+        XCTAssertTrue(reply.bodyText?.hasPrefix("Bringing the board games too") == true)
+        XCTAssertEqual(reply.sendState, .sent)
+    }
+
+    func testDemoTransportsAnswerReadsWithoutTheNetwork() async throws {
+        let demo = DemoTransport()
+        do {
+            _ = try await demo.mailboxState(in: "INBOX")
+            XCTFail("a demo read has no server to answer it")
+        } catch is DemoTransport.Offline {}
+    }
+
     func testTheSeedLoadsAndThreadsTheMeetingAsOneConversation() async throws {
         let store = try MailStore()
         try await DemoData.seed(into: store)
