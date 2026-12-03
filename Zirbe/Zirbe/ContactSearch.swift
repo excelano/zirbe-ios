@@ -46,7 +46,7 @@ struct ContactSuggestion: Identifiable, Hashable {
     /// The recipient token this fills into the field, in the `Name <addr>` form
     /// `RecipientParsing` round-trips (or the bare address when unnamed).
     var token: String {
-        name.isEmpty ? email : "\(name) <\(email)>"
+        AddressParser.written(participant)
     }
 
     var participant: Participant { Participant(address: email, displayName: name.isEmpty ? nil : name) }
@@ -133,20 +133,19 @@ actor ContactSearchService {
 /// chosen contact.
 enum RecipientDraftText {
     /// The fragment currently being typed: the text after the last comma or
-    /// semicolon, trimmed. Empty when the field ends on a separator.
+    /// semicolon outside a quoted name, trimmed. Empty when the field ends on a
+    /// separator.
     static func currentFragment(_ text: String) -> String {
-        let parts = text.components(separatedBy: CharacterSet(charactersIn: ",;"))
-        return (parts.last ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        (AddressParser.fieldPieces(text).last ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Replace the in-progress fragment with a completed recipient token, keeping
     /// any earlier recipients and leaving a trailing ", " so the next one can be
     /// typed straight away.
     static func completing(_ text: String, with token: String) -> String {
-        if let range = text.range(of: "[,;][^,;]*$", options: .regularExpression) {
-            let head = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            return head.isEmpty ? "\(token), " : "\(head), \(token), "
-        }
-        return "\(token), "
+        let pieces = AddressParser.fieldPieces(text)
+        guard pieces.count > 1, let typing = pieces.last else { return "\(token), " }
+        let head = String(text[..<typing.startIndex].dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        return head.isEmpty ? "\(token), " : "\(head), \(token), "
     }
 }

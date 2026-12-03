@@ -38,24 +38,65 @@ public enum AddressParser {
         return Participant(address: s)
     }
 
+    /// Parse the recipients typed in a field: split at commas and semicolons
+    /// outside quotes and angle brackets, each a bare address or `Name <addr>`.
+    /// Lenient: anything holding an `@` is kept, and the address is checked at send.
+    public static func parseField(_ text: String) -> [Participant] {
+        fieldPieces(text).compactMap { piece in
+            let s = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let close = s.lastIndex(of: ">"), let open = s[..<close].lastIndex(of: "<") {
+                let address = s[s.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
+                let name = unquote(String(s[..<open]).trimmingCharacters(in: .whitespaces))
+                guard address.contains("@") else { return nil }
+                return Participant(address: address, displayName: name.isEmpty ? nil : name)
+            }
+            return s.contains("@") ? Participant(address: s) : nil
+        }
+    }
+
+    /// The pieces of a recipient field, untrimmed, split at commas and
+    /// semicolons outside quotes and angle brackets. The last is the one being
+    /// typed.
+    public static func fieldPieces(_ text: String) -> [Substring] {
+        pieces(of: text, at: [",", ";"])
+    }
+
+    /// A participant as typed in a recipient field: the name quoted when it
+    /// holds a character that would otherwise end or change it.
+    public static func written(_ participant: Participant) -> String {
+        guard let name = participant.displayName, !name.isEmpty else { return participant.address }
+        if name.contains(where: { ",;\"<>()@:".contains($0) }) {
+            let bare = name.filter { $0 != "\"" && $0 != "\\" }
+            return "\"\(bare)\" <\(participant.address)>"
+        }
+        return "\(name) <\(participant.address)>"
+    }
+
     /// Split on commas that are not inside quotes or angle brackets.
     static func splitTopLevel(_ s: String) -> [String] {
-        var parts: [String] = []
-        var current = ""
+        pieces(of: s, at: [","])
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func pieces(of s: String, at separators: Set<Character>) -> [Substring] {
+        var parts: [Substring] = []
+        var start = s.startIndex
         var inQuotes = false
         var angleDepth = 0
-        for ch in s {
-            switch ch {
-            case "\"": inQuotes.toggle(); current.append(ch)
-            case "<" where !inQuotes: angleDepth += 1; current.append(ch)
-            case ">" where !inQuotes: angleDepth = max(0, angleDepth - 1); current.append(ch)
-            case "," where !inQuotes && angleDepth == 0:
-                parts.append(current); current = ""
-            default: current.append(ch)
+        for index in s.indices {
+            switch s[index] {
+            case "\"": inQuotes.toggle()
+            case "<" where !inQuotes: angleDepth += 1
+            case ">" where !inQuotes: angleDepth = max(0, angleDepth - 1)
+            case let ch where separators.contains(ch) && !inQuotes && angleDepth == 0:
+                parts.append(s[start..<index])
+                start = s.index(after: index)
+            default: break
             }
         }
-        parts.append(current)
-        return parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        parts.append(s[start...])
+        return parts
     }
 
     /// Strip surrounding double quotes and unescape `\"` / `\\` inside them.

@@ -33,4 +33,24 @@ final class AddressParserTests: XCTestCase {
         XCTAssertNil(AddressParser.parseOne("not an address"))
         XCTAssertNil(AddressParser.parseOne(""))
     }
+
+    func testANameWithACommaSurvivesTheRecipientField() {
+        let people = [
+            Participant(address: "ana@example.com", displayName: "Lopez, Ana"),
+            Participant(address: "ben@example.com", displayName: "Ben; Sales"),
+            Participant(address: "cy@example.com"),
+        ]
+        let field = people.map(AddressParser.written).joined(separator: ", ")
+        let parsed = AddressParser.parseField(field)
+        XCTAssertEqual(parsed.map(\.address), people.map(\.address))
+        XCTAssertEqual(parsed.map(\.displayName), people.map(\.displayName))
+        let typed = AddressParser.parseField("Ana <ana@example.com>; \"Doe, Jo\" <jo@example.com>")
+        XCTAssertEqual(typed.map(\.displayName), ["Ana", "Doe, Jo"])
+    }
+
+    func testTheFragmentBeingTypedIsAfterTheLastSeparatorOutsideQuotes() {
+        let field = "\"Lopez, Ana\" <ana@example.com>, be"
+        XCTAssertEqual(AddressParser.fieldPieces(field).last.map(String.init), " be")
+        XCTAssertEqual(AddressParser.fieldPieces("\"Lopez, An").count, 1)
+    }
 }

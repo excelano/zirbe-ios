@@ -14,6 +14,7 @@
 
 import SwiftUI
 import ContactsUI
+import ZirbeCore
 
 struct ContactPicker: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
@@ -79,8 +80,7 @@ struct ContactPicker: UIViewControllerRepresentable {
         }
 
         private static func token(name: String?, email: String) -> String {
-            if let name, !name.isEmpty { return "\(name) <\(email)>" }
-            return email
+            AddressParser.written(Participant(address: email, displayName: name))
         }
     }
 }

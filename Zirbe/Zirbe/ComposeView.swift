@@ -371,13 +371,7 @@ struct ComposeView: View {
     /// Format participants back into the comma-separated text the recipient fields
     /// hold, in the `Name <addr>` form `RecipientParsing` round-trips.
     private static func recipientText(_ participants: [Participant]) -> String {
-        participants.map { participant in
-            if let name = participant.displayName, !name.isEmpty {
-                return "\(name) <\(participant.address)>"
-            }
-            return participant.address
-        }
-        .joined(separator: ", ")
+        participants.map(AddressParser.written).joined(separator: ", ")
     }
 
     /// A stable string of the editable fields, used to tell whether the composer
@@ -390,30 +384,11 @@ struct ComposeView: View {
     }
 }
 
-/// Turns a recipient text field into participants. Splits on commas and
-/// semicolons, accepts both a bare address and the `Name <addr>` form, and drops
-/// anything without an `@`. Deliberately forgiving: validation happens at send,
-/// where an empty recipient list is rejected with a clear message.
+/// Turns a recipient text field into participants, as `AddressParser.parseField`
+/// reads it. Validation happens at send, where an empty recipient list is
+/// rejected with a clear message.
 enum RecipientParsing {
     static func parse(_ text: String) -> [Participant] {
-        text
-            .components(separatedBy: CharacterSet(charactersIn: ",;"))
-            .compactMap { participant(from: $0) }
-    }
-
-    private static func participant(from token: String) -> Participant? {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        if let open = trimmed.firstIndex(of: "<"), let close = trimmed.firstIndex(of: ">"), open < close {
-            let address = String(trimmed[trimmed.index(after: open)..<close])
-                .trimmingCharacters(in: .whitespaces)
-            let name = String(trimmed[..<open]).trimmingCharacters(in: .whitespaces)
-            guard address.contains("@") else { return nil }
-            return Participant(address: address, displayName: name.isEmpty ? nil : name)
-        }
-
-        guard trimmed.contains("@") else { return nil }
-        return Participant(address: trimmed)
+        AddressParser.parseField(text)
     }
 }
