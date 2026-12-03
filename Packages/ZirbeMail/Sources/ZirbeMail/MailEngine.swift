@@ -41,7 +41,7 @@ extension MailEngineError: LocalizedError {
 }
 
 public actor MailEngine {
-    private let server: IMAPServer
+    private let server: any IMAPConnection
     private let logger: Logger
     /// The credentials of the current session, in memory only. Set by `connect`,
     /// cleared by `disconnect`; used to restore a dropped connection.
@@ -64,12 +64,19 @@ public actor MailEngine {
     static let signInDeadline: Duration = .seconds(30)
 
     public init(config: MailServerConfig, logger: Logger = Logger(label: "zirbe.mail")) {
-        self.logger = logger
-        self.server = IMAPServer(
-            host: config.host,
-            port: config.port,
-            transportSecurity: Self.transportSecurity(port: config.port)
+        self.init(
+            server: IMAPServer(
+                host: config.host,
+                port: config.port,
+                transportSecurity: Self.transportSecurity(port: config.port)
+            ),
+            logger: logger
         )
+    }
+
+    init(server: any IMAPConnection, logger: Logger = Logger(label: "zirbe.mail")) {
+        self.logger = logger
+        self.server = server
     }
 
     /// Require TLS rather than leave it opportunistic. 993 is implicit TLS; every
@@ -94,10 +101,10 @@ public actor MailEngine {
     /// messages, newest last (server order).
     public func fetchRecentEnvelopes(in mailbox: String, limit: Int = 20, calendarsHeld: Set<UInt32> = []) async throws -> [MailEnvelope] {
         try await perform {
-            let selection = try await self.server.selectMailbox(mailbox)
+            let selection = try await self.server.select(mailbox)
             self.logger.debug("selected \(mailbox): \(selection.messageCount) message(s)")
             guard let identifiers = selection.latest(limit) else { return [] }
-            let infos = try await self.server.fetchMessageInfosBulk(using: identifiers)
+            let infos = try await self.server.messageInfos(identifiers)
             return try await self.envelopesReadingParts(infos, calendarsHeld: calendarsHeld)
         }
     }
@@ -110,19 +117,18 @@ public actor MailEngine {
     /// server renumbered the mailbox and every cached UID is stale.
     public func mailboxState(in mailbox: String) async throws -> MailboxState {
         try await perform {
-            let selection: Mailbox.Selection
+            let selection: Selected
             do {
-                selection = try await self.server.selectMailbox(mailbox)
+                selection = try await self.server.select(mailbox)
             } catch {
                 if case IMAPError.selectFailed = error { self.forgetResolved(mailbox) }
                 throw error
             }
             guard selection.messageCount > 0 else {
-                return MailboxState(uidValidity: selection.uidValidity.value, uids: [])
+                return MailboxState(uidValidity: selection.uidValidity, uids: [])
             }
-            let result: ExtendedSearchResult<UID> = try await self.server.extendedSearch(criteria: [.all])
-            let uids = (result.all ?? result.partial?.results)?.toArray().map(\.value) ?? []
-            return MailboxState(uidValidity: selection.uidValidity.value, uids: Set(uids))
+            let uids = try await self.server.searchUIDs([.all]).map(\.value)
+            return MailboxState(uidValidity: selection.uidValidity, uids: Set(uids))
         }
     }
 
@@ -130,7 +136,7 @@ public actor MailEngine {
     public func uidValidity(in mailbox: String) async throws -> UInt32 {
         try await perform {
             do {
-                return try await self.server.selectMailbox(mailbox).uidValidity.value
+                return try await self.server.select(mailbox).uidValidity
             } catch IMAPError.selectFailed {
                 throw MailEngineError.mailboxNotFound
             }
@@ -139,12 +145,11 @@ public actor MailEngine {
 
     public func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope] {
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
-            let result: ExtendedSearchResult<UID> = try await self.server.extendedSearch(criteria: [.text(text)])
-            let matches = (result.all ?? result.partial?.results)?.toArray() ?? []
+            _ = try await self.server.select(mailbox)
+            let matches = try await self.server.searchUIDs([.text(text)])
             let newest = matches.sorted { $0.value < $1.value }.suffix(limit)
             guard !newest.isEmpty else { return [] }
-            let infos = try await self.server.fetchMessageInfosBulk(using: UIDSet(Array(newest)))
+            let infos = try await self.server.messageInfos(UIDSet(Array(newest)))
             return try await self.envelopesReadingParts(infos)
         }
     }
@@ -158,7 +163,7 @@ public actor MailEngine {
     /// every other folder operation takes.
     public func listMailboxes() async throws -> [MailboxInfo] {
         try await perform {
-            try await self.server.listMailboxes().map(MailboxInfo.init)
+            try await self.server.folders().map(MailboxInfo.init)
         }
     }
 
@@ -187,7 +192,7 @@ public actor MailEngine {
         guard !messages.isEmpty else { return [:] }
         return try await perform {
             do {
-                _ = try await self.server.selectMailbox(mailbox)
+                _ = try await self.server.select(mailbox)
             } catch IMAPError.selectFailed {
                 throw MailEngineError.mailboxNotFound
             }
@@ -200,7 +205,7 @@ public actor MailEngine {
                 let uid = UID(message.uid)
                 let structure: [MessagePart]
                 do {
-                    structure = try await self.server.fetchStructure(uid)
+                    structure = try await self.server.structure(of: uid)
                 } catch IMAPError.fetchFailed(let reason) where reason == "No body structure received" {
                     continue
                 }
@@ -220,7 +225,7 @@ public actor MailEngine {
                 if let html = c.html { requests.append((c.uid, html.section)) }
                 if let calendar = c.calendar { requests.append((c.uid, calendar.section)) }
             }
-            let fetched = requests.isEmpty ? [:] : try await self.server.fetchPartsPipelined(parts: requests)
+            let fetched = requests.isEmpty ? [:] : try await self.server.parts(requests)
 
             // Decode one part's bytes, matched back by UID and section.
             func text(of part: MessagePart?, uid: UID) -> String? {
@@ -259,9 +264,9 @@ public actor MailEngine {
     /// here; loading those is the renderer's decision, off by default.
     public func fetchHTMLBody(in mailbox: String, uid: UInt32) async throws -> HTMLBody? {
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
+            _ = try await self.server.select(mailbox)
             let u = UID(uid)
-            let structure = try await self.server.fetchStructure(u)
+            let structure = try await self.server.structure(of: u)
             guard let htmlPart = Self.textLeaf(in: structure, type: "text/html") else { return nil }
 
             // Inline image candidates: image parts carrying a Content-ID. Fetch
@@ -271,7 +276,7 @@ public actor MailEngine {
                 $0.contentId != nil && $0.contentType.lowercased().hasPrefix("image/")
             }
             let requests = [(u, htmlPart.section)] + imageParts.map { (u, $0.section) }
-            let fetched = try await self.server.fetchPartsPipelined(parts: requests)
+            let fetched = try await self.server.parts(requests)
             func bytes(of part: MessagePart) -> Data? {
                 fetched[u]?.first(where: { $0.section == part.section })?.data
             }
@@ -306,13 +311,13 @@ public actor MailEngine {
     /// changed server-side) and `decodeFailed` when the bytes won't decode.
     public func fetchAttachment(in mailbox: String, uid: UInt32, partID: String) async throws -> Data {
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
+            _ = try await self.server.select(mailbox)
             let u = UID(uid)
-            let structure = try await self.server.fetchStructure(u)
+            let structure = try await self.server.structure(of: u)
             guard let part = structure.first(where: { $0.section.description == partID }) else {
                 throw MailEngineError.partNotFound
             }
-            let fetched = try await self.server.fetchPartsPipelined(parts: [(u, part.section)])
+            let fetched = try await self.server.parts([(u, part.section)])
             guard let raw = fetched[u]?.first(where: { $0.section == part.section })?.data else {
                 throw MailEngineError.partNotFound
             }
@@ -364,7 +369,7 @@ public actor MailEngine {
         try await ensureSession()
         let mailbox = try await resolvedSentMailbox()
         do {
-            try await server.append(email: Email(outgoing), to: mailbox, flags: [.seen])
+            try await server.append(Email(outgoing), to: mailbox, flags: [.seen])
         } catch {
             forgetResolved(mailbox)
             throw error
@@ -383,7 +388,7 @@ public actor MailEngine {
         try await ensureSession()
         let mailbox = try await resolvedDraftsMailbox()
         let earlier = try await draftUIDs(messageID: outgoing.messageID, in: mailbox)
-        let result = try await server.createDraft(from: Email(outgoing), in: mailbox)
+        let result = try await server.createDraft(Email(outgoing), in: mailbox)
         if !earlier.isEmpty {
             do {
                 try await delete(earlier, in: mailbox)
@@ -409,20 +414,19 @@ public actor MailEngine {
     }
 
     private func draftUIDs(messageID: String, in mailbox: String) async throws -> [UID] {
-        _ = try await server.selectMailbox(mailbox)
-        let result: ExtendedSearchResult<UID> = try await server.extendedSearch(criteria: [.header("Message-ID", messageID)])
-        return (result.all ?? result.partial?.results)?.toArray() ?? []
+        _ = try await server.select(mailbox)
+        return try await server.searchUIDs([.header("Message-ID", messageID)])
     }
 
     /// Mark messages `\Deleted` and expunge them: by UID where the server has
     /// UIDPLUS, otherwise every deleted message in the folder, as a move
     /// without MOVE does.
     private func delete(_ uids: [UID], in mailbox: String) async throws {
-        _ = try await server.selectMailbox(mailbox)
+        _ = try await server.select(mailbox)
         let set = UIDSet(uids)
-        try await server.store(flags: [.deleted], on: set, operation: .add)
+        try await server.store([.deleted], on: set, operation: .add)
         if await server.supportsUIDPlus {
-            try await server.expunge(messages: set)
+            try await server.expunge(set)
         } else {
             try await server.expunge()
         }
@@ -434,9 +438,9 @@ public actor MailEngine {
     public func setSeen(_ seen: Bool, in mailbox: String, uids: [UInt32]) async throws {
         guard !uids.isEmpty else { return }
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
+            _ = try await self.server.select(mailbox)
             let set = UIDSet(uids.map(UID.init))
-            try await self.server.store(flags: [.seen], on: set, operation: seen ? .add : .remove)
+            try await self.server.store([.seen], on: set, operation: seen ? .add : .remove)
         }
     }
 
@@ -446,9 +450,9 @@ public actor MailEngine {
     public func setFlagged(_ flagged: Bool, in mailbox: String, uids: [UInt32]) async throws {
         guard !uids.isEmpty else { return }
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
+            _ = try await self.server.select(mailbox)
             let set = UIDSet(uids.map(UID.init))
-            try await self.server.store(flags: [.flagged], on: set, operation: flagged ? .add : .remove)
+            try await self.server.store([.flagged], on: set, operation: flagged ? .add : .remove)
         }
     }
 
@@ -457,9 +461,9 @@ public actor MailEngine {
     public func setAnswered(in mailbox: String, uids: [UInt32]) async throws {
         guard !uids.isEmpty else { return }
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
+            _ = try await self.server.select(mailbox)
             let set = UIDSet(uids.map(UID.init))
-            try await self.server.store(flags: [.answered], on: set, operation: .add)
+            try await self.server.store([.answered], on: set, operation: .add)
         }
     }
 
@@ -479,7 +483,7 @@ public actor MailEngine {
     public func idleChanges(in mailbox: String) async throws -> AsyncStream<Void> {
         try await ensureSession()
         await stopIdle()
-        let session = try await server.idle(on: mailbox)
+        let session = try await server.watch(mailbox)
         idleSession = session
         return AsyncStream<Void>(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let consumer = Task.detached {
@@ -511,7 +515,7 @@ public actor MailEngine {
     /// client. A no-op when no UIDs are given.
     public func trash(in mailbox: String, uids: [UInt32]) async throws {
         try await relocate(uids, from: mailbox) {
-            try await self.server.listSpecialUseMailboxes()
+            try await self.server.specialUseFolders()
             return try await self.server.trashFolder.name
         }
     }
@@ -541,7 +545,7 @@ public actor MailEngine {
     /// A no-op when no UIDs are given.
     public func markJunk(in mailbox: String, uids: [UInt32]) async throws {
         try await relocate(uids, from: mailbox) {
-            try await self.server.listSpecialUseMailboxes()
+            try await self.server.specialUseFolders()
             return try await self.server.junkFolder.name
         }
     }
@@ -561,12 +565,12 @@ public actor MailEngine {
         try await perform {
             let target = try await destination()
             if !copied {
-                _ = try await self.server.selectMailbox(mailbox)
+                _ = try await self.server.select(mailbox)
                 do {
-                    try await self.server.move(messages: set, to: target, fallback: .disabled)
+                    try await self.server.move(set, to: target)
                     return
                 } catch IMAPError.commandNotSupported {
-                    try await self.server.copy(messages: set, to: target)
+                    try await self.server.copy(set, to: target)
                     copied = true
                 }
             }
@@ -602,7 +606,7 @@ public actor MailEngine {
     /// too), then reads the Sent folder.
     private func resolvedSentMailbox() async throws -> String {
         if let sentMailboxName { return sentMailboxName }
-        try await server.listSpecialUseMailboxes()
+        try await server.specialUseFolders()
         let name = try await server.sentFolder.name
         sentMailboxName = name
         return name
@@ -614,7 +618,7 @@ public actor MailEngine {
     /// reads the Archive folder. Throws if the server has no archive folder.
     private func resolvedArchiveMailbox() async throws -> String {
         if let archiveMailboxName { return archiveMailboxName }
-        try await server.listSpecialUseMailboxes()
+        try await server.specialUseFolders()
         let name = try await server.archiveFolder.name
         archiveMailboxName = name
         return name
@@ -626,7 +630,7 @@ public actor MailEngine {
     /// then reads the Drafts folder. Throws if the server has no drafts folder.
     private func resolvedDraftsMailbox() async throws -> String {
         if let draftsMailboxName { return draftsMailboxName }
-        try await server.listSpecialUseMailboxes()
+        try await server.specialUseFolders()
         let name = try await server.draftsFolder.name
         draftsMailboxName = name
         return name
@@ -724,8 +728,8 @@ public actor MailEngine {
             if !parts.isEmpty { wanted.append((index, uid, parts)) }
         }
         if !wanted.isEmpty {
-            let fetched = try await server.fetchPartsPipelined(
-                parts: wanted.flatMap { want in want.parts.map { (want.uid, $0.section) } }
+            let fetched = try await server.parts(
+                wanted.flatMap { want in want.parts.map { (want.uid, $0.section) } }
             )
             for want in wanted {
                 for part in want.parts {
@@ -749,8 +753,8 @@ public actor MailEngine {
         }
         guard !wanted.isEmpty else { return }
         do {
-            let fetched = try await server.fetchPartsPipelined(
-                parts: wanted.flatMap { want in want.parts.map { (want.uid, $0.section) } }
+            let fetched = try await server.parts(
+                wanted.flatMap { want in want.parts.map { (want.uid, $0.section) } }
             )
             for want in wanted {
                 for part in want.parts {
