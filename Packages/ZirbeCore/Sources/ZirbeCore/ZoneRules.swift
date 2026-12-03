@@ -13,10 +13,12 @@ struct ZoneRules {
         let month: Int
         let ordinal: Int
         let weekday: Int
+        let monthDays: [Int]
         let until: Int?
 
         static func parse(_ value: String) -> Rule? {
             var month: Int?
+            var monthDays: [Int] = []
             var byDay: String?
             var until: Int?
             for part in value.split(separator: ";") {
@@ -25,6 +27,7 @@ struct ZoneRules {
                 switch pair[0] {
                 case "BYMONTH": month = Int(pair[1])
                 case "BYDAY": byDay = pair[1]
+                case "BYMONTHDAY": monthDays = pair[1].split(separator: ",").compactMap { Int($0) }
                 case "UNTIL":
                     let end = pair[1].hasSuffix("Z") ? String(pair[1].dropLast()) : pair[1]
                     until = ZoneRules.wallSeconds(end) ?? ZoneRules.daySeconds(pair[1]).map { $0 + 86399 }
@@ -37,14 +40,25 @@ struct ZoneRules {
             let ordinalText = byDay.dropLast(2)
             let ordinal = ordinalText.isEmpty ? 1 : Int(ordinalText) ?? 0
             guard ordinal != 0 else { return nil }
-            return Rule(month: month, ordinal: ordinal, weekday: weekday, until: until)
+            return Rule(month: month, ordinal: ordinal, weekday: weekday, monthDays: monthDays, until: until)
         }
 
-        /// The day this rule lands on in `year`, as days since 1970-01-01.
+        /// The day this rule lands on in `year`, as days since 1970-01-01. With
+        /// BYMONTHDAY, the older way to write "the second Sunday", it is the first
+        /// of those days that falls on the weekday; counted from the month's end
+        /// when negative.
         func day(in year: Int) -> Int? {
             guard (1...12).contains(month) else { return nil }
             let first = ZoneRules.days(year, month, 1)
             let length = ZoneRules.daysInMonth(year, month)
+            if !monthDays.isEmpty {
+                return monthDays
+                    .map { $0 > 0 ? $0 : length + $0 + 1 }
+                    .filter { (1...length).contains($0) }
+                    .sorted()
+                    .map { first + $0 - 1 }
+                    .first { ZoneRules.weekday(of: $0) == weekday }
+            }
             if ordinal > 0 {
                 let ahead = (weekday - ZoneRules.weekday(of: first) + 7) % 7
                 let day = first + ahead + 7 * (ordinal - 1)

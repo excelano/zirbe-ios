@@ -187,6 +187,13 @@ final class ZoneTests: XCTestCase {
         XCTAssertNil(InviteParser.resolve("2026-11-26", tzid: nil, isDate: true, zones: zones))
     }
 
+    func testARuleWithMonthDaysPicksTheWeekdayAmongThem() throws {
+        let second = try XCTUnwrap(ZoneRules.Rule.parse("FREQ=YEARLY;BYMONTH=3;BYDAY=SU;BYMONTHDAY=8,9,10,11,12,13,14"))
+        XCTAssertEqual(second.day(in: 2026).map { Date(timeIntervalSince1970: TimeInterval($0 * 86400)) }, utcDate(2026, 3, 8))
+        let last = try XCTUnwrap(ZoneRules.Rule.parse("FREQ=YEARLY;BYMONTH=10;BYDAY=SU;BYMONTHDAY=-7,-6,-5,-4,-3,-2,-1"))
+        XCTAssertEqual(last.day(in: 2026).map { Date(timeIntervalSince1970: TimeInterval($0 * 86400)) }, utcDate(2026, 10, 25))
+    }
+
     func testAnOrdinalPastTheMonthHasNoDay() throws {
         let february = try XCTUnwrap(ZoneRules.Rule.parse("FREQ=YEARLY;BYMONTH=2;BYDAY=5SU"))
         XCTAssertNil(february.day(in: 2026))
