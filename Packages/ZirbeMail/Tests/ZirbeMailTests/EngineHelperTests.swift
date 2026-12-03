@@ -82,6 +82,18 @@ final class EngineHelperTests: XCTestCase {
         XCTAssertTrue(referenced.contains(MailEngine.normalizeCID("<IMAGE001@01DA>")))
     }
 
+    // MARK: Text in a mistaken charset
+
+    func testUTF8LabelledAsWindows1252ReadsAsUTF8() {
+        var mislabelled = MessagePart(sectionString: "1", contentType: "text/html; charset=windows-1252", disposition: nil, filename: nil, contentId: nil)
+        mislabelled.data = Data("That\u{2019}s the difference".utf8)
+        XCTAssertEqual(MailEngine.readableText(of: mislabelled), "That\u{2019}s the difference")
+
+        var genuine = MessagePart(sectionString: "1", contentType: "text/plain; charset=windows-1252", disposition: nil, filename: nil, contentId: nil)
+        genuine.data = Data([0x54, 0x68, 0x61, 0x74, 0x92, 0x73])
+        XCTAssertEqual(MailEngine.readableText(of: genuine), "That\u{2019}s")
+    }
+
     // MARK: Reactions from other clients
 
     private func part(_ type: String, disposition: String? = nil, section: String = "1", text: String? = nil) -> MessagePart {

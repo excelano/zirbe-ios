@@ -223,7 +223,7 @@ public actor MailEngine {
                 else { return nil }
                 var filled = part
                 filled.data = data
-                return filled.textContent
+                return Self.readableText(of: filled)
             }
 
             var bodies: [String: MessageBody] = [:]
@@ -273,7 +273,7 @@ public actor MailEngine {
             guard let htmlData = bytes(of: htmlPart) else { return nil }
             var filledHTML = htmlPart
             filledHTML.data = htmlData
-            guard let html = filledHTML.textContent else { return nil }
+            guard let html = Self.readableText(of: filledHTML) else { return nil }
 
             let referenced = Self.referencedCIDs(in: html)
             let images: [InlineImagePart] = imageParts.compactMap { part in
@@ -757,6 +757,25 @@ public actor MailEngine {
             return first
         }
         return parts.first { $0.contentType.lowercased().hasPrefix(Self.gmailReactionType) }
+    }
+
+    /// Charset labels that UTF-8 is sent under by mistake. Text in these
+    /// charsets almost never happens to form valid UTF-8 beyond ASCII.
+    static let mistakenForUTF8: Set<String> = [
+        "us-ascii", "ascii", "iso-8859-1", "latin1", "iso-8859-15", "windows-1252", "cp1252",
+    ]
+
+    /// A downloaded text part's text, read as UTF-8 when its label is ASCII or
+    /// Latin-1 but its bytes are valid UTF-8 beyond ASCII.
+    static func readableText(of part: MessagePart) -> String? {
+        let label = part.declaredCharset?.lowercased() ?? "us-ascii"
+        if mistakenForUTF8.contains(label),
+           let bytes = part.decodedData(),
+           bytes.contains(where: { $0 >= 0x80 }),
+           let utf8 = String(data: bytes, encoding: .utf8) {
+            return utf8
+        }
+        return part.textContent
     }
 
     /// The emoji a downloaded reaction part carries. An RFC 9078 part holding
