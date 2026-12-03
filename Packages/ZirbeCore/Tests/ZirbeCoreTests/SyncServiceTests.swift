@@ -145,6 +145,19 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(ref?.uid, 1, "the cached row carries the reissued UID, not the stale one")
     }
 
+    func testMailThatArrivesWithARenumberIsAnnouncedAndTheRestIsNot() async throws {
+        await server.add(incoming("Plan", id: "<a@x>"))
+        try await sync.syncInbox(login: login)
+        try await store.markNotificationWatermark(accountID: account.id)
+
+        await server.add(incoming("New", id: "<n@x>", minutes: 2))
+        await server.renumber()
+        try await sync.syncInbox(login: login)
+
+        let arrivals = try await store.unnotifiedInboxArrivals(accountID: account.id)
+        XCTAssertEqual(arrivals.map(\.subject), ["New"])
+    }
+
     func testRenumberReseedsTheNotificationMarkSoOnlyLaterMailNotifies() async throws {
         await server.add(incoming("Plan", id: "<a@x>"))
         try await sync.syncInbox(login: login)

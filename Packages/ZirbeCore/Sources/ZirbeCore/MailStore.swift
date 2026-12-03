@@ -940,11 +940,21 @@ public final class MailStore: @unchecked Sendable {
                 sql: "SELECT MAX(uid) FROM message WHERE accountID = ? AND mailboxName = ?",
                 arguments: [accountID, Self.inboxMailbox]
             ) ?? 0
-            try db.execute(sql: """
-                INSERT INTO syncState (accountID, lastNotifiedUID) VALUES (?, ?)
-                ON CONFLICT(accountID) DO UPDATE SET lastNotifiedUID = excluded.lastNotifiedUID
-                """, arguments: [accountID, maxUID])
+            try Self.setNotificationWatermark(maxUID, accountID: accountID, in: db)
         }
+    }
+
+    public func markNotificationWatermark(accountID: String, at uid: Int64) async throws {
+        try await database.write { db in
+            try Self.setNotificationWatermark(uid, accountID: accountID, in: db)
+        }
+    }
+
+    private static func setNotificationWatermark(_ uid: Int64, accountID: String, in db: Database) throws {
+        try db.execute(sql: """
+            INSERT INTO syncState (accountID, lastNotifiedUID) VALUES (?, ?)
+            ON CONFLICT(accountID) DO UPDATE SET lastNotifiedUID = excluded.lastNotifiedUID
+            """, arguments: [accountID, uid])
     }
 
 

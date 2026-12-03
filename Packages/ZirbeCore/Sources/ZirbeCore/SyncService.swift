@@ -140,6 +140,11 @@ public actor SyncService {
         try await store.upsert(account)
         try await store.upsert(Mailbox(accountID: account.id, name: mailbox, role: role))
 
+        var messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
+        let renumberedInbox = validityChanged && mailbox == Self.inboxMailbox
+        let known = renumberedInbox
+            ? try await store.messageIDs(messages.map(\.id), filedIn: mailbox, accountID: account.id)
+            : []
         // A changed UIDVALIDITY invalidates every cached UID for the mailbox; the
         // cache can't be reconciled, only rebuilt, so drop it before re-saving.
         if validityChanged {
@@ -147,7 +152,6 @@ public actor SyncService {
         }
         try await store.setUIDValidity(Int64(state.uidValidity), accountID: account.id, mailboxName: mailbox)
 
-        var messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
         // A message filed in INBOX and in Sent (mail to yourself, or a Cc to
         // yourself) is one row, keyed by Message-ID; it stays in INBOX so its
         // conversation stays in the inbox.
@@ -167,11 +171,10 @@ public actor SyncService {
         // A UIDVALIDITY renumber leaves the new-mail high-water mark pointing at
         // stale UIDs from the old scheme, usually higher than the renumbered ones,
         // so genuinely new INBOX mail would sit below the mark and never notify
-        // until the server's counter climbed back past it. Reseed the mark to the
-        // rebuilt inbox's top, so the rebuilt inbox isn't announced wholesale and
-        // arrivals after the renumber do notify. Only INBOX carries the mark.
-        if validityChanged, mailbox == Self.inboxMailbox {
-            try await store.markNotificationWatermark(accountID: account.id)
+        // until the server's counter climbed back past it. Only INBOX carries the mark.
+        if renumberedInbox {
+            let newestKnown = messages.filter { known.contains($0.id) }.compactMap(\.uid).max() ?? 0
+            try await store.markNotificationWatermark(accountID: account.id, at: Int64(newestKnown))
         }
         // Enforce the sender blocklist before rethreading, so a blocked sender's
         // mail is gone from the inbox in the same pass it arrives. INBOX-scoped,
