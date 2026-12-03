@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import XCTest
+import SwiftMail
 @testable import ZirbeMail
 
 final class MailEngineTests: XCTestCase {
@@ -77,5 +78,27 @@ final class MailEngineTests: XCTestCase {
         let junk = await fake.subjects(in: "Junk")
         XCTAssertEqual(inbox, [])
         XCTAssertEqual(junk, ["Offer"])
+    }
+
+    func testReadingBodiesSkipsAMessageTheServerNoLongerHolds() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Lunch")
+        let engine = try await engine(fake)
+
+        let bodies = try await engine.fetchTextBodies(in: "INBOX", messages: [("gone", 7), ("lunch", 1)])
+
+        XCTAssertEqual(bodies.count, 0)
+    }
+
+    func testReadingBodiesStillFailsWhenTheServerCannotAnswerForAMessageItHolds() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Lunch")
+        await fake.fail("structure", with: IMAPError.fetchFailed("busy"))
+        let engine = try await engine(fake)
+
+        do {
+            _ = try await engine.fetchTextBodies(in: "INBOX", messages: [("lunch", 1)])
+            XCTFail("a busy server is tried again later")
+        } catch {}
     }
 }

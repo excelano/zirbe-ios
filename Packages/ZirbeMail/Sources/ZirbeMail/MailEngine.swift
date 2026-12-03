@@ -212,7 +212,10 @@ public actor MailEngine {
                 let structure: [MessagePart]
                 do {
                     structure = try await self.server.structure(of: uid)
-                } catch IMAPError.fetchFailed(let reason) where reason == "No body structure received" {
+                } catch {
+                    guard case IMAPError.fetchFailed = error,
+                          try await self.server.searchUIDs([.uid(Int(message.uid))]).isEmpty
+                    else { throw error }
                     continue
                 }
                 candidates.append((

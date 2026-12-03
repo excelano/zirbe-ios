@@ -30,7 +30,7 @@ actor FakeIMAP: IMAPConnection {
     private var roles: [Role: String] = [:]
     private var selected: String?
     private var connected = false
-    private var failing: [String: (dropping: Bool, times: Int)] = [:]
+    private var failing: [String: (dropping: Bool, times: Int, error: (any Error)?)] = [:]
     var offersMove = true
     var offersUIDPlus = true
 
@@ -66,8 +66,8 @@ actor FakeIMAP: IMAPConnection {
 
     func setOffersMove(_ offered: Bool) { offersMove = offered }
 
-    func fail(_ command: String, dropping: Bool = false, times: Int = .max) {
-        failing[command] = (dropping, times)
+    func fail(_ command: String, dropping: Bool = false, times: Int = .max, with error: (any Error)? = nil) {
+        failing[command] = (dropping, times, error)
     }
 
     func succeed(_ command: String) {
@@ -82,12 +82,12 @@ actor FakeIMAP: IMAPConnection {
     private func attempt(_ command: String, _ entry: String) throws {
         log.append(entry)
         guard let failure = failing[command], failure.times > 0 else { return }
-        failing[command] = (failure.dropping, failure.times - 1)
+        failing[command] = (failure.dropping, failure.times - 1, failure.error)
         if failure.dropping {
             connected = false
             selected = nil
         }
-        throw FakeFailure(command: command)
+        throw failure.error ?? FakeFailure(command: command)
     }
 
     private func info(for role: Role) throws -> Mailbox.Info {
@@ -129,12 +129,22 @@ actor FakeIMAP: IMAPConnection {
 
     func searchUIDs(_ criteria: [SearchCriteria]) async throws -> [UID] {
         try attempt("search", "search")
-        return try folders[current()]!.messages.keys.sorted().map(UID.init)
+        let held = try folders[current()]!.messages.keys.sorted()
+        let wanted: [UInt32] = criteria.compactMap {
+            if case .uid(let uid) = $0 { UInt32(uid) } else { nil }
+        }
+        return held.filter { wanted.isEmpty || wanted.contains($0) }.map(UID.init)
     }
 
     func messageInfos(_ uids: UIDSet) async throws -> [MessageInfo] { [] }
     func messageInfos(_ numbers: SequenceNumberSet) async throws -> [MessageInfo] { [] }
-    func structure(of uid: UID) async throws -> [MessagePart] { [] }
+    func structure(of uid: UID) async throws -> [MessagePart] {
+        try attempt("structure", "structure \(uid.value)")
+        guard try folders[current()]!.messages[uid.value] != nil else {
+            throw IMAPError.fetchFailed("The server sent no structure")
+        }
+        return []
+    }
     func parts(_ requests: [(uid: UID, section: Section)]) async throws -> [UID: [(section: Section, data: Data)]] { [:] }
 
     func folders() async throws -> [Mailbox.Info] {
