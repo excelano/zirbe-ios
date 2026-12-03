@@ -55,4 +55,27 @@ final class MailEngineTests: XCTestCase {
         let sent = await fake.subjects(in: "Sent Items")
         XCTAssertEqual(sent, ["First", "Second"])
     }
+
+    func testAJunkMoveWithoutMOVEIsCopiedOnceWhenItIsTriedAgain() async throws {
+        let fake = FakeIMAP()
+        await fake.add("Junk", as: .junk)
+        await fake.deliver("Offer")
+        await fake.setOffersMove(false)
+        await fake.fail("store")
+        let engine = try await engine(fake)
+
+        for _ in 0..<3 {
+            do {
+                try await engine.markJunk(in: "INBOX", uids: [1])
+                XCTFail("the delete fails")
+            } catch {}
+        }
+        await fake.succeed("store")
+        try await engine.markJunk(in: "INBOX", uids: [1])
+
+        let inbox = await fake.subjects(in: "INBOX")
+        let junk = await fake.subjects(in: "Junk")
+        XCTAssertEqual(inbox, [])
+        XCTAssertEqual(junk, ["Offer"])
+    }
 }

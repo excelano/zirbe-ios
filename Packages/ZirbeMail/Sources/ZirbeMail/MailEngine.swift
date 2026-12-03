@@ -60,6 +60,12 @@ public actor MailEngine {
     /// The dedicated IDLE session watching a mailbox while live refresh is on.
     /// Held so `stopIdle()` can tear it down; nil when not watching.
     private var idleSession: IMAPIdleSession?
+    private var copiedAwaitingDelete: [Relocation: (validity: UInt32, uids: Set<UInt32>)] = [:]
+
+    private struct Relocation: Hashable {
+        let from: String
+        let to: String
+    }
 
     static let signInDeadline: Duration = .seconds(30)
 
@@ -561,20 +567,24 @@ public actor MailEngine {
     ) async throws {
         guard !uids.isEmpty else { return }
         let set = UIDSet(uids.map(UID.init))
-        var copied = false
+        let wanted = Set(uids)
         try await perform {
-            let target = try await destination()
-            if !copied {
-                _ = try await self.server.select(mailbox)
+            let relocation = Relocation(from: mailbox, to: try await destination())
+            let validity = try await self.server.select(mailbox).uidValidity
+            var copied = self.copiedAwaitingDelete[relocation].flatMap { $0.validity == validity ? $0.uids : nil } ?? []
+            if !copied.isSuperset(of: wanted) {
                 do {
-                    try await self.server.move(set, to: target)
+                    try await self.server.move(set, to: relocation.to)
                     return
                 } catch IMAPError.commandNotSupported {
-                    try await self.server.copy(set, to: target)
-                    copied = true
+                    try await self.server.copy(set, to: relocation.to)
+                    copied.formUnion(wanted)
+                    self.copiedAwaitingDelete[relocation] = (validity, copied)
                 }
             }
             try await self.delete(set.toArray(), in: mailbox)
+            copied.subtract(wanted)
+            self.copiedAwaitingDelete[relocation] = copied.isEmpty ? nil : (validity, copied)
         }
     }
 
