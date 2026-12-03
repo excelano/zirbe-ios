@@ -14,9 +14,13 @@ public struct LinkCheck: Equatable, Sendable {
         "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id",
     ]
 
+    /// What the link sheet shows about a link before it opens. A Safe Link or a
+    /// Google redirect is judged by the address it leads to, since that is the
+    /// site Open Without Tracking goes to.
     public init?(url: URL, text: String) {
-        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              let host = Self.asciiHost(of: url), !host.isEmpty else { return nil }
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return nil }
+        let destination = Self.unwrapped(url)
+        guard let host = Self.asciiHost(of: destination), !host.isEmpty else { return nil }
         var warnings: [String] = []
         if Self.isNumeric(host) {
             warnings.append("This link goes to a numeric address, \(host), not a named site.")
@@ -31,7 +35,7 @@ public struct LinkCheck: Equatable, Sendable {
         self.address = url
         self.host = host
         self.warnings = warnings
-        self.cleaned = Self.clean(url).flatMap { $0.absoluteString == url.absoluteString ? nil : $0 }
+        self.cleaned = Self.untracked(destination).flatMap { $0.absoluteString == url.absoluteString ? nil : $0 }
     }
 
     static func asciiHost(of url: URL) -> String? {
@@ -74,9 +78,11 @@ public struct LinkCheck: Equatable, Sendable {
         return host == named || host.hasSuffix(".\(named)")
     }
 
-    static func clean(_ url: URL) -> URL? {
+    /// The address a Safe Link or Google redirect wraps, followed through any
+    /// further wrapping, or the link itself.
+    static func unwrapped(_ url: URL) -> URL {
         guard let host = url.host(percentEncoded: true)?.lowercased(),
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         let wrapped: String?
         if host.hasSuffix("safelinks.protection.outlook.com") {
             wrapped = parameter("url", in: components)
@@ -87,8 +93,13 @@ public struct LinkCheck: Equatable, Sendable {
         }
         if let wrapped, let inner = URL(string: wrapped),
            let scheme = inner.scheme?.lowercased(), scheme == "https" || scheme == "http" {
-            return clean(inner) ?? inner
+            return unwrapped(inner)
         }
+        return url
+    }
+
+    static func untracked(_ url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let kept = (components.queryItems ?? []).filter { item in
             let name = item.name.lowercased()
             return !name.hasPrefix("utm_") && !trackingParameters.contains(name)

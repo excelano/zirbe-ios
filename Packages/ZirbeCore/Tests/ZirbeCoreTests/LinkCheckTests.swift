@@ -61,4 +61,17 @@ final class LinkCheckTests: XCTestCase {
         XCTAssertEqual(Punycode.unicodeHost("xn--mnchen-3ya.de"), "münchen.de")
         XCTAssertEqual(Punycode.unicodeHost("example.com"), "example.com")
     }
+
+    func testAWrappedLinkIsCheckedWhereItLeads() throws {
+        let lookalike = try check("https://www.google.com/url?q=https://xn--pple-43d.com/login", "Sign in")
+        XCTAssertEqual(lookalike.host, "xn--pple-43d.com")
+        XCTAssertEqual(lookalike.warnings.count, 1)
+        XCTAssertTrue(lookalike.warnings[0].contains("аpple.com"))
+        let genuine = try check(
+            "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.example.org%2Fdoc&data=x",
+            "example.org"
+        )
+        XCTAssertEqual(genuine.host, "www.example.org")
+        XCTAssertEqual(genuine.warnings, [])
+    }
 }
