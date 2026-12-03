@@ -110,7 +110,13 @@ public actor MailEngine {
     /// server renumbered the mailbox and every cached UID is stale.
     public func mailboxState(in mailbox: String) async throws -> MailboxState {
         try await perform {
-            let selection = try await self.server.selectMailbox(mailbox)
+            let selection: Mailbox.Selection
+            do {
+                selection = try await self.server.selectMailbox(mailbox)
+            } catch {
+                if case IMAPError.selectFailed = error { self.forgetResolved(mailbox) }
+                throw error
+            }
             guard selection.messageCount > 0 else {
                 return MailboxState(uidValidity: selection.uidValidity.value, uids: [])
             }
@@ -357,7 +363,12 @@ public actor MailEngine {
     public func saveToSent(_ outgoing: OutgoingMessage) async throws {
         try await ensureSession()
         let mailbox = try await resolvedSentMailbox()
-        try await server.append(email: Email(outgoing), to: mailbox, flags: [.seen])
+        do {
+            try await server.append(email: Email(outgoing), to: mailbox, flags: [.seen])
+        } catch {
+            forgetResolved(mailbox)
+            throw error
+        }
     }
 
     /// Save a composed message to the server's Drafts mailbox, over the warm
@@ -556,6 +567,14 @@ public actor MailEngine {
     }
 
     // MARK: - Session
+
+    /// Forget a resolved special folder's name after an operation on it failed,
+    /// so the next lookup finds it again if it was renamed or replaced.
+    private func forgetResolved(_ mailbox: String) {
+        if sentMailboxName == mailbox { sentMailboxName = nil }
+        if archiveMailboxName == mailbox { archiveMailboxName = nil }
+        if draftsMailboxName == mailbox { draftsMailboxName = nil }
+    }
 
     /// The server's Sent mailbox name, resolved once and cached. Lists the
     /// special-use mailboxes on first call (which also populates the general

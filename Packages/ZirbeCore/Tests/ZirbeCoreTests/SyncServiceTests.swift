@@ -472,6 +472,18 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertTrue(copies.isEmpty)
     }
 
+    func testASentCopyTheServerRefusedIsSavedAtTheNextSync() async throws {
+        await server.fail(.saveToSent)
+        try await sync.send(newDraft(), login: login)
+        await server.succeed(.saveToSent)
+
+        try await sync.syncInbox(login: login)
+        try await sync.syncInbox(login: login)
+
+        let copies = await server.sentCopies
+        XCTAssertEqual(copies.count, 1, "saved once, then no longer owed")
+    }
+
     func testRecordLocalFlipsAFailedBubbleToSentInPlace() async throws {
         let draft = newDraft()
 

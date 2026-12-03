@@ -61,6 +61,7 @@ public actor SyncService {
         try await engine.connect(username: account.username, login: login)
         try await reconcile(mailbox: mailbox, role: .inbox, limit: limit)
         await reconcileSent(limit: limit)
+        await saveOwedSentCopies()
         await rebuildInvites()
         try await store.rethread(accountID: account.id)
         await backfillLatestBodies()
@@ -101,6 +102,26 @@ public actor SyncService {
             let sent = try await engine.sentMailbox()
             try await reconcile(mailbox: sent, role: .sent, limit: limit)
         } catch {}
+    }
+
+    /// Save the Sent copies the server did not take when their mail went. A copy
+    /// the Sent sync already shows, from an earlier attempt that the server took
+    /// after all, is not saved again.
+    private func saveOwedSentCopies() async {
+        guard let owed = try? await store.heldForSent(accountID: account.id), !owed.isEmpty,
+              let sent = try? await engine.sentMailbox()
+        else { return }
+        for draft in owed {
+            let filed = try? await store.messageRef(id: "mid:\(draft.messageID)", accountID: account.id)
+            if filed?.mailbox != sent {
+                do {
+                    try await engine.saveToSent(draft.outgoingMessage)
+                } catch {
+                    return
+                }
+            }
+            try? await store.releaseFromSent(messageID: draft.messageID, accountID: account.id)
+        }
     }
 
     /// Fetch a folder and reconcile the cache against the server, over a
@@ -363,10 +384,15 @@ public actor SyncService {
     /// as the SMTP send so the server copy and the local copy reconcile to one row. A reply also sets `\Answered` on the message it answers; a
     /// reaction does not, since it is not an answer.
     public func finishSend(_ draft: OutgoingDraft, login: MailLogin) async {
+        let filesCopy = !ProviderPresets.filesSentCopy(forIMAPHost: account.imapHost)
+        if filesCopy {
+            try? await store.holdForSent(draft, accountID: account.id)
+        }
         do {
             try await engine.connect(username: account.username, login: login)
-            if !ProviderPresets.filesSentCopy(forIMAPHost: account.imapHost) {
+            if filesCopy {
                 try await engine.saveToSent(draft.outgoingMessage)
+                try? await store.releaseFromSent(messageID: draft.messageID, accountID: account.id)
             }
             if draft.reaction == nil,
                let target = draft.inReplyTo,
@@ -374,8 +400,9 @@ public actor SyncService {
                 try await engine.setAnswered(in: ref.mailbox, uids: [ref.uid])
             }
         } catch {
-            // The mail was sent and is shown locally; a missing Sent copy or
-            // answered flag is a reconciliation detail, not a send failure.
+            // The mail was sent and is shown locally. A Sent copy not yet saved
+            // is held for the next sync; a missing answered flag is a
+            // reconciliation detail, not a send failure.
         }
     }
 

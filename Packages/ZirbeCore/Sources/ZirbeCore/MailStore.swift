@@ -1245,6 +1245,40 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
+    // MARK: Sent copies owed
+
+    /// Keep a sent message until its copy is saved in the server's Sent folder,
+    /// so the next sync can save it if this attempt does not. Keyed by its
+    /// Message-ID.
+    public func holdForSent(_ draft: OutgoingDraft, accountID: String) async throws {
+        let data = try JSONEncoder().encode(draft)
+        try await database.write { db in
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO owedToSent (accountID, messageID, draft) VALUES (?, ?, ?)",
+                arguments: [accountID, draft.messageID, data]
+            )
+        }
+    }
+
+    /// Drop a sent message once its copy is in the Sent folder.
+    public func releaseFromSent(messageID: String, accountID: String) async throws {
+        try await database.write { db in
+            try db.execute(
+                sql: "DELETE FROM owedToSent WHERE accountID = ? AND messageID = ?",
+                arguments: [accountID, messageID]
+            )
+        }
+    }
+
+    /// The sent messages whose copy the Sent folder does not hold yet, oldest first.
+    public func heldForSent(accountID: String) async throws -> [OutgoingDraft] {
+        try await database.read { db in
+            try Data.fetchAll(db, sql: "SELECT draft FROM owedToSent WHERE accountID = ?", arguments: [accountID])
+                .compactMap { try? JSONDecoder().decode(OutgoingDraft.self, from: $0) }
+                .sorted { $0.date < $1.date }
+        }
+    }
+
     // MARK: Reads
 
     /// The inbox: thread summaries for an account, pinned conversations first and
@@ -1984,6 +2018,14 @@ public final class MailStore: @unchecked Sendable {
             // Filled as the sync re-fetches each folder's recent envelopes.
             try db.alter(table: "message") { t in
                 t.add(column: "replyTo", .text)
+            }
+        }
+        migrator.registerMigration("v34-owed-to-sent") { db in
+            try db.create(table: "owedToSent") { t in
+                t.column("accountID", .text).notNull()
+                t.column("messageID", .text).notNull()
+                t.column("draft", .blob).notNull()
+                t.primaryKey(["accountID", "messageID"])
             }
         }
         return migrator
