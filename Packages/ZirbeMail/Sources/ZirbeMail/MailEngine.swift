@@ -386,7 +386,7 @@ public actor MailEngine {
         let result = try await server.createDraft(from: Email(outgoing), in: mailbox)
         if !earlier.isEmpty {
             do {
-                try await expungeDrafts(earlier, in: mailbox)
+                try await delete(earlier, in: mailbox)
             } catch {
                 logger.debug("draft replace: couldn't expunge the earlier copy: \(error)")
             }
@@ -399,7 +399,7 @@ public actor MailEngine {
             let mailbox = try await self.resolvedDraftsMailbox()
             let uids = try await self.draftUIDs(messageID: messageID, in: mailbox)
             guard !uids.isEmpty else { return }
-            try await self.expungeDrafts(uids, in: mailbox)
+            try await self.delete(uids, in: mailbox)
         }
     }
 
@@ -414,7 +414,10 @@ public actor MailEngine {
         return (result.all ?? result.partial?.results)?.toArray() ?? []
     }
 
-    private func expungeDrafts(_ uids: [UID], in mailbox: String) async throws {
+    /// Mark messages `\Deleted` and expunge them: by UID where the server has
+    /// UIDPLUS, otherwise every deleted message in the folder, as a move
+    /// without MOVE does.
+    private func delete(_ uids: [UID], in mailbox: String) async throws {
         _ = try await server.selectMailbox(mailbox)
         let set = UIDSet(uids)
         try await server.store(flags: [.deleted], on: set, operation: .add)
@@ -507,10 +510,9 @@ public actor MailEngine {
     /// "Trash"), so deleting a conversation here matches deleting it in any other
     /// client. A no-op when no UIDs are given.
     public func trash(in mailbox: String, uids: [UInt32]) async throws {
-        guard !uids.isEmpty else { return }
-        try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
-            try await self.server.moveToTrash(messages: UIDSet(uids.map(UID.init)))
+        try await relocate(uids, from: mailbox) {
+            try await self.server.listSpecialUseMailboxes()
+            return try await self.server.trashFolder.name
         }
     }
 
@@ -521,11 +523,7 @@ public actor MailEngine {
     /// client agrees. A no-op when no UIDs are given. Like `trash` (itself a
     /// move), a connection dropped mid-move is restored and retried once.
     public func move(in mailbox: String, uids: [UInt32], to destination: String) async throws {
-        guard !uids.isEmpty else { return }
-        try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
-            try await self.server.move(messages: UIDSet(uids.map(UID.init)), to: destination)
-        }
+        try await relocate(uids, from: mailbox) { destination }
     }
 
     /// Move messages to the server's Archive folder, over the warm session.
@@ -534,12 +532,7 @@ public actor MailEngine {
     /// messages `\Seen`: archiving preserves unread state, matching Apple Mail.
     /// A no-op when no UIDs are given.
     public func archive(in mailbox: String, uids: [UInt32]) async throws {
-        guard !uids.isEmpty else { return }
-        try await perform {
-            let destination = try await self.resolvedArchiveMailbox()
-            _ = try await self.server.selectMailbox(mailbox)
-            try await self.server.move(messages: UIDSet(uids.map(UID.init)), to: destination)
-        }
+        try await relocate(uids, from: mailbox) { try await self.resolvedArchiveMailbox() }
     }
 
     /// Move messages to the server's Junk folder, over the warm session, so a
@@ -547,10 +540,37 @@ public actor MailEngine {
     /// the special-use Junk folder, falling back to one named "Junk" or "Spam".
     /// A no-op when no UIDs are given.
     public func markJunk(in mailbox: String, uids: [UInt32]) async throws {
+        try await relocate(uids, from: mailbox) {
+            try await self.server.listSpecialUseMailboxes()
+            return try await self.server.junkFolder.name
+        }
+    }
+
+    /// Move messages to the folder `destination` names, with MOVE where the
+    /// server has it. Without MOVE they are copied and then deleted from
+    /// `mailbox`; once the copy is made, a retry after a dropped connection only
+    /// deletes, so the destination never gets a second copy.
+    private func relocate(
+        _ uids: [UInt32],
+        from mailbox: String,
+        to destination: () async throws -> String
+    ) async throws {
         guard !uids.isEmpty else { return }
+        let set = UIDSet(uids.map(UID.init))
+        var copied = false
         try await perform {
-            _ = try await self.server.selectMailbox(mailbox)
-            try await self.server.markAsJunk(messages: UIDSet(uids.map(UID.init)))
+            let target = try await destination()
+            if !copied {
+                _ = try await self.server.selectMailbox(mailbox)
+                do {
+                    try await self.server.move(messages: set, to: target, fallback: .disabled)
+                    return
+                } catch IMAPError.commandNotSupported {
+                    try await self.server.copy(messages: set, to: target)
+                    copied = true
+                }
+            }
+            try await self.delete(set.toArray(), in: mailbox)
         }
     }
 
