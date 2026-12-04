@@ -81,8 +81,7 @@ between folders, archive them, delete them, move mail to Junk, and block a sende
 Each write is the direct result of a tap, a swipe, or a send, carried over the same
 authenticated connection to your own server. Zirbe performs no writes on its own.
 
-Two features are worth naming explicitly because they touch the wire in a specific
-way. Blind carbon copy is transport-only: a Bcc recipient reaches the SMTP envelope
+Two features touch the wire in a specific way. Blind carbon copy is transport-only: a Bcc recipient reaches the SMTP envelope
 so the message is delivered to them, but it is never written into a stored header,
 so the copy stays blind. Reactions (the tapback badges) are sent as ordinary email
 over your own SMTP: a reaction is a small reply carrying a Zirbe header, so another
