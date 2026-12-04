@@ -41,8 +41,8 @@ service. [PRIVACY.md](PRIVACY.md) states this in full, and
 The mail engine is [Cocoanetics/SwiftMail](https://github.com/Cocoanetics/SwiftMail),
 a mature actor-based async IMAP and SMTP client, consumed through a thin adapter
 in `Packages/ZirbeMail` (a `MailEngine` actor returning Zirbe-owned value types,
-so the engine stays swappable). Email content parsing — HTML to text, quote
-folding, signatures, inline images — comes from the shared
+so the engine stays swappable). Email content parsing (HTML to text, quote
+folding, signatures, inline images) comes from the shared
 [Klartext](https://github.com/excelano/klartext) package.
 
 ## Building
