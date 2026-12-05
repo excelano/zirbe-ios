@@ -11,6 +11,21 @@ enum JSON: Equatable, Sendable, Codable {
     case array([JSON])
     case object([String: JSON])
 
+    static func == (left: JSON, right: JSON) -> Bool {
+        switch (left, right) {
+        case (.null, .null): true
+        case (.bool(let left), .bool(let right)): left == right
+        case (.number(let left), .number(let right)): left == right
+        case (.string(let left), .string(let right)): left.utf8.elementsEqual(right.utf8)
+        case (.array(let left), .array(let right)): left == right
+        case (.object(let left), .object(let right)):
+            left.count == right.count && left.allSatisfy { key, value in
+                right.first { $0.key.utf8.elementsEqual(key.utf8) }?.value == value
+            }
+        default: false
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {

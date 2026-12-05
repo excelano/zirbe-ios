@@ -27,7 +27,7 @@ public struct Targets: Sendable {
                     label: label,
                     long: label.count >= GeneratedTables.shortestEdited,
                     skeleton: Array(TrustText.skeleton(shown).utf8),
-                    free: Self.isFreeMail(domain)
+                    free: Broad.isFreeMail(domain)
                 )
             )
         }
@@ -41,7 +41,7 @@ public struct Targets: Sendable {
         guard let (label, suffix) = Self.firstLabel(shown), let targets = bySuffix[Array(suffix.utf8)] else {
             return nil
         }
-        let free = Self.isFreeMail(domain)
+        let free = Broad.isFreeMail(domain)
         let long = label.count >= GeneratedTables.shortestEdited
         let shape = Array(TrustText.skeleton(shown).utf8)
         return targets.first { target in
@@ -56,9 +56,6 @@ public struct Targets: Sendable {
         return (Array(scalars[..<dot]), String(scalars[scalars.index(after: dot)...]))
     }
 
-    private static func isFreeMail(_ domain: String) -> Bool {
-        Broad.freeMailDomains.contains { Hosts.same($0, domain) }
-    }
 }
 
 public func oneEdit(_ a: String, _ b: String) -> Bool {

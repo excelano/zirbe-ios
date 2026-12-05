@@ -53,6 +53,30 @@ public enum TrustText {
     public static func isWhitespace(_ scalar: Unicode.Scalar) -> Bool {
         UnicodeTables.whitespace.contains(scalar)
     }
+
+    static func trimmed(_ text: String) -> String {
+        let scalars = text.unicodeScalars
+        let start = scalars.firstIndex { !isWhitespace($0) } ?? scalars.endIndex
+        let end = scalars.lastIndex { !isWhitespace($0) }.map(scalars.index(after:)) ?? start
+        return String(scalars[start..<max(start, end)])
+    }
+
+    static func split(_ text: String, on separator: Unicode.Scalar, limit: Int = .max, keepingEmpty: Bool = false) -> [String] {
+        text.unicodeScalars
+            .split(separator: separator, maxSplits: limit, omittingEmptySubsequences: !keepingEmpty)
+            .map { String(String.UnicodeScalarView($0)) }
+    }
+
+    static func holds(_ text: String, _ part: String) -> Bool {
+        let text = Array(text.unicodeScalars)
+        let part = Array(part.unicodeScalars)
+        guard part.count <= text.count else { return false }
+        return (0...(text.count - part.count)).contains { text[$0..<($0 + part.count)].elementsEqual(part) }
+    }
+
+    static func precedes(_ text: String, _ other: String) -> Bool {
+        text.utf8.lexicographicallyPrecedes(other.utf8)
+    }
 }
 
 public struct AlphabetSet: Equatable, Sendable {

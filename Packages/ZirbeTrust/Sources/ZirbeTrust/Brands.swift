@@ -5,11 +5,11 @@ public struct Brand: Sendable {
     public let names: [String]
     public let domains: [String]
 
-    public static let all: [Brand] = GeneratedTables.brands.split(separator: "\n").map { line in
-        let fields = line.split(separator: "|")
+    public static let all: [Brand] = TrustText.split(GeneratedTables.brands, on: "\n").map { line in
+        let fields = TrustText.split(line, on: "|")
         return Brand(
-            names: fields[0].split(separator: ";").map(String.init),
-            domains: fields[1].split(separator: " ").map(String.init)
+            names: TrustText.split(fields.first ?? "", on: ";"),
+            domains: TrustText.split(fields.dropFirst().first ?? "", on: " ")
         )
     }
 

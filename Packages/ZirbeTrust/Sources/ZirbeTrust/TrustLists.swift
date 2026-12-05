@@ -1,0 +1,170 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
+public struct KnownSender: Codable, Hashable, Sendable {
+    public var entry: String
+    public var name: String?
+
+    public init(entry: String, name: String?) {
+        self.entry = entry
+        self.name = name
+    }
+
+    public static func == (left: KnownSender, right: KnownSender) -> Bool {
+        Hosts.same(left.entry, right.entry) && left.name.map { Array($0.utf8) } == right.name.map { Array($0.utf8) }
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(Array(entry.utf8))
+        hasher.combine(name.map { Array($0.utf8) })
+    }
+}
+
+public struct TrustLists: Codable, Equatable, Sendable {
+    public var knownSenders: [KnownSender]
+    public var favorites: [String]
+    public var approvedSites: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case knownSenders = "known_senders"
+        case favorites
+        case approvedSites = "approved_sites"
+    }
+
+    public init(knownSenders: [KnownSender] = [], favorites: [String] = [], approvedSites: [String] = []) {
+        self.knownSenders = knownSenders
+        self.favorites = favorites
+        self.approvedSites = approvedSites
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        knownSenders = try values.decodeIfPresent([KnownSender].self, forKey: .knownSenders) ?? []
+        favorites = try values.decodeIfPresent([String].self, forKey: .favorites) ?? []
+        approvedSites = try values.decodeIfPresent([String].self, forKey: .approvedSites) ?? []
+    }
+
+    public static func == (left: TrustLists, right: TrustLists) -> Bool {
+        left.knownSenders == right.knownSenders
+            && left.favorites.elementsEqual(right.favorites, by: Hosts.same)
+            && left.approvedSites.elementsEqual(right.approvedSites, by: Hosts.same)
+    }
+
+    public var knownEntries: [String] {
+        Self.narrow(knownSenders.map(\.entry) + favorites)
+    }
+
+    public var approvedEntries: [String] {
+        approvedSites.filter { Broad.site($0) == nil }
+    }
+
+    public mutating func know(_ entry: String) throws(Broad) {
+        let entry = Self.normalized(entry)
+        if entry.isEmpty || entry.unicodeScalars.contains(where: TrustText.isWhitespace) {
+            return
+        }
+        if let broad = Broad.sender(entry) {
+            throw broad
+        }
+        if !knownSenders.contains(where: { Hosts.same($0.entry, entry) }) {
+            knownSenders.append(KnownSender(entry: entry, name: nil))
+            knownSenders.sort { TrustText.precedes($0.entry, $1.entry) }
+        }
+    }
+
+    public mutating func forget(_ entry: String) {
+        let entry = Self.normalized(entry)
+        knownSenders.removeAll { Hosts.same($0.entry, entry) }
+    }
+
+    public mutating func acceptName(address: String, name: String) {
+        let address = Self.normalized(address)
+        guard address.unicodeScalars.contains("@") else { return }
+        do {
+            try know(address)
+        } catch {
+            return
+        }
+        if let index = knownSenders.firstIndex(where: { Hosts.same($0.entry, address) }) {
+            let name = TrustText.trimmed(name)
+            knownSenders[index].name = name.isEmpty ? nil : name
+        }
+    }
+
+    public mutating func favor(_ entry: String) throws(Broad) {
+        if let broad = Broad.sender(Self.normalized(entry)) {
+            throw broad
+        }
+        Self.add(&favorites, entry)
+    }
+
+    public mutating func unfavor(_ entry: String) {
+        let entry = Self.normalized(entry)
+        favorites.removeAll { Hosts.same($0, entry) }
+    }
+
+    public func isFavorite(_ sender: String) -> Bool {
+        Self.matches(entries: Self.narrow(favorites), sender: sender)
+    }
+
+    public mutating func approve(_ site: String) throws(Broad) {
+        guard let host = Self.siteHost(site) else { return }
+        if let broad = Broad.site(host) {
+            throw broad
+        }
+        if !approvedSites.contains(where: { Hosts.same($0, host) }) {
+            approvedSites.append(host)
+            approvedSites.sort(by: TrustText.precedes)
+        }
+    }
+
+    public mutating func disapprove(_ site: String) {
+        let site = TrustText.lowercased(TrustText.trimmed(site))
+        approvedSites.removeAll { Hosts.same($0, site) }
+    }
+
+    public static func matches(entries: [String], sender: String) -> Bool {
+        let sender = TrustText.lowercased(TrustText.trimmed(sender))
+        let domain = Hosts.split(sender)?.domain ?? ""
+        return entries.contains { entry in
+            if entry.unicodeScalars.contains("@") {
+                return Hosts.same(entry, sender)
+            }
+            return Hosts.same(domain, entry) || Hosts.endsWith(domain, "." + entry)
+        }
+    }
+
+    private static func narrow(_ entries: [String]) -> [String] {
+        entries.filter { Broad.sender($0) == nil }
+    }
+
+    private static func normalized(_ entry: String) -> String {
+        var scalars = TrustText.trimmed(entry).unicodeScalars
+        if scalars.first == "@" {
+            scalars.removeFirst()
+        }
+        return TrustText.lowercased(String(scalars))
+    }
+
+    private static func add(_ entries: inout [String], _ entry: String) {
+        let entry = normalized(entry)
+        if !entry.isEmpty, !entries.contains(where: { Hosts.same($0, entry) }) {
+            entries.append(entry)
+            entries.sort(by: TrustText.precedes)
+        }
+    }
+
+    static func siteHost(_ text: String) -> String? {
+        let text = TrustText.trimmed(text)
+        if text.unicodeScalars.contains(" ") {
+            return nil
+        }
+        let address = TrustText.holds(text, "://") ? text : "https://" + text
+        guard let host = ParsedURL.parse(address)?.host else { return nil }
+        var scalars = TrustText.lowercased(host).unicodeScalars
+        if scalars.last == "." {
+            scalars.removeLast()
+        }
+        return scalars.isEmpty ? nil : String(scalars)
+    }
+}

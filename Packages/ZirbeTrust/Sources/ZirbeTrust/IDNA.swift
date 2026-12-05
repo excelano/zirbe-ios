@@ -2,8 +2,8 @@
 // Built with AI assistance (Claude, Anthropic)
 
 enum IDNA {
-    static func toASCII(_ domain: String) -> String? {
-        let processed = process(domain)
+    static func toASCII(_ domain: String, inURL: Bool = false) -> String? {
+        let processed = process(domain, denied: inURL ? deniedInURL : { _ in false })
         guard !processed.hadErrors else { return nil }
         return zip(processed.labels, processed.origins).map { label, origin in
             switch origin {
@@ -16,7 +16,7 @@ enum IDNA {
     }
 
     static func toUnicode(_ domain: String) -> (text: String, valid: Bool) {
-        let processed = process(domain)
+        let processed = process(domain, denied: { _ in false })
         let text = zip(processed.labels, processed.origins).map { label, origin in
             if case .ascii(let written) = origin {
                 return lowercasedASCII(written)
@@ -47,16 +47,22 @@ enum IDNA {
     private static let longestPunycode = 2000
     private static let longestLabel = 1000
 
-    private static func process(_ domain: String) -> Processed {
+    private static let deniedInURLText = Set("%#/:<>?@[\\]^|".unicodeScalars)
+
+    private static func deniedInURL(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value <= 0x20 || scalar.value == 0x7F || deniedInURLText.contains(scalar)
+    }
+
+    private static func process(_ domain: String, denied: (Unicode.Scalar) -> Bool) -> Processed {
         var processed = Processed()
         for written in Array(domain.unicodeScalars).split(separator: ".", omittingEmptySubsequences: false).map(Array.init) {
             if written.isEmpty {
                 processed.labels.append([])
                 processed.origins.append(.ascii([]))
             } else if written.allSatisfy(\.isASCII) {
-                processASCII(written, into: &processed)
+                processASCII(written, denied: denied, into: &processed)
             } else {
-                processUnicode(written, into: &processed)
+                processUnicode(written, denied: denied, into: &processed)
             }
         }
         checkBidi(&processed)
@@ -68,40 +74,54 @@ enum IDNA {
             && label[2] == "-" && label[3] == "-"
     }
 
-    private static func processASCII(_ written: [Unicode.Scalar], into processed: inout Processed) {
+    private static func allowed(
+        _ scalars: some Sequence<Unicode.Scalar>, denied: (Unicode.Scalar) -> Bool, into processed: inout Processed
+    ) -> [Unicode.Scalar] {
+        scalars.map { scalar in
+            guard denied(scalar) else { return Punycode.lowercasedASCII(scalar) }
+            processed.hadErrors = true
+            return replacement
+        }
+    }
+
+    private static func processASCII(
+        _ written: [Unicode.Scalar], denied: (Unicode.Scalar) -> Bool, into processed: inout Processed
+    ) {
         guard hasPunycodePrefix(written) else {
-            processed.labels.append(written.map(Punycode.lowercasedASCII))
+            processed.labels.append(allowed(written, denied: denied, into: &processed))
             processed.origins.append(processed.hadErrors ? .other : .ascii(written))
             return
         }
         guard written.last != "-", written.count - 4 <= longestPunycode else {
-            var label = written.map(Punycode.lowercasedASCII)
-            checkPunycodeInBuffer(&label, firstMark: false, contextJ: false, into: &processed)
+            var label = allowed(written, denied: denied, into: &processed)
+            checkPunycodeInBuffer(&label, firstMark: false, contextJ: false, denied: denied, into: &processed)
             processed.labels.append(label)
             processed.origins.append(.other)
             return
         }
         var label: [Unicode.Scalar]
         if let decoded = Punycode.decode(Array(written[4...]), fromASCII: true) {
-            label = afterDecoding(decoded, into: &processed)
+            label = afterDecoding(decoded, denied: denied, into: &processed)
             checkLabel(&label, firstMark: true, contextJ: true, into: &processed)
         } else {
             processed.hadErrors = true
-            label = [replacement] + written.dropFirst().map(Punycode.lowercasedASCII)
+            label = [replacement] + allowed(written.dropFirst(), denied: denied, into: &processed)
         }
         processed.labels.append(label)
         processed.origins.append(.punycode(written))
     }
 
-    private static func processUnicode(_ written: [Unicode.Scalar], into processed: inout Processed) {
+    private static func processUnicode(
+        _ written: [Unicode.Scalar], denied: (Unicode.Scalar) -> Bool, into processed: inout Processed
+    ) {
         let firstNonASCII = written.firstIndex { !$0.isASCII }!
         let split = max(firstNonASCII - 1, 0)
-        var label = written[..<split].map(Punycode.lowercasedASCII)
+        var label = allowed(written[..<split], denied: denied, into: &processed)
         var firstMark = split == 0
         var contextJ = true
         for scalar in mapped(Array(written[split...]), ignoredAsReplacement: false) + ["."] {
             guard scalar == "." else {
-                if scalar == replacement || (0x41...0x5A).contains(scalar.value) {
+                if scalar == replacement || (0x41...0x5A).contains(scalar.value) || denied(scalar) {
                     processed.hadErrors = true
                     label.append(replacement)
                 } else {
@@ -109,7 +129,7 @@ enum IDNA {
                 }
                 continue
             }
-            checkPunycodeInBuffer(&label, firstMark: firstMark, contextJ: contextJ, into: &processed)
+            checkPunycodeInBuffer(&label, firstMark: firstMark, contextJ: contextJ, denied: denied, into: &processed)
             processed.labels.append(label)
             processed.origins.append(.other)
             label = []
@@ -119,7 +139,11 @@ enum IDNA {
     }
 
     private static func checkPunycodeInBuffer(
-        _ label: inout [Unicode.Scalar], firstMark: Bool, contextJ: Bool, into processed: inout Processed
+        _ label: inout [Unicode.Scalar],
+        firstMark: Bool,
+        contextJ: Bool,
+        denied: (Unicode.Scalar) -> Bool,
+        into processed: inout Processed
     ) {
         var firstMark = firstMark
         var contextJ = contextJ
@@ -143,7 +167,7 @@ enum IDNA {
             } else if let decoded = Punycode.decode(Array(label[4...]), fromASCII: false) {
                 firstMark = true
                 contextJ = true
-                label = afterDecoding(decoded, into: &processed)
+                label = afterDecoding(decoded, denied: denied, into: &processed)
             } else {
                 processed.mark(&label, at: 0)
                 firstMark = false
@@ -153,9 +177,11 @@ enum IDNA {
         checkLabel(&label, firstMark: firstMark, contextJ: contextJ, into: &processed)
     }
 
-    private static func afterDecoding(_ decoded: [Unicode.Scalar], into processed: inout Processed) -> [Unicode.Scalar] {
+    private static func afterDecoding(
+        _ decoded: [Unicode.Scalar], denied: (Unicode.Scalar) -> Bool, into processed: inout Processed
+    ) -> [Unicode.Scalar] {
         var label = mapped(decoded, ignoredAsReplacement: true).map { scalar in
-            scalar == "." || (0x41...0x5A).contains(scalar.value) ? replacement : scalar
+            scalar == "." || (0x41...0x5A).contains(scalar.value) || denied(scalar) ? replacement : scalar
         }
         if label.contains(replacement) {
             processed.hadErrors = true

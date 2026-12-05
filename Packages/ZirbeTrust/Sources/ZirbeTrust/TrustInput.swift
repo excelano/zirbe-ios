@@ -11,6 +11,20 @@ public struct TrustPerson: Hashable, Sendable {
         self.name = name
         self.claimed = claimed
     }
+
+    public var display: String {
+        name ?? Hosts.shownAddress(address)
+    }
+}
+
+public struct TrustInvite: Hashable, Sendable {
+    public var organizer: TrustPerson?
+    public var attendees: [TrustPerson]
+
+    public init(organizer: TrustPerson? = nil, attendees: [TrustPerson] = []) {
+        self.organizer = organizer
+        self.attendees = attendees
+    }
 }
 
 public struct TrustMailingList: Hashable, Sendable {
@@ -38,6 +52,9 @@ public struct TrustMessage: Hashable, Sendable {
     public var mailingList: TrustMailingList?
     public var inSent: Bool
     public var inDrafts: Bool
+    public var invite: TrustInvite?
+    public var warnings: [SenderWarning]
+    public var firstFrom: Bool
 
     public init(
         id: String? = nil,
@@ -51,7 +68,10 @@ public struct TrustMessage: Hashable, Sendable {
         isListMail: Bool = false,
         mailingList: TrustMailingList? = nil,
         inSent: Bool = false,
-        inDrafts: Bool = false
+        inDrafts: Bool = false,
+        invite: TrustInvite? = nil,
+        warnings: [SenderWarning] = [],
+        firstFrom: Bool = false
     ) {
         self.id = id
         self.from = from
@@ -65,6 +85,9 @@ public struct TrustMessage: Hashable, Sendable {
         self.mailingList = mailingList
         self.inSent = inSent
         self.inDrafts = inDrafts
+        self.invite = invite
+        self.warnings = warnings
+        self.firstFrom = firstFrom
     }
 }
 
@@ -73,11 +96,19 @@ public struct TrustConversation: Hashable, Sendable {
     public var members: [TrustPerson]
     public var messages: [TrustMessage]
     public var startsWithContext: Bool
+    public var known: Bool
 
-    public init(id: String, members: [TrustPerson], messages: [TrustMessage], startsWithContext: Bool = false) {
+    public init(
+        id: String,
+        members: [TrustPerson],
+        messages: [TrustMessage],
+        startsWithContext: Bool = false,
+        known: Bool = false
+    ) {
         self.id = id
         self.members = members
         self.messages = messages
         self.startsWithContext = startsWithContext
+        self.known = known
     }
 }

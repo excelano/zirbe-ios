@@ -1,0 +1,202 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
+import Foundation
+import XCTest
+@testable import ZirbeTrust
+
+final class TrustListsTests: XCTestCase {
+    private func decoded(_ json: String) throws -> TrustLists {
+        try JSONDecoder().decode(TrustLists.self, from: Data(json.utf8))
+    }
+
+    private func refusal(_ change: () throws(Broad) -> Void) -> Broad? {
+        do {
+            try change()
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    func testAnEntryMatchesASenderOrADomainAndItsSubdomains() {
+        let entries = ["news@example.com", "shop.example.org"]
+        XCTAssertTrue(TrustLists.matches(entries: entries, sender: "News@Example.com"))
+        XCTAssertFalse(TrustLists.matches(entries: entries, sender: "other@example.com"))
+        XCTAssertTrue(TrustLists.matches(entries: entries, sender: "deals@shop.example.org"))
+        XCTAssertTrue(TrustLists.matches(entries: entries, sender: " a@mail.shop.example.org "))
+        XCTAssertFalse(TrustLists.matches(entries: entries, sender: "a@example.org"))
+        XCTAssertFalse(TrustLists.matches(entries: entries, sender: "a@badshop.example.org"))
+    }
+
+    func testALeadingAtSignNamesADomain() throws {
+        var lists = TrustLists()
+        try lists.favor(" @Family.example")
+        XCTAssertEqual(lists.favorites, ["family.example"])
+        XCTAssertTrue(lists.isFavorite("mom@family.example"))
+        lists.unfavor("@family.example")
+        XCTAssertTrue(lists.favorites.isEmpty)
+    }
+
+    func testAKnownSenderIsKeptOnceHoweverItIsTyped() throws {
+        var lists = TrustLists()
+        XCTAssertNil(refusal { () throws(Broad) in try lists.know("@Amazon.com") })
+        XCTAssertNil(refusal { () throws(Broad) in try lists.know(" amazon.com ") })
+        XCTAssertNil(refusal { () throws(Broad) in try lists.know("Laura@Example.com") })
+        XCTAssertNil(refusal { () throws(Broad) in try lists.know("not a sender") })
+        try lists.know(" laura@example.com\tbob@example.com ")
+        XCTAssertEqual(lists.knownSenders, [
+            KnownSender(entry: "amazon.com", name: nil),
+            KnownSender(entry: "laura@example.com", name: nil),
+        ])
+        lists.forget("@AMAZON.COM")
+        XCTAssertEqual(lists.knownSenders.count, 1)
+    }
+
+    func testANameIsAcceptedForAnAddressAndNeverForADomain() throws {
+        var lists = TrustLists()
+        lists.acceptName(address: "Laura@Example.com", name: "  Laura Anderson ")
+        lists.acceptName(address: "laura@example.com", name: "Laura A.")
+        try lists.know("amazon.com")
+        lists.acceptName(address: "amazon.com", name: "Amazon")
+        XCTAssertEqual(lists.knownSenders, [
+            KnownSender(entry: "amazon.com", name: nil),
+            KnownSender(entry: "laura@example.com", name: "Laura A."),
+        ])
+        lists.acceptName(address: "laura@example.com", name: "   ")
+        XCTAssertEqual(lists.knownSenders.map(\.name), [nil, nil])
+    }
+
+    func testASiteIsKeptAsItsHost() throws {
+        var lists = TrustLists()
+        try lists.approve("https://www.Amazon.com/gp/orders?x=1")
+        for site in ["Example.org/path", "example.org.", "not a site", "", "https://"] {
+            XCTAssertNil(refusal { () throws(Broad) in try lists.approve(site) }, site)
+        }
+        XCTAssertEqual(lists.approvedSites, ["example.org", "www.amazon.com"])
+        lists.disapprove("WWW.amazon.com")
+        XCTAssertEqual(lists.approvedSites, ["example.org"])
+    }
+
+    func testASiteTypedWithoutASchemeIsKeptAsItsPlainHost() {
+        var lists = TrustLists()
+        for site in ["example.com:8080", "example.com?x=1", "Example.com#top", "amazon.com@evil.com", "b\u{00FC}cher.de"] {
+            XCTAssertNil(refusal { () throws(Broad) in try lists.approve(site) }, site)
+        }
+        XCTAssertEqual(lists.approvedSites, ["evil.com", "example.com", "xn--bcher-kva.de"])
+        lists.disapprove("xn--bcher-kva.de")
+        XCTAssertEqual(lists.approvedSites, ["evil.com", "example.com"])
+    }
+
+    func testAnApprovedSiteIsRemovedByItsStoredText() throws {
+        var lists = try decoded(#"{"approved_sites": ["odd entry", "example.org"]}"#)
+        lists.disapprove("odd entry")
+        XCTAssertEqual(lists.approvedSites, ["example.org"])
+    }
+
+    func testAnEntryThatWouldTrustEveryoneIsRefused() {
+        var lists = TrustLists()
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.know("@gmail.com") }, .freeMail)
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.know("com") }, .publicSuffix)
+        XCTAssertTrue(lists.knownSenders.isEmpty)
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.approve("github.io") }, .publicSuffix)
+        XCTAssertTrue(lists.approvedSites.isEmpty)
+        lists.acceptName(address: "gmail.com", name: "Gmail")
+        XCTAssertTrue(lists.knownSenders.isEmpty)
+        XCTAssertNil(refusal { () throws(Broad) in try lists.know("ana@gmail.com") })
+        XCTAssertNil(refusal { () throws(Broad) in try lists.approve("alice.github.io") })
+    }
+
+    func testAStoredEntryThatIsTooBroadIsIgnored() throws {
+        let lists = try decoded(
+            #"{"known_senders":[{"entry":"com"},{"entry":"gmail.com"},{"entry":"ana@gmail.com"}],"favorites":["co.uk"]}"#
+        )
+        let known = lists.knownEntries
+        XCTAssertFalse(TrustLists.matches(entries: known, sender: "x@example.com"))
+        XCTAssertFalse(TrustLists.matches(entries: known, sender: "x@example.co.uk"))
+        XCTAssertFalse(TrustLists.matches(entries: known, sender: "bob@gmail.com"))
+        XCTAssertTrue(TrustLists.matches(entries: known, sender: "Ana@gmail.com"))
+    }
+
+    func testAFavoriteTooBroadToTrustIsRefusedWithItsReason() {
+        var lists = TrustLists()
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.favor("gmail.com") }, .freeMail)
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.favor("@co.uk") }, .publicSuffix)
+        XCTAssertTrue(lists.favorites.isEmpty)
+        XCTAssertNil(refusal { () throws(Broad) in try lists.favor("ana@gmail.com") })
+        XCTAssertEqual(lists.favorites, ["ana@gmail.com"])
+    }
+
+    func testAStoredFavoriteThatIsTooBroadIsNotAFavorite() throws {
+        let lists = try decoded(#"{"favorites":["gmail.com","com","family.example"]}"#)
+        XCTAssertFalse(lists.isFavorite("bob@gmail.com"))
+        XCTAssertFalse(lists.isFavorite("x@example.com"))
+        XCTAssertTrue(lists.isFavorite("mom@family.example"))
+    }
+
+    func testTheTrustListsRoundTripAndOldValuesLoadWithoutThem() throws {
+        var lists = TrustLists()
+        lists.acceptName(address: "laura@example.com", name: "Laura Anderson")
+        try lists.approve("example.org")
+        let text = try JSONEncoder().encode(lists)
+        XCTAssertEqual(try JSONDecoder().decode(TrustLists.self, from: text), lists)
+        let old = try decoded(#"{"favorites": ["family.example"]}"#)
+        XCTAssertEqual(old.favorites, ["family.example"])
+        XCTAssertTrue(old.knownSenders.isEmpty)
+        XCTAssertTrue(old.approvedSites.isEmpty)
+        XCTAssertEqual(try decoded("{}"), TrustLists())
+    }
+
+    func testAStoredSharedHostApprovesNothing() throws {
+        let lists = try decoded(#"{"approved_sites": ["docs.google.com", "example.org", "github.io", "mailchi.mp"]}"#)
+        XCTAssertEqual(lists.approvedEntries, ["example.org"])
+    }
+
+    func testASharedHostIsRefusedWhenApproved() {
+        var lists = TrustLists()
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.approve("https://docs.google.com/forms/x") }, .sharedHost)
+        XCTAssertTrue(lists.approvedSites.isEmpty)
+    }
+
+    func testEntriesAreSortedByTheirBytesAndKeptApartScalarByScalar() throws {
+        var lists = TrustLists()
+        try lists.know("zed@example.com")
+        try lists.know("\u{00E9}mile@example.com")
+        try lists.know("e\u{0301}mile@example.com")
+        try lists.know("Zoe@example.com")
+        XCTAssertEqual(lists.knownSenders.map { Array($0.entry.utf8) }, [
+            Array("e\u{0301}mile@example.com".utf8),
+            Array("zed@example.com".utf8),
+            Array("zoe@example.com".utf8),
+            Array("\u{00E9}mile@example.com".utf8),
+        ])
+        lists.forget("e\u{0301}mile@example.com")
+        XCTAssertEqual(lists.knownSenders.map { Array($0.entry.utf8) }, [
+            Array("zed@example.com".utf8),
+            Array("zoe@example.com".utf8),
+            Array("\u{00E9}mile@example.com".utf8),
+        ])
+        XCTAssertNotEqual(KnownSender(entry: "\u{00E9}@x", name: nil), KnownSender(entry: "e\u{0301}@x", name: nil))
+    }
+
+    func testAnEntryIsTrimmedAndLowercasedAsTheDesktopDoes() throws {
+        var lists = TrustLists()
+        try lists.know("\u{2003}\u{0130}STANBUL@EXAMPLE.COM\u{3000}")
+        XCTAssertEqual(lists.knownSenders.map(\.entry), ["i\u{0307}stanbul@example.com"])
+        try lists.know("a@example.com\u{00A0}b@example.com")
+        XCTAssertEqual(lists.knownSenders.count, 1)
+    }
+}
+
+extension Runners {
+    static let urlHosts: Runner = { testCase, check in
+        let parsed = ParsedURL.parse(try testCase.string("url"))
+        check.equal("parses", parsed != nil)
+        check.equal("host", parsed?.host)
+    }
+
+    static let sites: Runner = { testCase, check in
+        let sites = Sites(approved: try testCase.strings("approved"), vouched: try testCase.optionalString("vouched"))
+        check.equal("approves", sites.approves(try testCase.string("host")))
+    }
+}

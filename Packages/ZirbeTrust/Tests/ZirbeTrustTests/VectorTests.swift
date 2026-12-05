@@ -15,8 +15,10 @@ enum Runners {
         "one_edit": oneEdit,
         "sender_warnings": senderWarnings,
         "site_matches": siteMatches,
+        "sites": sites,
         "subjects": subjects,
         "texts": texts,
+        "url_hosts": urlHosts,
         "warning_texts": warningTexts,
     ]
 
@@ -30,8 +32,10 @@ enum Runners {
         "one_edit": ["a", "b"],
         "sender_warnings": ["account", "known", "messages", "mine", "name", "own", "targets", "written_to"],
         "site_matches": ["entry", "host"],
+        "sites": ["approved", "host", "vouched"],
         "subjects": ["subject"],
         "texts": ["text"],
+        "url_hosts": ["url"],
         "warning_texts": ["brand", "domain", "from", "like"],
     ]
 
@@ -43,7 +47,6 @@ enum Runners {
         "list_conversations",
         "list_titles",
         "names_site",
-        "sites",
     ]
 }
 
@@ -117,6 +120,18 @@ final class VectorTests: XCTestCase {
         XCTAssertEqual(outcome.checked, ["upper"])
         XCTAssertEqual(outcome.unchecked(passing: ["text"]), ["sample[1]: upper"])
         XCTAssertEqual(outcome.unchecked(passing: ["text", "upper"]), [])
+    }
+
+    func testStringsAreComparedByTheirBytes() throws {
+        let data = Data(#"{"generator":"g","unicode":"u","target_sets":{},"sample":[{"text":"caf\u00e9"}]}"#.utf8)
+        let sample = try XCTUnwrap(Vectors(data: data).families["sample"]?.first)
+        var check = Check(sample)
+        check.equal("text", "caf\u{00E9}")
+        XCTAssertEqual(check.failures, [])
+        check.equal("text", "cafe\u{0301}")
+        XCTAssertEqual(check.failures.count, 1)
+        XCTAssertNotEqual(JSON.object(["a": .string("\u{00E9}")]), JSON.object(["a": .string("e\u{0301}")]))
+        XCTAssertNotEqual(JSON.array([.string("\u{00C5}")]), JSON.array([.string("\u{212B}")]))
     }
 
     func testTheCasesAndTheTablesComeFromTheSameUnicode() {

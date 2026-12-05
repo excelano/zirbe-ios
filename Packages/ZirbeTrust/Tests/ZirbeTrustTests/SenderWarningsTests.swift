@@ -39,7 +39,7 @@ extension Runners {
         let known = try testCase.strings("known")
         let judge = Judge(
             known: { address in known.contains { Hosts.same($0, address) } },
-            own: { address in own.contains { owns($0, address) } },
+            own: { address in own.contains { TrustAccount(address: $0, name: "").owns(address) } },
             mine: \.inSent,
             writtenTo: try testCase.strings("written_to"),
             targets: try targetSet(testCase)
@@ -143,15 +143,6 @@ extension Runners {
         return value
     }
 
-    private static func owns(_ own: String, _ address: String) -> Bool {
-        let folded = { (text: String) in
-            let scalars = text.unicodeScalars
-            let start = scalars.firstIndex { !TrustText.isWhitespace($0) } ?? scalars.endIndex
-            let end = scalars.lastIndex { !TrustText.isWhitespace($0) }.map(scalars.index(after:)) ?? start
-            return String(scalars[start..<max(start, end)]).utf8.map { (65...90).contains($0) ? $0 + 32 : $0 }
-        }
-        return folded(own) == folded(address)
-    }
 }
 
 private let me = "me@example.org"

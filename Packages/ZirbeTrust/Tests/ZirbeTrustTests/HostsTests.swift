@@ -15,8 +15,8 @@ extension Runners {
         check.equal("unicode", Hosts.unicode(host))
         check.equal("mixed_script", mixedScript(host))
         check.equal("invisible", TrustText.invisible(host))
-        check.equal("too_broad_sender", Broad.sender(host)?.rawValue)
-        check.equal("too_broad_site", Broad.site(host)?.rawValue)
+        check.equal("too_broad_sender", Broad.sender(host)?.key)
+        check.equal("too_broad_site", Broad.site(host)?.key)
         check.equal("is_shared_host", Broad.isSharedHost(host))
         check.equal("is_click_tracker", Broad.isClickTracker(host))
     }
@@ -28,7 +28,7 @@ extension Runners {
 
     static let broadReasons: Runner = { testCase, check in
         let name = try testCase.string("broad")
-        guard let broad = Broad(rawValue: name) else { throw CaseError(description: "\(testCase.name) names no Broad \(name)") }
+        guard let broad = Broad.allCases.first(where: { $0.key == name }) else { throw CaseError(description: "\(testCase.name) names no Broad \(name)") }
         check.equal("reason", broad.reason)
     }
 }
@@ -194,7 +194,10 @@ final class BroadTests: XCTestCase {
 
     func testEachReasonIsTheOneTheDesktopTablesHold() {
         let table = GeneratedTables.broadReasons.split(separator: "\n").map(String.init)
-        XCTAssertEqual(Broad.allCases.map { "\($0.rawValue)|\($0.reason)" }, table)
+        XCTAssertEqual(Broad.allCases.map { "\($0.key)|\($0.reason)" }, table)
+        for broad in Broad.allCases {
+            XCTAssertFalse(broad.reason.isEmpty, broad.key)
+        }
     }
 
     func testAClickTrackerIsKnownWithItsSubdomains() {
@@ -239,7 +242,7 @@ final class BrandsTests: XCTestCase {
     func testNoBrandClaimsAFreeMailService() {
         for brand in Brand.all {
             for domain in brand.domains {
-                XCTAssertFalse(Broad.freeMailDomains.contains(domain), domain)
+                XCTAssertFalse(Broad.isFreeMail(domain), domain)
             }
         }
     }

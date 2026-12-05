@@ -42,6 +42,6 @@ public enum Subject {
     }
 
     private static func words(_ table: String) -> [[Unicode.Scalar]] {
-        table.split(separator: "\n").map { Array($0.unicodeScalars) }
+        TrustText.split(table, on: "\n").map { Array($0.unicodeScalars) }
     }
 }

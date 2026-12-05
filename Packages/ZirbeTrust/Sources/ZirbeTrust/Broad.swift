@@ -1,24 +1,40 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
-public enum Broad: String, CaseIterable, Sendable {
-    case publicSuffix = "PublicSuffix"
-    case freeMail = "FreeMail"
-    case sharedHost = "SharedHost"
-    case forwarder = "Forwarder"
+public enum Broad: CaseIterable, Error, Sendable {
+    case publicSuffix
+    case freeMail
+    case sharedHost
+    case forwarder
 
-    public var reason: String {
+    public var key: String {
         switch self {
-        case .publicSuffix: "That would trust everyone at a public suffix."
-        case .freeMail: "That would trust everyone with a free mail account; add the address instead."
-        case .sharedHost: "Anyone can publish there, so it can't be approved."
-        case .forwarder: "It forwards to other sites, so approving it would approve them all."
+        case .publicSuffix: "PublicSuffix"
+        case .freeMail: "FreeMail"
+        case .sharedHost: "SharedHost"
+        case .forwarder: "Forwarder"
         }
     }
 
-    static let freeMailDomains = lines(GeneratedTables.freeMail)
-    static let sharedHosts = lines(GeneratedTables.sharedHosts)
-    static let clickTrackers = lines(GeneratedTables.clickTrackers)
+    public var reason: String {
+        Self.reasons[key] ?? ""
+    }
+
+    private static let reasons: [String: String] = Dictionary(
+        TrustText.split(GeneratedTables.broadReasons, on: "\n").compactMap { line in
+            let fields = TrustText.split(line, on: "|", limit: 1)
+            return fields.count == 2 ? (fields[0], fields[1]) : nil
+        },
+        uniquingKeysWith: { first, _ in first }
+    )
+
+    private static let freeMailDomains = Set(TrustText.split(GeneratedTables.freeMail, on: "\n").map { Array($0.utf8) })
+    static let sharedHosts = TrustText.split(GeneratedTables.sharedHosts, on: "\n")
+    static let clickTrackers = TrustText.split(GeneratedTables.clickTrackers, on: "\n")
+
+    static func isFreeMail(_ domain: String) -> Bool {
+        freeMailDomains.contains(Array(domain.utf8))
+    }
 
     public static func sender(_ entry: String) -> Broad? {
         if entry.unicodeScalars.contains("@") {
@@ -27,8 +43,7 @@ public enum Broad: String, CaseIterable, Sendable {
         if Hosts.isPublicSuffix(entry) {
             return .publicSuffix
         }
-        let lowered = TrustText.lowercased(entry)
-        return freeMailDomains.contains { Hosts.same($0, lowered) } ? .freeMail : nil
+        return isFreeMail(TrustText.lowercased(entry)) ? .freeMail : nil
     }
 
     public static func site(_ host: String) -> Broad? {
@@ -58,9 +73,5 @@ public enum Broad: String, CaseIterable, Sendable {
     private static func listed(_ table: [String], _ host: String) -> Bool {
         let host = TrustText.lowercased(Hosts.withoutTrailingDots(host))
         return table.contains { Hosts.same(host, $0) || Hosts.endsWith(host, "." + $0) }
-    }
-
-    private static func lines(_ text: String) -> [String] {
-        text.split(separator: "\n").map(String.init)
     }
 }

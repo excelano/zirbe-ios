@@ -23,11 +23,7 @@ public enum Hosts {
     }
 
     public static func hostOf(_ address: String) -> String {
-        let host = split(address)?.domain ?? address
-        let scalars = host.unicodeScalars
-        let start = scalars.firstIndex { !TrustText.isWhitespace($0) } ?? scalars.endIndex
-        let end = scalars.lastIndex { !TrustText.isWhitespace($0) }.map(scalars.index(after:)) ?? start
-        return TrustText.lowercased(withoutTrailingDots(String(scalars[start..<max(start, end)])))
+        TrustText.lowercased(withoutTrailingDots(TrustText.trimmed(split(address)?.domain ?? address)))
     }
 
     public static func addressDomain(_ address: String) -> String {
