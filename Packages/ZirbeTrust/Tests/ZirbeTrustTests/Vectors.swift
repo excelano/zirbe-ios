@@ -1,0 +1,215 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
+import Foundation
+
+enum JSON: Equatable, Sendable, Codable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([JSON])
+    case object([String: JSON])
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([JSON].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: JSON].self))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .number(let value):
+            if value == value.rounded(), abs(value) < 1e15 {
+                try container.encode(Int(value))
+            } else {
+                try container.encode(value)
+            }
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+
+    var text: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(self) else { return "\(self)" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    var string: String? {
+        if case .string(let value) = self { return value }
+        return nil
+    }
+
+    var bool: Bool? {
+        if case .bool(let value) = self { return value }
+        return nil
+    }
+
+    var int: Int? {
+        if case .number(let value) = self, value == value.rounded() { return Int(value) }
+        return nil
+    }
+
+    var array: [JSON]? {
+        if case .array(let value) = self { return value }
+        return nil
+    }
+
+    var object: [String: JSON]? {
+        if case .object(let value) = self { return value }
+        return nil
+    }
+
+    subscript(key: String) -> JSON {
+        object?[key] ?? .null
+    }
+}
+
+protocol JSONValue {
+    var json: JSON { get }
+}
+
+extension JSON: JSONValue {
+    var json: JSON { self }
+}
+
+extension String: JSONValue {
+    var json: JSON { .string(self) }
+}
+
+extension Bool: JSONValue {
+    var json: JSON { .bool(self) }
+}
+
+extension Int: JSONValue {
+    var json: JSON { .number(Double(self)) }
+}
+
+extension Optional: JSONValue where Wrapped: JSONValue {
+    var json: JSON { map(\.json) ?? .null }
+}
+
+extension Array: JSONValue where Element: JSONValue {
+    var json: JSON { .array(map(\.json)) }
+}
+
+extension Dictionary: JSONValue where Key == String, Value: JSONValue {
+    var json: JSON { .object(mapValues(\.json)) }
+}
+
+struct Vectors: Sendable {
+    let generator: String
+    let unicode: String
+    let targetSets: [String: [String]]
+    let families: [String: [Case]]
+
+    static let shared: Vectors = {
+        guard let url = Bundle.module.url(forResource: "vectors", withExtension: "json", subdirectory: "Fixtures") else {
+            fatalError("Fixtures/vectors.json is missing from the test bundle")
+        }
+        do {
+            return try Vectors(data: Data(contentsOf: url))
+        } catch {
+            fatalError("Fixtures/vectors.json does not parse: \(error)")
+        }
+    }()
+
+    init(data: Data) throws {
+        let top = try JSONDecoder().decode([String: JSON].self, from: data)
+        generator = top["generator"]?.string ?? ""
+        unicode = top["unicode"]?.string ?? ""
+        let sets = (top["target_sets"]?.object ?? [:]).mapValues { $0.array?.compactMap(\.string) ?? [] }
+        targetSets = sets
+        var families: [String: [Case]] = [:]
+        for (name, value) in top {
+            guard let cases = value.array else { continue }
+            families[name] = cases.enumerated().map { index, fields in
+                Case(family: name, index: index, fields: fields.object ?? [:], targetSets: sets)
+            }
+        }
+        self.families = families
+    }
+}
+
+struct Case: Sendable {
+    let family: String
+    let index: Int
+    let fields: [String: JSON]
+    let targetSets: [String: [String]]
+
+    var name: String { "\(family)[\(index)]" }
+
+    subscript(key: String) -> JSON {
+        guard let value = fields[key] else {
+            fatalError("\(name) has no field \(key): \(JSON.object(fields).text)")
+        }
+        return value
+    }
+
+    func string(_ key: String) -> String {
+        guard let value = self[key].string else { fatalError("\(name).\(key) is not a string") }
+        return value
+    }
+
+    func optionalString(_ key: String) -> String? {
+        self[key] == .null ? nil : string(key)
+    }
+
+    func bool(_ key: String) -> Bool {
+        guard let value = self[key].bool else { fatalError("\(name).\(key) is not a bool") }
+        return value
+    }
+
+    func strings(_ key: String) -> [String] {
+        guard let values = self[key].array?.map(\.string), !values.contains(nil) else {
+            fatalError("\(name).\(key) is not an array of strings")
+        }
+        return values.compactMap { $0 }
+    }
+
+    func targets(_ key: String = "targets") -> [String] {
+        let set = string(key)
+        guard let domains = targetSets[set] else { fatalError("\(name) names an unknown target set \(set)") }
+        return domains
+    }
+}
+
+struct Check {
+    let testCase: Case
+    private(set) var failures: [String] = []
+
+    init(_ testCase: Case) {
+        self.testCase = testCase
+    }
+
+    mutating func equal(_ key: String, _ actual: some JSONValue) {
+        equal(key, actual, expected: testCase[key])
+    }
+
+    mutating func equal(_ label: String, _ actual: some JSONValue, expected: JSON) {
+        let actual = actual.json
+        guard actual != expected else { return }
+        failures.append(
+            "\(testCase.name) \(label): expected \(expected.text), got \(actual.text)\n    case: \(JSON.object(testCase.fields).text)"
+        )
+    }
+}
+
+typealias Runner = @Sendable (Case, inout Check) -> Void

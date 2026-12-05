@@ -26,7 +26,7 @@ and git history is the changelog. Don't restate shipped work here.
 
 ## Architecture
 
-Three layers, each depending only on the one below:
+Four layers, each depending only on the ones below:
 
 - **App target** (`Zirbe/Zirbe/`) — SwiftUI views.
 - **ZirbeCore** (`Packages/ZirbeCore/`) — the domain layer: the GRDB-backed
@@ -37,6 +37,20 @@ Three layers, each depending only on the one below:
   the whole sync and send path with no server.
 - **ZirbeMail** (`Packages/ZirbeMail/`) — a thin adapter over Cocoanetics/SwiftMail
   for IMAP/SMTP. The only place that talks to a server.
+- **ZirbeTrust** (`Packages/ZirbeTrust/`) — the trust rules of zirbe-desktop's
+  `TRUST.md` (sender and link warnings, look-alike letters, public suffixes,
+  list titles) as pure Swift over Foundation, with no dependencies, below
+  ZirbeCore. It runs `swift test` on Linux as well as on the Mac. Its tables in
+  `Sources/ZirbeTrust/Generated/` and its test cases in
+  `Tests/ZirbeTrustTests/Fixtures/vectors.json` are written by zirbe-desktop's
+  parity example (`cargo run --example parity -p zirbe-store -- tables <dir>`
+  and `-- vectors <file>`), never edited by hand; the commit that brings them
+  in names the zirbe-desktop commit they came from. Any desktop change to a
+  trust table or rule is brought in before the next TestFlight. Each case
+  family in the JSON has a runner in `VectorTests.swift` or is listed there as
+  pending. `PublicSuffixes.swift` is written by `scripts/gen-public-suffixes`
+  from `Data/public_suffix_list.dat`, pinned to the upstream commit that
+  matches the snapshot in the desktop's `psl` crate.
 
 Email content parsing (HTML → text, quote folding, signatures, inline images) is
 not done in this repo. It comes from the shared package `excelano/klartext`
@@ -67,8 +81,9 @@ written as an API spec. Transport stays here; content parsing stays there.
 - Swift files authored with AI assistance carry a two-line header:
   `// Author: David M. Anderson` / `// Built with AI assistance (Claude, Anthropic)`.
 - SourceKit "No such module" warnings in the editor are reindex noise; the real
-  check is `xcremote test Packages/ZirbeCore`, `xcremote test Packages/ZirbeMail`
-  and `xcremote build`, run from this box against the Mac's simulator.
+  check is `xcremote test Packages/ZirbeCore`, `xcremote test Packages/ZirbeMail`,
+  `xcremote test Packages/ZirbeTrust` and `xcremote build`, run from this box
+  against the Mac's simulator.
 - The app icons (light, dark, tinted) are drawn in `Zirbe/Icon/AppIcon.svg`,
   `AppIcon-dark.svg` and `AppIcon-tinted.svg`; change one there and render it into
   `Zirbe/Zirbe/Assets.xcassets/AppIcon.appiconset/` with

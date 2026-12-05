@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Author: David M. Anderson
+# Built with AI assistance (Claude, Anthropic)
+
+set -euo pipefail
+
+commit=adbe358022d5d7024cbdfbbaa3c5e3f2ceac834c
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+package="$root/Packages/ZirbeTrust"
+list="$package/Data/public_suffix_list.dat"
+out="$package/Sources/ZirbeTrust/Generated/PublicSuffixes.swift"
+
+case "${1:-}" in
+    fetch)
+        curl -fsS -o "$list" \
+            "https://raw.githubusercontent.com/publicsuffix/list/$commit/public_suffix_list.dat"
+        ;;
+    "") ;;
+    *)
+        echo "usage: $0 [fetch]" >&2
+        echo "  writes $out from $list; fetch first downloads the list at $commit" >&2
+        exit 2
+        ;;
+esac
+
+{
+    echo "// Author: David M. Anderson"
+    echo "// Built with AI assistance (Claude, Anthropic)"
+    echo "// Derived from Data/public_suffix_list.dat, publicsuffix/list at $commit;"
+    echo "// rerun scripts/gen-public-suffixes instead of editing."
+    echo "//"
+    sed -n '1,3p' "$list"
+    echo
+    echo "enum GeneratedPublicSuffixes {"
+    echo "    static let commit = \"$commit\""
+    echo
+    echo "    static let rules = \"\"\""
+    tr -d '\r' < "$list" | awk '!/^[[:space:]]*\/\// && NF { print "    " $1 }'
+    echo "    \"\"\""
+    echo "}"
+} > "$out"
+
+echo "wrote $out ($(sed -n '/^    static let rules/,/^    """/p' "$out" | grep -vc '"""') rules)"
