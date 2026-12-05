@@ -8,17 +8,13 @@ public enum Broad: String, CaseIterable, Sendable {
     case forwarder = "Forwarder"
 
     public var reason: String {
-        Self.reasons[self]!
-    }
-
-    private static let reasons: [Broad: String] = {
-        var reasons: [Broad: String] = [:]
-        for line in GeneratedTables.broadReasons.split(separator: "\n") {
-            let fields = line.split(separator: "|", maxSplits: 1)
-            reasons[Broad(rawValue: String(fields[0]))!] = String(fields[1])
+        switch self {
+        case .publicSuffix: "That would trust everyone at a public suffix."
+        case .freeMail: "That would trust everyone with a free mail account; add the address instead."
+        case .sharedHost: "Anyone can publish there, so it can't be approved."
+        case .forwarder: "It forwards to other sites, so approving it would approve them all."
         }
-        return reasons
-    }()
+    }
 
     static let freeMailDomains = lines(GeneratedTables.freeMail)
     static let sharedHosts = lines(GeneratedTables.sharedHosts)

@@ -1,0 +1,83 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
+public struct TrustPerson: Hashable, Sendable {
+    public var address: String
+    public var name: String?
+    public var claimed: String?
+
+    public init(address: String, name: String? = nil, claimed: String? = nil) {
+        self.address = address
+        self.name = name
+        self.claimed = claimed
+    }
+}
+
+public struct TrustMailingList: Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var post: String?
+
+    public init(id: String, name: String, post: String? = nil) {
+        self.id = id
+        self.name = name
+        self.post = post
+    }
+}
+
+public struct TrustMessage: Hashable, Sendable {
+    public var id: String?
+    public var from: TrustPerson?
+    public var to: [TrustPerson]
+    public var cc: [TrustPerson]
+    public var replyTo: [TrustPerson]
+    public var subject: String
+    public var date: Double
+    public var isReaction: Bool
+    public var isListMail: Bool
+    public var mailingList: TrustMailingList?
+    public var inSent: Bool
+    public var inDrafts: Bool
+
+    public init(
+        id: String? = nil,
+        from: TrustPerson?,
+        to: [TrustPerson] = [],
+        cc: [TrustPerson] = [],
+        replyTo: [TrustPerson] = [],
+        subject: String = "",
+        date: Double = 0,
+        isReaction: Bool = false,
+        isListMail: Bool = false,
+        mailingList: TrustMailingList? = nil,
+        inSent: Bool = false,
+        inDrafts: Bool = false
+    ) {
+        self.id = id
+        self.from = from
+        self.to = to
+        self.cc = cc
+        self.replyTo = replyTo
+        self.subject = subject
+        self.date = date
+        self.isReaction = isReaction
+        self.isListMail = isListMail
+        self.mailingList = mailingList
+        self.inSent = inSent
+        self.inDrafts = inDrafts
+    }
+}
+
+public struct TrustConversation: Hashable, Sendable {
+    public var id: String
+    public var members: [TrustPerson]
+    public var messages: [TrustMessage]
+    public var startsWithContext: Bool
+
+    public init(id: String, members: [TrustPerson], messages: [TrustMessage], startsWithContext: Bool = false) {
+        self.id = id
+        self.members = members
+        self.messages = messages
+        self.startsWithContext = startsWithContext
+    }
+}

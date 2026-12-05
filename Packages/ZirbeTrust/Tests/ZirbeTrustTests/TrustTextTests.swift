@@ -13,6 +13,11 @@ extension Runners {
         check.equal("scripts", AlphabetSet(text).names)
         check.equal("invisible", TrustText.invisible(text))
         check.equal("visible", TrustText.visible(text))
+        let folded = Folded(text)
+        check.equal("folded_by_shape", folded.byShape)
+        check.equal("folded_by_letter", folded.byLetter)
+        check.equal("brand_names_matched", Folded.brandNames.filter { folded.names($0.folded) }.map(\.name))
+        check.equal("brand_named", brandNamed(text)?.names.first)
     }
 
     static let normalization: Runner = { testCase, check in

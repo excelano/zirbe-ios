@@ -1,8 +1,10 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
-// Written by zirbe-desktop's parity example with the idna crate's UTS 46 data; rerun it instead of editing.
+// Written by zirbe-desktop's parity example with the idna crate's Unicode 17.0.0 UTS 46 data; rerun it instead of editing.
 
 enum GeneratedIDNA {
+    static let version = "17.0.0"
+
     static let valid = """
     0000 0040
     005B 007F

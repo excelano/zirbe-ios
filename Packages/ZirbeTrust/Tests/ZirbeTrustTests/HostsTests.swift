@@ -13,7 +13,7 @@ extension Runners {
         check.equal("host_of", Hosts.hostOf(host))
         check.equal("address_domain", Hosts.addressDomain(host))
         check.equal("unicode", Hosts.unicode(host))
-        check.equal("mixed_script", firstLabelMixesAlphabets(Hosts.unicode(host)))
+        check.equal("mixed_script", mixedScript(host))
         check.equal("invisible", TrustText.invisible(host))
         check.equal("too_broad_sender", Broad.sender(host)?.rawValue)
         check.equal("too_broad_site", Broad.site(host)?.rawValue)
@@ -30,12 +30,6 @@ extension Runners {
         let name = try testCase.string("broad")
         guard let broad = Broad(rawValue: name) else { throw CaseError(description: "\(testCase.name) names no Broad \(name)") }
         check.equal("reason", broad.reason)
-    }
-
-    private static func firstLabelMixesAlphabets(_ domain: String) -> Bool {
-        let scalars = domain.unicodeScalars
-        guard let dot = scalars.firstIndex(of: ".") else { return false }
-        return !AlphabetSet.isSingleScript(String(scalars[..<dot]))
     }
 }
 
@@ -196,6 +190,11 @@ final class BroadTests: XCTestCase {
         XCTAssertEqual(Broad.site("sendgrid.net"), .forwarder)
         XCTAssertEqual(Broad.site("links.iterable.com"), .forwarder)
         XCTAssertEqual(Broad.forwarder.reason, "It forwards to other sites, so approving it would approve them all.")
+    }
+
+    func testEachReasonIsTheOneTheDesktopTablesHold() {
+        let table = GeneratedTables.broadReasons.split(separator: "\n").map(String.init)
+        XCTAssertEqual(Broad.allCases.map { "\($0.rawValue)|\($0.reason)" }, table)
     }
 
     func testAClickTrackerIsKnownWithItsSubdomains() {

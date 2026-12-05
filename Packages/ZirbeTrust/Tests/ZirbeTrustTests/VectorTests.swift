@@ -9,37 +9,41 @@ enum Runners {
         "addresses": addresses,
         "broad_reasons": broadReasons,
         "hosts": hosts,
+        "look_alike": lookAlike,
+        "name_warnings": nameWarnings,
         "normalization": normalization,
+        "one_edit": oneEdit,
+        "sender_warnings": senderWarnings,
         "site_matches": siteMatches,
+        "subjects": subjects,
         "texts": texts,
+        "warning_texts": warningTexts,
     ]
 
     static let inputs: [String: Set<String>] = [
         "addresses": ["address"],
         "broad_reasons": ["broad"],
         "hosts": ["host"],
+        "look_alike": ["domain", "targets"],
+        "name_warnings": ["address", "name"],
         "normalization": ["text"],
+        "one_edit": ["a", "b"],
+        "sender_warnings": ["account", "known", "messages", "mine", "name", "own", "targets", "written_to"],
         "site_matches": ["entry", "host"],
+        "subjects": ["subject"],
         "texts": ["text"],
+        "warning_texts": ["brand", "domain", "from", "like"],
     ]
 
-    static let checkedLater: [String: Set<String>] = [
-        "texts": ["brand_named", "brand_names_matched", "folded_by_letter", "folded_by_shape"],
-    ]
+    static let checkedLater: [String: Set<String>] = [:]
 
     static let pending: Set<String> = [
         "link_warning_texts",
         "links",
         "list_conversations",
         "list_titles",
-        "look_alike",
-        "name_warnings",
         "names_site",
-        "one_edit",
-        "sender_warnings",
         "sites",
-        "subjects",
-        "warning_texts",
     ]
 }
 
@@ -118,6 +122,8 @@ final class VectorTests: XCTestCase {
     func testTheCasesAndTheTablesComeFromTheSameUnicode() {
         XCTAssertEqual(vectors.generator, "zirbe-desktop's parity example")
         XCTAssertEqual(vectors.unicode, GeneratedUnicode.version)
+        XCTAssertEqual(vectors.idnaUnicode, GeneratedIDNA.version)
+        print("Unicode data \(GeneratedUnicode.version), IDNA data \(GeneratedIDNA.version)")
     }
 
     func testEveryFamilyHasCasesAndEveryNamedTargetSetExists() throws {

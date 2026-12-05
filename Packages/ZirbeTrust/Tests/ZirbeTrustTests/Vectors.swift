@@ -117,6 +117,7 @@ extension Dictionary: JSONValue where Key == String, Value: JSONValue {
 struct Vectors: Sendable {
     let generator: String
     let unicode: String
+    let idnaUnicode: String
     let targetSets: [String: [String]]
     let families: [String: [Case]]
 
@@ -135,13 +136,14 @@ struct Vectors: Sendable {
         let top = try JSONDecoder().decode([String: JSON].self, from: data)
         generator = top["generator"]?.string ?? ""
         unicode = top["unicode"]?.string ?? ""
+        idnaUnicode = top["idna_unicode"]?.string ?? ""
         let sets = (top["target_sets"]?.object ?? [:]).mapValues { $0.array?.compactMap(\.string) ?? [] }
         targetSets = sets
         var families: [String: [Case]] = [:]
         for (name, value) in top {
             guard let cases = value.array else { continue }
             families[name] = cases.enumerated().map { index, fields in
-                Case(family: name, index: index, fields: fields.object ?? [:], targetSets: sets)
+                Case(family: name, index: index, fields: fields.object ?? [:])
             }
         }
         self.families = families
@@ -156,7 +158,6 @@ struct Case: Sendable {
     let family: String
     let index: Int
     let fields: [String: JSON]
-    let targetSets: [String: [String]]
 
     var name: String { "\(family)[\(index)]" }
 
@@ -184,12 +185,6 @@ struct Case: Sendable {
             throw CaseError(description: "\(name).\(key) is not an array of strings")
         }
         return values.compactMap { $0 }
-    }
-
-    func targets(_ key: String = "targets") throws -> [String] {
-        let set = try string(key)
-        guard let domains = targetSets[set] else { throw CaseError(description: "\(name) names an unknown target set \(set)") }
-        return domains
     }
 }
 
