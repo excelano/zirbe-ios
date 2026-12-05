@@ -148,6 +148,10 @@ struct Vectors: Sendable {
     }
 }
 
+struct CaseError: Error, CustomStringConvertible {
+    let description: String
+}
+
 struct Case: Sendable {
     let family: String
     let index: Int
@@ -156,37 +160,35 @@ struct Case: Sendable {
 
     var name: String { "\(family)[\(index)]" }
 
-    subscript(key: String) -> JSON {
-        guard let value = fields[key] else {
-            fatalError("\(name) has no field \(key): \(JSON.object(fields).text)")
-        }
+    func field(_ key: String) throws -> JSON {
+        guard let value = fields[key] else { throw CaseError(description: "\(name) has no field \(key)") }
         return value
     }
 
-    func string(_ key: String) -> String {
-        guard let value = self[key].string else { fatalError("\(name).\(key) is not a string") }
+    func string(_ key: String) throws -> String {
+        guard let value = try field(key).string else { throw CaseError(description: "\(name).\(key) is not a string") }
         return value
     }
 
-    func optionalString(_ key: String) -> String? {
-        self[key] == .null ? nil : string(key)
+    func optionalString(_ key: String) throws -> String? {
+        try field(key) == .null ? nil : string(key)
     }
 
-    func bool(_ key: String) -> Bool {
-        guard let value = self[key].bool else { fatalError("\(name).\(key) is not a bool") }
+    func bool(_ key: String) throws -> Bool {
+        guard let value = try field(key).bool else { throw CaseError(description: "\(name).\(key) is not a bool") }
         return value
     }
 
-    func strings(_ key: String) -> [String] {
-        guard let values = self[key].array?.map(\.string), !values.contains(nil) else {
-            fatalError("\(name).\(key) is not an array of strings")
+    func strings(_ key: String) throws -> [String] {
+        guard let values = try field(key).array?.map(\.string), !values.contains(nil) else {
+            throw CaseError(description: "\(name).\(key) is not an array of strings")
         }
         return values.compactMap { $0 }
     }
 
-    func targets(_ key: String = "targets") -> [String] {
-        let set = string(key)
-        guard let domains = targetSets[set] else { fatalError("\(name) names an unknown target set \(set)") }
+    func targets(_ key: String = "targets") throws -> [String] {
+        let set = try string(key)
+        guard let domains = targetSets[set] else { throw CaseError(description: "\(name) names an unknown target set \(set)") }
         return domains
     }
 }
@@ -194,13 +196,19 @@ struct Case: Sendable {
 struct Check {
     let testCase: Case
     private(set) var failures: [String] = []
+    private(set) var checked: Set<String> = []
 
     init(_ testCase: Case) {
         self.testCase = testCase
     }
 
     mutating func equal(_ key: String, _ actual: some JSONValue) {
-        equal(key, actual, expected: testCase[key])
+        checked.insert(key)
+        guard let expected = testCase.fields[key] else {
+            failures.append("\(testCase.name) has no field \(key)")
+            return
+        }
+        equal(key, actual, expected: expected)
     }
 
     mutating func equal(_ label: String, _ actual: some JSONValue, expected: JSON) {
@@ -210,6 +218,28 @@ struct Check {
             "\(testCase.name) \(label): expected \(expected.text), got \(actual.text)\n    case: \(JSON.object(testCase.fields).text)"
         )
     }
+
+    mutating func fail(_ error: Error) {
+        failures.append("\(error)\n    case: \(JSON.object(testCase.fields).text)")
+    }
 }
 
-typealias Runner = @Sendable (Case, inout Check) -> Void
+typealias Runner = @Sendable (Case, inout Check) throws -> Void
+
+struct Outcome {
+    var failures: [String] = []
+    var checked: Set<String> = []
+
+    init(_ cases: [Case], _ runner: Runner) {
+        for testCase in cases {
+            var check = Check(testCase)
+            do {
+                try runner(testCase, &check)
+            } catch {
+                check.fail(error)
+            }
+            failures += check.failures
+            checked.formUnion(check.checked)
+        }
+    }
+}

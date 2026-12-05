@@ -46,9 +46,12 @@ Four layers, each depending only on the ones below:
   parity example (`cargo run --example parity -p zirbe-store -- tables <dir>`
   and `-- vectors <file>`), never edited by hand; the commit that brings them
   in names the zirbe-desktop commit they came from. Any desktop change to a
-  trust table or rule is brought in before the next TestFlight. Each case
-  family in the JSON has a runner in `VectorTests.swift` or is listed there as
-  pending. `PublicSuffixes.swift` is written by `scripts/gen-public-suffixes`
+  trust table or rule is brought in before the next TestFlight. Trust text is
+  normalized, lowercased and classified with those tables, never with
+  Foundation's, whose Unicode data lags the desktop's. Each case family in the
+  JSON has a runner or is listed as pending in `VectorTests.swift`, and every
+  field of a run family is checked, named as an input, or named as checked
+  later. `PublicSuffixes.swift` is written by `scripts/gen-public-suffixes`
   from `Data/public_suffix_list.dat`, pinned to the upstream commit that
   matches the snapshot in the desktop's `psl` crate.
 

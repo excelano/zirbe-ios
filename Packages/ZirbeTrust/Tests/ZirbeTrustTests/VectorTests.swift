@@ -5,10 +5,24 @@ import XCTest
 @testable import ZirbeTrust
 
 enum Runners {
-    static let run: [String: Runner] = [:]
+    static let run: [String: Runner] = [
+        "addresses": addresses,
+        "normalization": normalization,
+        "texts": texts,
+    ]
+
+    static let inputs: [String: Set<String>] = [
+        "addresses": ["address"],
+        "normalization": ["text"],
+        "texts": ["text"],
+    ]
+
+    static let checkedLater: [String: Set<String>] = [
+        "addresses": ["address_domain", "host_of", "shown_address"],
+        "texts": ["brand_named", "brand_names_matched", "folded_by_letter", "folded_by_shape"],
+    ]
 
     static let pending: Set<String> = [
-        "addresses",
         "broad_reasons",
         "hosts",
         "link_warning_texts",
@@ -23,7 +37,6 @@ enum Runners {
         "site_matches",
         "sites",
         "subjects",
-        "texts",
         "warning_texts",
     ]
 }
@@ -45,12 +58,7 @@ final class VectorTests: XCTestCase {
     func testEveryRunFamilyAgreesWithTheDesktop() {
         for (family, runner) in Runners.run.sorted(by: { $0.key < $1.key }) {
             let cases = vectors.families[family] ?? []
-            var failures: [String] = []
-            for testCase in cases {
-                var check = Check(testCase)
-                runner(testCase, &check)
-                failures += check.failures
-            }
+            let failures = Outcome(cases, runner).failures
             guard !failures.isEmpty else { continue }
             let shown = failures.prefix(25).joined(separator: "\n")
             let more = failures.count > 25 ? "\n... and \(failures.count - 25) more" : ""
@@ -58,12 +66,45 @@ final class VectorTests: XCTestCase {
         }
     }
 
+    func testEveryFieldOfARunFamilyIsCheckedAnInputOrCheckedLater() {
+        for (family, runner) in Runners.run.sorted(by: { $0.key < $1.key }) {
+            let cases = vectors.families[family] ?? []
+            let checked = Outcome(cases, runner).checked
+            let fields = Set(cases.flatMap(\.fields.keys))
+            let inputs = Runners.inputs[family] ?? []
+            let later = Runners.checkedLater[family] ?? []
+            let unchecked = fields.subtracting(checked).subtracting(inputs).subtracting(later)
+            XCTAssertTrue(unchecked.isEmpty, "\(family) fields neither checked, input nor checked later: \(unchecked.sorted())")
+            let stale = checked.intersection(later.union(inputs))
+            XCTAssertTrue(stale.isEmpty, "\(family) fields checked and also listed as input or later: \(stale.sorted())")
+            let unknown = inputs.union(later).subtracting(fields)
+            XCTAssertTrue(unknown.isEmpty, "\(family) lists fields its cases do not have: \(unknown.sorted())")
+        }
+        let listed = Set(Runners.inputs.keys).union(Runners.checkedLater.keys)
+        XCTAssertTrue(listed.isSubset(of: Runners.run.keys), "fields listed for families with no runner: \(listed.subtracting(Runners.run.keys).sorted())")
+    }
+
+    func testAMissingFieldFailsItsCaseAndTheRunGoesOn() throws {
+        let data = Data(#"{"generator":"g","unicode":"u","target_sets":{},"sample":[{"text":"a","upper":"A"},{"upper":"B"},{"text":1,"upper":"C"}]}"#.utf8)
+        let cases = try XCTUnwrap(Vectors(data: data).families["sample"])
+        let runner: Runner = { testCase, check in
+            check.equal("upper", try testCase.string("text").uppercased())
+        }
+        let failures = Outcome(cases, runner).failures
+        XCTAssertEqual(failures.count, 2)
+        XCTAssertTrue(failures[0].hasPrefix("sample[1] has no field text"), failures[0])
+        XCTAssertTrue(failures[1].hasPrefix("sample[2].text is not a string"), failures[1])
+        var check = Check(cases[0])
+        check.equal("lower", "a")
+        XCTAssertEqual(check.failures, ["sample[0] has no field lower"])
+    }
+
     func testTheCasesAndTheTablesComeFromTheSameUnicode() {
         XCTAssertEqual(vectors.generator, "zirbe-desktop's parity example")
         XCTAssertEqual(vectors.unicode, GeneratedUnicode.version)
     }
 
-    func testEveryFamilyHasCasesAndEveryNamedTargetSetExists() {
+    func testEveryFamilyHasCasesAndEveryNamedTargetSetExists() throws {
         XCTAssertFalse(vectors.families.isEmpty)
         for (family, cases) in vectors.families {
             XCTAssertFalse(cases.isEmpty, "\(family) has no cases")
@@ -71,7 +112,7 @@ final class VectorTests: XCTestCase {
         XCTAssertEqual(vectors.targetSets["none"], [])
         XCTAssertEqual(vectors.targetSets["paypal"], ["paypal.com"])
         for testCase in vectors.families["look_alike"] ?? [] {
-            XCTAssertNotNil(vectors.targetSets[testCase.string("targets")], testCase.name)
+            XCTAssertNotNil(vectors.targetSets[try testCase.string("targets")], testCase.name)
         }
     }
 
