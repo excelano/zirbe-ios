@@ -77,7 +77,7 @@ extension Runners {
 
     private static let targetSets = Vectors.shared.targetSets.mapValues { Targets($0) }
 
-    private static func targetSet(_ testCase: Case) throws -> Targets {
+    static func targetSet(_ testCase: Case) throws -> Targets {
         let name = try testCase.string("targets")
         guard let targets = targetSets[name] else { throw CaseError(description: "\(testCase.name) names an unknown target set \(name)") }
         return targets

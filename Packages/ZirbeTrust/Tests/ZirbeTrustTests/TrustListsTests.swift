@@ -189,12 +189,6 @@ final class TrustListsTests: XCTestCase {
 }
 
 extension Runners {
-    static let urlHosts: Runner = { testCase, check in
-        let parsed = ParsedURL.parse(try testCase.string("url"))
-        check.equal("parses", parsed != nil)
-        check.equal("host", parsed?.host)
-    }
-
     static let sites: Runner = { testCase, check in
         let sites = Sites(approved: try testCase.strings("approved"), vouched: try testCase.optionalString("vouched"))
         check.equal("approves", sites.approves(try testCase.string("host")))

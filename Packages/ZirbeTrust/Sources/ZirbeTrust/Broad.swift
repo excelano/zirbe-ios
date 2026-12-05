@@ -70,7 +70,7 @@ public enum Broad: CaseIterable, Error, Sendable {
         return Hosts.same(host, entry) || Hosts.endsWith(host, "." + entry)
     }
 
-    private static func listed(_ table: [String], _ host: String) -> Bool {
+    static func listed(_ table: [String], _ host: String) -> Bool {
         let host = TrustText.lowercased(Hosts.withoutTrailingDots(host))
         return table.contains { Hosts.same(host, $0) || Hosts.endsWith(host, "." + $0) }
     }

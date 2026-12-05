@@ -9,8 +9,11 @@ enum Runners {
         "addresses": addresses,
         "broad_reasons": broadReasons,
         "hosts": hosts,
+        "link_warning_texts": linkWarningTexts,
+        "links": links,
         "look_alike": lookAlike,
         "name_warnings": nameWarnings,
+        "names_site": namesSite,
         "normalization": normalization,
         "one_edit": oneEdit,
         "sender_warnings": senderWarnings,
@@ -26,8 +29,11 @@ enum Runners {
         "addresses": ["address"],
         "broad_reasons": ["broad"],
         "hosts": ["host"],
+        "link_warning_texts": ["host"],
+        "links": ["approved", "claimed", "href", "targets", "text", "vouched"],
         "look_alike": ["domain", "targets"],
         "name_warnings": ["address", "name"],
+        "names_site": ["host", "text"],
         "normalization": ["text"],
         "one_edit": ["a", "b"],
         "sender_warnings": ["account", "known", "messages", "mine", "name", "own", "targets", "written_to"],
@@ -42,11 +48,8 @@ enum Runners {
     static let checkedLater: [String: Set<String>] = [:]
 
     static let pending: Set<String> = [
-        "link_warning_texts",
-        "links",
         "list_conversations",
         "list_titles",
-        "names_site",
     ]
 }
 

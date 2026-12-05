@@ -49,7 +49,10 @@ Four layers, each depending only on the ones below:
   table or rule is brought in before the next TestFlight. Trust text is
   normalized, lowercased and classified with those tables, and hosts are turned
   into ASCII by UTS 46 with them (`IDNAData.swift`), never with Foundation's,
-  whose Unicode data lags the desktop's. Each case family in the JSON has a
+  whose Unicode data lags the desktop's. Web addresses are read by
+  `WebAddress`, a port of the desktop's `url` crate parser, never by
+  Foundation's `URL` or `URLComponents`, which follow RFC 3986 rather than
+  the WHATWG parser the desktop uses. Each case family in the JSON has a
   runner or is listed as pending in `VectorTests.swift`, and every field in
   every case of a run family is checked, named as an input, or named as checked
   later. `PublicSuffixes.swift` is written by `scripts/gen-public-suffixes` from

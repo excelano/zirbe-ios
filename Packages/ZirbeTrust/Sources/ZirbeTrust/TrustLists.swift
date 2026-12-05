@@ -160,7 +160,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
             return nil
         }
         let address = TrustText.holds(text, "://") ? text : "https://" + text
-        guard let host = ParsedURL.parse(address)?.host else { return nil }
+        guard let host = WebAddress(address)?.host else { return nil }
         var scalars = TrustText.lowercased(host).unicodeScalars
         if scalars.last == "." {
             scalars.removeLast()
