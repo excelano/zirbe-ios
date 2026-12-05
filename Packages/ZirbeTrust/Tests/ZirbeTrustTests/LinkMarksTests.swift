@@ -149,4 +149,10 @@ final class QRLinksTests: XCTestCase {
             ["https://first.example/a", "https://second.example/b"]
         )
     }
+
+    func testAPayloadIsAFoundTwiceOnlyWhenItsBytesRepeat() {
+        let composed = "https://caf\u{E9}.example/a"
+        let decomposed = "https://cafe\u{301}.example/a"
+        XCTAssertEqual(qrLinks([composed, decomposed, composed]).map { Array($0.utf8) }, [Array(composed.utf8), Array(decomposed.utf8)])
+    }
 }

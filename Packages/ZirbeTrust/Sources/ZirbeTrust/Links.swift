@@ -117,7 +117,7 @@ public func judgeLink(href: String, text: String, sites: Sites, claimed: String?
         warnings.append(.encoded(shown: TrustText.visible(IDNA.toUnicode(host).text)))
     }
     if to.pathSegments?.contains(where: { segment in
-        wordPressFolders.contains { asciiLowercased(segment) == $0 }
+        wordPressFolders.contains { Hosts.same(asciiLowercased(segment), $0) }
     }) == true {
         warnings.append(.wordPress)
     }
@@ -178,7 +178,7 @@ private func startsWith(_ text: String, _ prefix: String) -> Bool {
 }
 
 private func isWeb(_ address: WebAddress) -> Bool {
-    address.scheme == "https" || address.scheme == "http"
+    Hosts.same(address.scheme, "https") || Hosts.same(address.scheme, "http")
 }
 
 private func resolved(href: String, text: String) -> (linked: WebAddress, shown: WebAddress?)? {
@@ -255,8 +255,8 @@ private func wrapper(_ address: WebAddress) -> Wrapper? {
     while path.last == "/" {
         path.removeLast()
     }
-    let isRedirect = asciiLowercased(String(String.UnicodeScalarView(path))) == "/url"
-    let google = Hosts.registrable(host).map { TrustText.split($0, on: ".", keepingEmpty: true).first == "google" } == true
+    let isRedirect = Hosts.same(asciiLowercased(String(String.UnicodeScalarView(path))), "/url")
+    let google = Hosts.registrable(host).flatMap { TrustText.split($0, on: ".", keepingEmpty: true).first }.map { Hosts.same($0, "google") } == true
     return isRedirect && google ? .google : nil
 }
 

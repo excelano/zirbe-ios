@@ -11,6 +11,8 @@ enum Runners {
         "hosts": hosts,
         "link_warning_texts": linkWarningTexts,
         "links": links,
+        "list_conversations": listConversations,
+        "list_titles": listTitles,
         "look_alike": lookAlike,
         "name_warnings": nameWarnings,
         "names_site": namesSite,
@@ -31,6 +33,8 @@ enum Runners {
         "hosts": ["host"],
         "link_warning_texts": ["host"],
         "links": ["approved", "claimed", "href", "targets", "text", "vouched"],
+        "list_conversations": ["account", "messages", "name"],
+        "list_titles": ["deciding", "id", "name", "posted_from"],
         "look_alike": ["domain", "targets"],
         "name_warnings": ["address", "name"],
         "names_site": ["host", "text"],
@@ -47,14 +51,15 @@ enum Runners {
 
     static let checkedLater: [String: Set<String>] = [:]
 
-    static let pending: Set<String> = [
-        "list_conversations",
-        "list_titles",
-    ]
+    static let pending: Set<String> = []
 }
 
 final class VectorTests: XCTestCase {
     private let vectors = Vectors.shared
+
+    func testNoFamilyIsPending() {
+        XCTAssertTrue(Runners.pending.isEmpty, "pending families: \(Runners.pending.sorted())")
+    }
 
     func testEveryVectorFamilyIsCoveredOrPending() {
         let families = Set(vectors.families.keys)

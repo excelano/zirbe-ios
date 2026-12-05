@@ -1,6 +1,7 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
+import Foundation
 import XCTest
 @testable import ZirbeTrust
 
@@ -115,7 +116,7 @@ extension Runners {
         }
     }
 
-    private static func trustMessage(_ json: JSON, in testCase: Case) throws -> TrustMessage {
+    static func trustMessage(_ json: JSON, in testCase: Case) throws -> TrustMessage {
         let people = { (key: String) throws -> [TrustPerson] in
             try (json[key].array ?? []).map { TrustPerson(address: try string($0, in: testCase)) }
         }
@@ -131,6 +132,7 @@ extension Runners {
             to: try people("to"),
             cc: try people("cc"),
             subject: try string(json["subject"], in: testCase),
+            date: try date(json["date"], in: testCase),
             isReaction: json["reaction"] != .null,
             isListMail: json["list"].bool ?? false,
             mailingList: list,
@@ -138,7 +140,14 @@ extension Runners {
         )
     }
 
-    private static func string(_ json: JSON, in testCase: Case) throws -> String {
+    private static func date(_ json: JSON, in testCase: Case) throws -> Double {
+        guard let text = json.string, let date = ISO8601DateFormatter().date(from: text) else {
+            throw CaseError(description: "\(testCase.name) holds \(json.text) where a date belongs")
+        }
+        return date.timeIntervalSince1970
+    }
+
+    static func string(_ json: JSON, in testCase: Case) throws -> String {
         guard let value = json.string else { throw CaseError(description: "\(testCase.name) holds \(json.text) where a string belongs") }
         return value
     }
