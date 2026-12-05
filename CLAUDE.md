@@ -39,21 +39,23 @@ Four layers, each depending only on the ones below:
   for IMAP/SMTP. The only place that talks to a server.
 - **ZirbeTrust** (`Packages/ZirbeTrust/`) — the trust rules of zirbe-desktop's
   `TRUST.md` (sender and link warnings, look-alike letters, public suffixes,
-  list titles) as pure Swift over Foundation, with no dependencies, below
+  list titles) as pure Swift that imports nothing, not even Foundation, below
   ZirbeCore. It runs `swift test` on Linux as well as on the Mac. Its tables in
   `Sources/ZirbeTrust/Generated/` and its test cases in
   `Tests/ZirbeTrustTests/Fixtures/vectors.json` are written by zirbe-desktop's
   parity example (`cargo run --example parity -p zirbe-store -- tables <dir>`
-  and `-- vectors <file>`), never edited by hand; the commit that brings them
-  in names the zirbe-desktop commit they came from. Any desktop change to a
-  trust table or rule is brought in before the next TestFlight. Trust text is
-  normalized, lowercased and classified with those tables, never with
-  Foundation's, whose Unicode data lags the desktop's. Each case family in the
-  JSON has a runner or is listed as pending in `VectorTests.swift`, and every
-  field of a run family is checked, named as an input, or named as checked
-  later. `PublicSuffixes.swift` is written by `scripts/gen-public-suffixes`
-  from `Data/public_suffix_list.dat`, pinned to the upstream commit that
-  matches the snapshot in the desktop's `psl` crate.
+  and `-- vectors <file>`), never edited by hand; the commit that brings them in
+  names the zirbe-desktop commit they came from. Any desktop change to a trust
+  table or rule is brought in before the next TestFlight. Trust text is
+  normalized, lowercased and classified with those tables, and hosts are turned
+  into ASCII by UTS 46 with them (`IDNAData.swift`), never with Foundation's,
+  whose Unicode data lags the desktop's. Each case family in the JSON has a
+  runner or is listed as pending in `VectorTests.swift`, and every field in
+  every case of a run family is checked, named as an input, or named as checked
+  later. `PublicSuffixes.swift` is written by `scripts/gen-public-suffixes` from
+  `Data/public_suffix_list.dat`, pinned to the upstream commit that matches the
+  snapshot in the desktop's `psl` crate; its rules are looked up in the form the
+  list writes them and in ASCII, as the crate does.
 
 Email content parsing (HTML → text, quote folding, signatures, inline images) is
 not done in this repo. It comes from the shared package `excelano/klartext`

@@ -229,6 +229,7 @@ typealias Runner = @Sendable (Case, inout Check) throws -> Void
 struct Outcome {
     var failures: [String] = []
     var checked: Set<String> = []
+    private var checkedByCase: [(Case, Set<String>)] = []
 
     init(_ cases: [Case], _ runner: Runner) {
         for testCase in cases {
@@ -240,6 +241,13 @@ struct Outcome {
             }
             failures += check.failures
             checked.formUnion(check.checked)
+            checkedByCase.append((testCase, check.checked))
+        }
+    }
+
+    func unchecked(passing listed: Set<String>) -> [String] {
+        checkedByCase.flatMap { testCase, checked in
+            Set(testCase.fields.keys).subtracting(checked).subtracting(listed).sorted().map { "\(testCase.name): \($0)" }
         }
     }
 }

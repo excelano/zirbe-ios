@@ -25,6 +25,10 @@ extension TrustText {
         return String(lowered)
     }
 
+    static func nfc(_ scalars: [Unicode.Scalar]) -> [Unicode.Scalar] {
+        composed(decomposed(scalars, compatible: false))
+    }
+
     static func decomposed(_ scalars: some Sequence<Unicode.Scalar>, compatible: Bool) -> [Unicode.Scalar] {
         var parts: [Unicode.Scalar] = []
         for scalar in scalars {

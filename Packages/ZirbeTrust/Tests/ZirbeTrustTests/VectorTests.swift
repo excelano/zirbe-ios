@@ -7,24 +7,27 @@ import XCTest
 enum Runners {
     static let run: [String: Runner] = [
         "addresses": addresses,
+        "broad_reasons": broadReasons,
+        "hosts": hosts,
         "normalization": normalization,
+        "site_matches": siteMatches,
         "texts": texts,
     ]
 
     static let inputs: [String: Set<String>] = [
         "addresses": ["address"],
+        "broad_reasons": ["broad"],
+        "hosts": ["host"],
         "normalization": ["text"],
+        "site_matches": ["entry", "host"],
         "texts": ["text"],
     ]
 
     static let checkedLater: [String: Set<String>] = [
-        "addresses": ["address_domain", "host_of", "shown_address"],
         "texts": ["brand_named", "brand_names_matched", "folded_by_letter", "folded_by_shape"],
     ]
 
     static let pending: Set<String> = [
-        "broad_reasons",
-        "hosts",
         "link_warning_texts",
         "links",
         "list_conversations",
@@ -34,7 +37,6 @@ enum Runners {
         "names_site",
         "one_edit",
         "sender_warnings",
-        "site_matches",
         "sites",
         "subjects",
         "warning_texts",
@@ -69,12 +71,13 @@ final class VectorTests: XCTestCase {
     func testEveryFieldOfARunFamilyIsCheckedAnInputOrCheckedLater() {
         for (family, runner) in Runners.run.sorted(by: { $0.key < $1.key }) {
             let cases = vectors.families[family] ?? []
-            let checked = Outcome(cases, runner).checked
+            let outcome = Outcome(cases, runner)
+            let checked = outcome.checked
             let fields = Set(cases.flatMap(\.fields.keys))
             let inputs = Runners.inputs[family] ?? []
             let later = Runners.checkedLater[family] ?? []
-            let unchecked = fields.subtracting(checked).subtracting(inputs).subtracting(later)
-            XCTAssertTrue(unchecked.isEmpty, "\(family) fields neither checked, input nor checked later: \(unchecked.sorted())")
+            let unchecked = outcome.unchecked(passing: inputs.union(later))
+            XCTAssertTrue(unchecked.isEmpty, "\(family) fields neither checked, input nor checked later: \(unchecked.prefix(25))")
             let stale = checked.intersection(later.union(inputs))
             XCTAssertTrue(stale.isEmpty, "\(family) fields checked and also listed as input or later: \(stale.sorted())")
             let unknown = inputs.union(later).subtracting(fields)
@@ -97,6 +100,19 @@ final class VectorTests: XCTestCase {
         var check = Check(cases[0])
         check.equal("lower", "a")
         XCTAssertEqual(check.failures, ["sample[0] has no field lower"])
+    }
+
+    func testAFieldCheckedInSomeCasesOnlyIsUncheckedInTheOthers() throws {
+        let data = Data(#"{"generator":"g","unicode":"u","target_sets":{},"sample":[{"text":"a","upper":"A"},{"text":"b","upper":"B"}]}"#.utf8)
+        let cases = try XCTUnwrap(Vectors(data: data).families["sample"])
+        let runner: Runner = { testCase, check in
+            let text = try testCase.string("text")
+            if text == "a" { check.equal("upper", text.uppercased()) }
+        }
+        let outcome = Outcome(cases, runner)
+        XCTAssertEqual(outcome.checked, ["upper"])
+        XCTAssertEqual(outcome.unchecked(passing: ["text"]), ["sample[1]: upper"])
+        XCTAssertEqual(outcome.unchecked(passing: ["text", "upper"]), [])
     }
 
     func testTheCasesAndTheTablesComeFromTheSameUnicode() {

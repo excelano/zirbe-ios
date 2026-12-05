@@ -24,13 +24,22 @@ extension Runners {
 
     static let addresses: Runner = { testCase, check in
         let address = try testCase.string("address")
-        let local = address.lastIndex(of: "@").map { String(address[..<$0]) } ?? ""
-        check.equal("local_single_script", AlphabetSet.isSingleScript(local))
+        let local = beforeLastAt(address)
+        check.equal("local_single_script", AlphabetSet.isSingleScript(local ?? ""))
         check.equal("invisible", TrustText.invisible(address))
-        let shown = try testCase.string("shown_address")
-        if address.contains("@"), let at = shown.lastIndex(of: "@") {
-            check.equal("shown local part", TrustText.shownLocalPart(local), expected: .string(String(shown[..<at])))
+        check.equal("shown_address", Hosts.shownAddress(address))
+        check.equal("address_domain", Hosts.addressDomain(address))
+        check.equal("host_of", Hosts.hostOf(address))
+        if let local {
+            let shown = try testCase.string("shown_address")
+            let expected = beforeLastAt(shown).map(JSON.string) ?? .string("no @ in \(shown)")
+            check.equal("shown local part", TrustText.shownLocalPart(local), expected: expected)
         }
+    }
+
+    private static func beforeLastAt(_ text: String) -> String? {
+        let scalars = text.unicodeScalars
+        return scalars.lastIndex(of: "@").map { String(scalars[..<$0]) }
     }
 }
 
