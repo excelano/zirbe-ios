@@ -30,6 +30,7 @@ extension Message {
                 MailingList(id: $0, name: envelope.listName ?? $0, post: envelope.listPost)
             },
             unsubscribe: envelope.unsubscribe,
+            isListMail: envelope.listHeaders,
             kinds: MessageKind.classify(MessageKind.facts(of: envelope))
         )
     }

@@ -60,6 +60,9 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     /// The UID of the message's copy in Sent while the row is filed in another
     /// folder, 0 while that copy has no UID yet. The row's content is that copy's.
     var sentUID: Int64?
+    /// Whether the message has a `List-Id` or `List-Unsubscribe` header; nil
+    /// while its headers are owed a reread from the server.
+    var listMail: Bool?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
         self.id = message.id
@@ -89,6 +92,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.unsubscribe = message.unsubscribe.isEmpty ? nil : message.unsubscribe
         self.kinds = message.kinds.isEmpty ? nil : MessageKind.allCases.filter(message.kinds.contains).map(\.rawValue)
         self.replyTo = message.replyTo.isEmpty ? nil : message.replyTo
+        self.listMail = message.isListMail
         self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
     }
@@ -149,6 +153,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             media: MessageMedia(rawValue: media),
             mailingList: mailingList,
             unsubscribe: unsubscribe ?? [],
+            isListMail: listMail ?? false,
             mailboxName: mailboxName
         )
     }
@@ -186,19 +191,18 @@ private struct HeldRow: Decodable, FetchableRecord {
     var mailboxName: String
     var uid: Int64?
     var sentUID: Int64?
+    var date: Date?
     var inviteMissing: Bool
 }
 
-/// The trust rules' reads: each message's people, subject, date and list headers
-/// without its body, and the people on its headers and invitation one row each,
-/// unpacked from their JSON by SQLite rather than decoded in Swift, which reads a
-/// mailbox of 20,000 messages several times faster.
+/// The reads behind `trustFacts`: a row per message, a row per person on a
+/// message's headers and invitation, and a row per thread member.
 private enum TrustRead {
     static let messages = """
         SELECT rowid, id, uid, messageID, subject, fromAddress, fromName, date, reaction IS NOT NULL,
             json_extract(mailingList, '$.id'), json_extract(mailingList, '$.name'), json_extract(mailingList, '$.post'),
             unsubscribe IS NOT NULL AND unsubscribe != '[]', mailboxName, sentUID IS NOT NULL, threadID,
-            invite IS NOT NULL AND json_valid(invite)
+            invite IS NOT NULL AND json_valid(invite), listMail
         FROM message WHERE accountID = ?
         """
 
@@ -657,10 +661,9 @@ public final class MailStore: @unchecked Sendable {
     /// `hasHTML` flag, and its attachments, all set together when the body was
     /// fetched) is preserved rather than reset.
     ///
-    /// Copies of one message in several folders share one row. A copy in Sent is
-    /// the one shown and judged (zirbe-desktop's CONVERSATIONS.md): its headers
-    /// and body stay on the row while another folder's copy only files it there,
-    /// so a message the user sent to themselves stays in the inbox.
+    /// Copies of one message share one row, whose content is the Sent copy's
+    /// when there is one (zirbe-desktop's CONVERSATIONS.md); another folder's
+    /// copy only files the row.
     public func save(_ messages: [Message], accountID: String, mailboxName: String) async throws {
         try await database.write { db in
             // Read the schema once, not once per message.
@@ -671,13 +674,15 @@ public final class MailStore: @unchecked Sendable {
                 var row = MessageRow(message, accountID: accountID, mailboxName: mailboxName)
                 guard let held = try HeldRow.fetchOne(
                     db,
-                    sql: "SELECT mailboxName, uid, sentUID, invite IS NULL AS inviteMissing FROM message WHERE accountID = ? AND id = ?",
+                    sql: "SELECT mailboxName, uid, sentUID, date, invite IS NULL AS inviteMissing FROM message WHERE accountID = ? AND id = ?",
                     arguments: [accountID, row.id]
                 ) else {
+                    row.date = row.date ?? Date()
                     try row.save(db)
                     try SearchIndex.index(row, in: db)
                     continue
                 }
+                row.date = row.date ?? held.date ?? Date()
                 let heldSent = held.mailboxName == sent
                 if toSent, !heldSent {
                     row.sentUID = row.uid ?? 0
@@ -757,9 +762,7 @@ public final class MailStore: @unchecked Sendable {
                 keepingUIDs.contains(row["uid"] as Int64) ? nil : row["id"]
             }
             guard !staleIDs.isEmpty else { return 0 }
-            try MessageRow
-                .filter(Column("accountID") == accountID && staleIDs.contains(Column("id")))
-                .deleteAll(db)
+            try Self.drop(MessageRow.filter(Column("accountID") == accountID && staleIDs.contains(Column("id"))), accountID: accountID, in: db)
             return staleIDs.count
         }
     }
@@ -772,15 +775,31 @@ public final class MailStore: @unchecked Sendable {
             if try Self.mailboxName(role: .sent, in: db, accountID: accountID) == mailboxName {
                 try Self.releaseSentCopies(accountID: accountID, keeping: [], in: db)
             }
-            _ = try MessageRow
-                .filter(Column("accountID") == accountID && Column("mailboxName") == mailboxName)
-                .deleteAll(db)
+            try Self.drop(MessageRow.filter(Column("accountID") == accountID && Column("mailboxName") == mailboxName), accountID: accountID, in: db)
         }
     }
 
-    /// Hand each row whose Sent copy's UID is not kept back to the folder it is
-    /// filed in: its content is fetched again from that folder's copy, and its
-    /// next sync there writes that copy's headers.
+    /// Deletes the rows, except that a row holding a Sent copy is filed in Sent
+    /// by that copy, which the server still has.
+    private static func drop(_ rows: QueryInterfaceRequest<MessageRow>, accountID: String, in db: Database) throws {
+        guard let sent = try mailboxName(role: .sent, in: db, accountID: accountID) else {
+            try rows.deleteAll(db)
+            return
+        }
+        try rows.filter(Column("sentUID") == nil).deleteAll(db)
+        let kept = try rows.select(Column("id"), as: String.self).fetchAll(db)
+        guard !kept.isEmpty else { return }
+        try db.execute(
+            sql: """
+                UPDATE message SET mailboxName = ?, uid = NULLIF(sentUID, 0), sentUID = NULL
+                WHERE accountID = ? AND id IN (\(databaseQuestionMarks(count: kept.count)))
+                """,
+            arguments: StatementArguments([sent, accountID] + kept)
+        )
+    }
+
+    /// Hands each row whose Sent copy is gone back to the copy it is filed by:
+    /// its body is fetched again and its headers are owed a reread.
     private static func releaseSentCopies(accountID: String, keeping: Set<Int64>, in db: Database) throws {
         let released = try Row.fetchAll(
             db,
@@ -789,8 +808,8 @@ public final class MailStore: @unchecked Sendable {
         ).compactMap { row -> String? in keeping.contains(row["sentUID"] as Int64) ? nil : row["id"] }
         for id in released {
             try db.execute(sql: """
-                UPDATE message SET sentUID = NULL, bodyText = NULL, hasHTML = 0, attachments = '[]',
-                    snippet = NULL, transcript = NULL
+                UPDATE message SET sentUID = NULL, listMail = NULL, bodyText = NULL, hasHTML = 0,
+                    attachments = '[]', snippet = NULL, transcript = NULL
                 WHERE accountID = ? AND id = ?
                 """, arguments: [accountID, id])
             try SearchIndex.indexBody("", messageID: id, accountID: accountID, in: db)
@@ -932,9 +951,7 @@ public final class MailStore: @unchecked Sendable {
     public func deleteThreads(threadIDs: [String], accountID: String) async throws {
         guard !threadIDs.isEmpty else { return }
         try await database.write { db in
-            _ = try MessageRow
-                .filter(Column("accountID") == accountID && threadIDs.contains(Column("threadID")))
-                .deleteAll(db)
+            try Self.drop(MessageRow.filter(Column("accountID") == accountID && threadIDs.contains(Column("threadID"))), accountID: accountID, in: db)
         }
     }
 
@@ -944,9 +961,7 @@ public final class MailStore: @unchecked Sendable {
     public func deleteMessages(ids: [String], accountID: String) async throws {
         guard !ids.isEmpty else { return }
         try await database.write { db in
-            _ = try MessageRow
-                .filter(Column("accountID") == accountID && ids.contains(Column("id")))
-                .deleteAll(db)
+            try Self.drop(MessageRow.filter(Column("accountID") == accountID && ids.contains(Column("id"))), accountID: accountID, in: db)
         }
     }
 
@@ -1245,9 +1260,7 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    /// The server reference of the copy whose content a message shows: its copy
-    /// in Sent when it has one there, else the copy it is filed by. Nil for a
-    /// purely local copy.
+    /// The server copy a message's content comes from; nil for a local copy.
     public func contentRef(id: String, accountID: String) async throws -> (uid: UInt32, mailbox: String)? {
         try await database.read { db in
             guard let row = try Row.fetchOne(
@@ -1685,9 +1698,8 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    /// Every conversation of an account as the trust rules read it: one light read
-    /// of the held messages, grouped as the last rethread grouped them, each in
-    /// time order after the message a split-off conversation answers.
+    /// Every conversation as the trust rules read it, grouped as the last rethread
+    /// grouped them.
     public func trustFacts(accountID: String) async throws -> [TrustConversation] {
         try await database.read { db in
             guard let account = try Account.fetchOne(db, key: accountID) else { return [] }
@@ -1704,22 +1716,22 @@ public final class MailStore: @unchecked Sendable {
                 let index = messages.count
                 let id: String = row[1]
                 let mailboxName: String = row[13]
-                let date: Date? = row[7]
+                let date = (row[7] as Date?)?.timeIntervalSince1970 ?? 0
                 let listID: String? = row[9]
                 messages.append(TrustMessage(
                     id: (row[3] as String?)?.isEmpty == false ? id : nil,
-                    from: (row[5] as String?).map { TrustPerson(address: $0, name: row[6]) },
+                    from: (row[5] as String?).map { Self.trustPerson($0, name: row[6]) },
                     subject: row[4] ?? "",
-                    date: date?.timeIntervalSince1970 ?? 0,
+                    date: date,
                     isReaction: row[8],
-                    isListMail: listID != nil || row[12],
+                    isListMail: (row[17] as Bool?) ?? (listID != nil || row[12] as Bool),
                     mailingList: listID.map { TrustMailingList(id: $0, name: row[10] ?? $0, post: row[11]) },
                     inSent: mailboxName == sent || row[14],
                     inDrafts: mailboxName == drafts,
                     account: account.emailAddress
                 ))
                 let held = Message.heldOrder(mailboxName: mailboxName, uid: row[2], id: id, sentMailbox: sent)
-                orders.append((date?.timeIntervalSince1970 ?? .infinity, held.0, held.1, held.2, held.3))
+                orders.append((date, held.0, held.1, held.2, held.3))
                 invited.append(row[16])
                 byRow[row[0]] = index
                 byID[id] = index
@@ -1729,7 +1741,7 @@ public final class MailStore: @unchecked Sendable {
             while let row = try people.next() {
                 guard let index = byRow[row[0]], let address = row[2] as String?,
                       let field = TrustRead.Field(rawValue: row[1]) else { continue }
-                let person = TrustPerson(address: address, name: row[3])
+                let person = Self.trustPerson(address, name: row[3])
                 switch field {
                 case .to: messages[index].to.append(person)
                 case .cc: messages[index].cc.append(person)
@@ -1757,10 +1769,43 @@ public final class MailStore: @unchecked Sendable {
                     ))
                 }
                 if let address = row[2] as String?, !own.contains(address) {
-                    conversations[conversations.count - 1].members.append(TrustPerson(address: address, name: row[3]))
+                    conversations[conversations.count - 1].members.append(Self.trustPerson(address, name: row[3]))
                 }
             }
             return conversations
+        }
+    }
+
+    private static func trustPerson(_ address: String, name: String?) -> TrustPerson {
+        TrustPerson(address: address, name: AddressParser.isEmptyName(name, address: address) ? nil : name)
+    }
+
+    /// The server copies of the rows whose headers are owed a reread.
+    public func headersToReread(accountID: String) async throws -> [(id: String, uid: UInt32, mailbox: String)] {
+        try await database.read { db in
+            let sent = try Self.mailboxName(role: .sent, in: db, accountID: accountID)
+            return try Row.fetchAll(
+                db,
+                sql: "SELECT id, mailboxName, uid, sentUID FROM message WHERE accountID = ? AND listMail IS NULL",
+                arguments: [accountID]
+            ).compactMap { row in
+                Self.contentRef(row, sent: sent).map { (id: row["id"], uid: $0.uid, mailbox: $0.mailbox) }
+            }
+        }
+    }
+
+    /// Settles the rows a reread could not reach, judging them by the list
+    /// headers they hold.
+    public func headersReread(ids: [String], accountID: String) async throws {
+        guard !ids.isEmpty else { return }
+        try await database.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE message SET listMail = (mailingList IS NOT NULL OR (unsubscribe IS NOT NULL AND unsubscribe != '[]'))
+                    WHERE accountID = ? AND listMail IS NULL AND id IN (\(databaseQuestionMarks(count: ids.count)))
+                    """,
+                arguments: StatementArguments([accountID] + ids)
+            )
         }
     }
 
@@ -2261,6 +2306,14 @@ public final class MailStore: @unchecked Sendable {
             try db.alter(table: "message") { t in
                 t.add(column: "sentUID", .integer)
             }
+        }
+        migrator.registerMigration("v36-message-list-headers") { db in
+            try db.alter(table: "message") { t in
+                t.add(column: "listMail", .boolean)
+            }
+        }
+        migrator.registerMigration("v37-message-dates") { db in
+            try db.execute(sql: "UPDATE message SET date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE date IS NULL")
         }
         return migrator
     }()

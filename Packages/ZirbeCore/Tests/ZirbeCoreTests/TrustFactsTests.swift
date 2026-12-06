@@ -2,6 +2,8 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import XCTest
+import GRDB
+import ZirbeMail
 import ZirbeTrust
 @testable import ZirbeCore
 
@@ -171,11 +173,12 @@ final class TrustFactsTests: XCTestCase {
             to: ["hiking@lists.example"], subject: "Trail day", minutes: 1
         )
         listed.mailingList = MailingList(id: "hiking.lists.example", name: "Hiking Club", post: "hiking@lists.example")
+        listed.isListMail = true
         var newsletter = message(
             "<news@x>", uid: 2, from: Participant(address: "news@shop.example"),
             to: ["me@example.com"], subject: "Deals", minutes: 2
         )
-        newsletter.unsubscribe = ["https://shop.example/leave"]
+        newsletter.isListMail = true
         var answer = message(
             "<c@x>", uid: 3, from: Participant(address: "bo@friends.example", displayName: "Bo"),
             to: ["me@example.com"], cc: ["cy@friends.example"], subject: "Re: Plan", minutes: 3
@@ -247,6 +250,69 @@ final class TrustFactsTests: XCTestCase {
         XCTAssertEqual(planned.messages.map(\.date), planned.messages.map(\.date).sorted())
     }
 
+    func testTheInboxCopyGoneLeavesTheSentCopyFiledInSent() async throws {
+        let (sent, forged) = sentAndForged()
+        try await store.save([sent], accountID: account.id, mailboxName: "Sent")
+        try await store.save([forged], accountID: account.id, mailboxName: "INBOX")
+        try await store.pruneMessages(accountID: account.id, mailboxName: "INBOX", keepingUIDs: [])
+        try await store.rethread(accountID: account.id)
+        try await assertFiledInSent()
+
+        try await store.save([forged], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+        let threadID = try await store.threadID(ofMessage: "mid:<mine@x>", accountID: account.id)
+        try await store.deleteThreads(threadIDs: [try XCTUnwrap(threadID)], accountID: account.id)
+        try await store.rethread(accountID: account.id)
+        try await assertFiledInSent()
+
+        try await store.save([forged], accountID: account.id, mailboxName: "INBOX")
+        try await store.deleteMessages(ids: ["mid:<mine@x>"], accountID: account.id)
+        try await store.rethread(accountID: account.id)
+        try await assertFiledInSent()
+    }
+
+    private func assertFiledInSent() async throws {
+        let filed = try await store.messageRef(id: "mid:<mine@x>", accountID: account.id)
+        XCTAssertEqual(filed?.mailbox, "Sent")
+        XCTAssertEqual(filed?.uid, 7)
+        let inbox = try await store.threadSummaries(accountID: account.id, mailboxName: "INBOX")
+        XCTAssertEqual(inbox.count, 0)
+        let facts = try await store.trustFacts(accountID: account.id)
+        let shown = try XCTUnwrap(facts.first?.messages.first)
+        XCTAssertTrue(shown.inSent)
+        XCTAssertEqual(shown.subject, "Lunch")
+    }
+
+    func testADatelessMessageIsDatedWhenFirstSavedAndKeepsThatDate() async throws {
+        var dateless = message("<undated@x>", uid: 9, from: Participant(address: "pat@example.org"), subject: "No date", minutes: 0)
+        dateless.date = nil
+        let before = Date()
+        try await store.save([dateless], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+        let firstFacts = try await store.trustFacts(accountID: account.id)
+        let first = try XCTUnwrap(firstFacts.first?.messages.first?.date)
+        XCTAssertGreaterThanOrEqual(first, before.timeIntervalSince1970 - 0.001)
+
+        try await store.save([dateless], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+        let againFacts = try await store.trustFacts(accountID: account.id)
+        let again = try XCTUnwrap(againFacts.first?.messages.first?.date)
+        XCTAssertEqual(again, first)
+    }
+
+    func testANameThatOnlyRepeatsTheAddressIsNoName() async throws {
+        let repeated = message(
+            "<p@x>", uid: 1, from: Participant(address: "paypal@gmail.com", displayName: "PayPal@Gmail.com"),
+            to: ["me@example.com"], subject: "Receipt", minutes: 1
+        )
+        try await store.save([repeated], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+        let facts = try await store.trustFacts(accountID: account.id)
+        XCTAssertNil(facts.first?.messages.first?.from?.name)
+        XCTAssertNil(AddressParser.parseOne("\"PayPal@Gmail.com\" <paypal@gmail.com>")?.displayName)
+        XCTAssertEqual(AddressParser.parseOne("PayPal <paypal@gmail.com>")?.displayName, "PayPal")
+    }
+
     func testFactsAreReadOnlyForTheirAccount() async throws {
         let other = Account(emailAddress: "you@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
         try await store.upsert(other)
@@ -294,5 +360,70 @@ final class TrustFactsTests: XCTestCase {
         print("trustFacts read 20000 messages in \(Int(elapsed * 1000)) ms")
         XCTAssertEqual(facts.reduce(0) { $0 + $1.messages.count - ($1.startsWithContext ? 1 : 0) }, 20_000)
         XCTAssertLessThan(elapsed, 5)
+    }
+}
+
+final class TrustFactsUpgradeTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("zirbe-trust-facts-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func testRowsSavedBeforeListHeadersWereKeptHaveTheirHeadersRead() async throws {
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        let path = directory.appendingPathComponent("mail.sqlite").path
+        do {
+            let legacy = try DatabaseQueue(path: path)
+            try MailStore.migrator.migrate(legacy, upTo: "v35-message-sent-copy")
+            try await legacy.write { db in
+                try db.execute(
+                    sql: """
+                        INSERT INTO message
+                            (id, accountID, mailboxName, uid, referenceIDs, toParticipants, ccParticipants,
+                             flags, hasHTML, attachments, sendState, subject, messageID, fromAddress, media)
+                        VALUES ('mid:<old@x>', ?, 'INBOX', 1, '[]', '[{"address":"me@x.com"}]', '[]',
+                                '[]', 0, '[]', 'sent', 'Re: your order', '<old@x>', 'shop@x.org', 0)
+                        """,
+                    arguments: [account.id]
+                )
+            }
+        }
+        let store = try MailStore(path: path)
+        try await store.upsert(account)
+        try await store.rethread(accountID: account.id)
+        let upgraded = try await store.trustFacts(accountID: account.id)
+        let before = try XCTUnwrap(upgraded.first?.messages.first)
+        XCTAssertFalse(before.isListMail)
+        XCTAssertGreaterThan(before.date, 0)
+        let server = FakeMailServer()
+        await server.add(MailEnvelope(
+            subject: "Re: your order", from: "shop@x.org", to: ["me@x.com"],
+            date: Date(timeIntervalSince1970: 60), messageID: "<old@x>", listHeaders: true
+        ))
+        await server.add(MailEnvelope(
+            subject: "Newer", from: "pat@x.org", to: ["me@x.com"],
+            date: Date(timeIntervalSince1970: 120), messageID: "<new@x>"
+        ))
+        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+
+        let facts = try await store.trustFacts(accountID: account.id)
+        let old = try XCTUnwrap(facts.flatMap(\.messages).first { $0.subject == "Re: your order" })
+        XCTAssertTrue(old.isListMail)
+        XCTAssertNotEqual(old.date, 0)
+        let reread = await server.calls(.fetchEnvelopes)
+        XCTAssertEqual(reread, [.fetchEnvelopes(mailbox: "INBOX", uids: [1])])
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+        let again = await server.calls(.fetchEnvelopes)
+        XCTAssertEqual(again.count, 1)
     }
 }

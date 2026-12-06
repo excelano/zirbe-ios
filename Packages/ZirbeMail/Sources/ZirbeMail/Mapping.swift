@@ -34,7 +34,8 @@ extension MailEnvelope {
             listID: Self.listIdentity(info.additionalFields?["list-id"])?.id,
             listName: Self.listIdentity(info.additionalFields?["list-id"])?.name,
             listPost: Self.listPostAddress(info.additionalFields?["list-post"]),
-            unsubscribe: Self.bracketedLinks(info.additionalFields?["list-unsubscribe"])
+            unsubscribe: Self.bracketedLinks(info.additionalFields?["list-unsubscribe"]),
+            listHeaders: info.additionalFields?["list-id"] != nil || info.additionalFields?["list-unsubscribe"] != nil
         )
     }
 }

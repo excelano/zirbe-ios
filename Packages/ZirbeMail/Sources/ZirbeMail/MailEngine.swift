@@ -160,6 +160,17 @@ public actor MailEngine {
         }
     }
 
+    /// Selects `mailbox` and returns the envelopes of the messages with these UIDs
+    /// that it still holds.
+    public func fetchEnvelopes(in mailbox: String, uids: [UInt32], calendarsHeld: Set<UInt32> = []) async throws -> [MailEnvelope] {
+        guard !uids.isEmpty else { return [] }
+        return try await perform {
+            _ = try await self.server.select(mailbox)
+            let infos = try await self.server.messageInfos(UIDSet(uids.map { UID($0) }))
+            return try await self.envelopesReadingParts(infos, calendarsHeld: calendarsHeld)
+        }
+    }
+
     /// List the server's folders, over the warm session, as Zirbe-owned values
     /// with each folder's special-use role resolved from its RFC 6154 attributes.
     /// The full set is returned, including non-selectable container folders (the

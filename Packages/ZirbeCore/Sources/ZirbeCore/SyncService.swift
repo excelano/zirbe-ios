@@ -63,6 +63,7 @@ public actor SyncService {
         await reconcileSent(limit: limit)
         await saveOwedSentCopies()
         await rebuildInvites()
+        await rereadHeaders()
         try await store.rethread(accountID: account.id)
         await backfillLatestBodies()
         // The home view is scoped to INBOX: every conversation with an INBOX
@@ -186,6 +187,29 @@ public actor SyncService {
         filled.parts[index].calendar = calendar
         return filled
     }
+
+    private func rereadHeaders() async {
+        guard let owed = try? await store.headersToReread(accountID: account.id) else { return }
+        for (mailbox, group) in Dictionary(grouping: owed, by: \.mailbox) {
+            for start in stride(from: 0, to: group.count, by: Self.rereadBatch) {
+                let batch = Array(group[start..<min(start + Self.rereadBatch, group.count)])
+                do {
+                    guard try await stillNumbered(mailbox) else { break }
+                    let held = try await store.heldCalendars(accountID: account.id, mailboxName: mailbox)
+                    let envelopes = try await engine.fetchEnvelopes(in: mailbox, uids: batch.map(\.uid), calendarsHeld: Set(held.keys))
+                    let messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
+                    try await store.save(messages, accountID: account.id, mailboxName: mailbox)
+                    try await store.headersReread(ids: batch.map(\.id), accountID: account.id)
+                } catch MailEngineError.mailboxNotFound {
+                    try? await store.headersReread(ids: batch.map(\.id), accountID: account.id)
+                } catch {
+                    break
+                }
+            }
+        }
+    }
+
+    private static let rereadBatch = 200
 
     private func rebuildInvites() async {
         guard let pending = try? await store.invitesToRebuild(accountID: account.id) else { return }

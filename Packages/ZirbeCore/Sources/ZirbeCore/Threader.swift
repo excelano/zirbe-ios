@@ -70,8 +70,7 @@ public enum Threader {
             + lists.map { makeListThread(listID: $0.key, messages: $0.value, sentMailbox: sentMailbox) }
     }
 
-    /// One copy of each message: its copy in Sent when it has one, which is the
-    /// copy shown and judged, else its INBOX copy, else the first held.
+    /// The copy shown and judged: Sent, then INBOX, then the first held.
     private static func withoutDuplicates(_ messages: [Message], sentMailbox: String?) -> [Message] {
         func rank(_ message: Message) -> Int {
             switch message.mailboxName {

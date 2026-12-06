@@ -69,6 +69,8 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var mailingList: MailingList?
     /// The links in the message's `List-Unsubscribe` header, in the order given.
     public var unsubscribe: [String]
+    /// Whether the message has a `List-Id` or `List-Unsubscribe` header, in any form.
+    public var isListMail: Bool
     /// The kinds the message's structure classifies it as; empty for a message
     /// that did not come from a synced envelope.
     public var kinds: Set<MessageKind>
@@ -96,6 +98,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         media: MessageMedia? = nil,
         mailingList: MailingList? = nil,
         unsubscribe: [String] = [],
+        isListMail: Bool = false,
         kinds: Set<MessageKind> = [],
         mailboxName: String? = nil
     ) {
@@ -120,6 +123,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.media = media ?? MessageMedia(mimeTypes: attachments.map(\.mimeType))
         self.mailingList = mailingList
         self.unsubscribe = unsubscribe
+        self.isListMail = isListMail
         self.kinds = kinds
         self.mailboxName = mailboxName
     }

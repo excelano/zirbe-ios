@@ -27,7 +27,7 @@ actor FakeMailServer: IMAPTransport {
 
     /// The operations a test can fail, and the log records.
     enum Operation: Hashable {
-        case connect, fetchRecentEnvelopes, mailboxState, searchEnvelopes, listMailboxes, sentMailbox, draftsMailbox, fetchTextBodies
+        case connect, fetchRecentEnvelopes, fetchEnvelopes, mailboxState, searchEnvelopes, listMailboxes, sentMailbox, draftsMailbox, fetchTextBodies
         case fetchHTMLBody, fetchAttachment, saveToSent, saveToDrafts, removeDraft
         case setSeen, setFlagged, setAnswered, idleChanges, trash, move, archive, markJunk
     }
@@ -36,6 +36,7 @@ actor FakeMailServer: IMAPTransport {
     enum Call: Hashable {
         case connect(username: String)
         case fetchRecentEnvelopes(mailbox: String, limit: Int)
+        case fetchEnvelopes(mailbox: String, uids: [UInt32])
         case mailboxState(mailbox: String)
         case searchEnvelopes(mailbox: String, text: String, limit: Int)
         case listMailboxes
@@ -235,7 +236,11 @@ actor FakeMailServer: IMAPTransport {
     func fetchRecentEnvelopes(in mailbox: String, limit: Int, calendarsHeld: Set<UInt32>) async throws -> [MailEnvelope] {
         calls.append(.fetchRecentEnvelopes(mailbox: mailbox, limit: limit))
         try check(.fetchRecentEnvelopes)
-        return messages(in: mailbox).suffix(limit).map { envelope in
+        return fetched(messages(in: mailbox).suffix(limit), calendarsHeld: calendarsHeld)
+    }
+
+    private func fetched(_ envelopes: some Sequence<MailEnvelope>, calendarsHeld: Set<UInt32>) -> [MailEnvelope] {
+        envelopes.map { envelope in
             var fetched = envelope
             for index in fetched.parts.indices where fetched.parts[index].calendar != nil {
                 if calendarsHeld.contains(envelope.uid ?? 0) || (fetched.parts[index].size ?? 0) > 262_144 {
@@ -262,6 +267,13 @@ actor FakeMailServer: IMAPTransport {
         try check(.mailboxState)
         let folder = try folder(mailbox)
         return MailboxState(uidValidity: folder.uidValidity, uids: Set(folder.messages.keys))
+    }
+
+    func fetchEnvelopes(in mailbox: String, uids: [UInt32], calendarsHeld: Set<UInt32>) async throws -> [MailEnvelope] {
+        calls.append(.fetchEnvelopes(mailbox: mailbox, uids: uids))
+        try check(.fetchEnvelopes)
+        let wanted = Set(uids)
+        return fetched(messages(in: mailbox).filter { $0.uid.map(wanted.contains) == true }, calendarsHeld: calendarsHeld)
     }
 
     func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope] {
@@ -493,6 +505,7 @@ extension FakeMailServer.Call {
         switch self {
         case .connect: .connect
         case .fetchRecentEnvelopes: .fetchRecentEnvelopes
+        case .fetchEnvelopes: .fetchEnvelopes
         case .mailboxState: .mailboxState
         case .searchEnvelopes: .searchEnvelopes
         case .listMailboxes: .listMailboxes

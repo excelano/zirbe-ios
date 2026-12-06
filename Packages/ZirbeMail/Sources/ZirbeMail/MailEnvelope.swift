@@ -152,6 +152,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
     public var listPost: String?
     /// The links in `List-Unsubscribe` (RFC 2369), in the order given.
     public var unsubscribe: [String]
+    /// Whether the message has a `List-Id` or `List-Unsubscribe` header, in any form.
+    public var listHeaders: Bool
 
     /// Stable identity for SwiftUI lists: the UID when present, else the
     /// Message-ID, else the sequence number.
@@ -182,7 +184,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         listID: String? = nil,
         listName: String? = nil,
         listPost: String? = nil,
-        unsubscribe: [String] = []
+        unsubscribe: [String] = [],
+        listHeaders: Bool = false
     ) {
         self.sequenceNumber = sequenceNumber
         self.uid = uid
@@ -205,6 +208,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         self.listName = listName
         self.listPost = listPost
         self.unsubscribe = unsubscribe
+        self.listHeaders = listHeaders
     }
 }
 

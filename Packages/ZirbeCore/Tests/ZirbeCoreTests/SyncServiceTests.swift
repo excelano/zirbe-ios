@@ -339,6 +339,35 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(facts.flatMap(\.messages).map(\.inSent), [true])
     }
 
+    func testACopyGoneFromSentGivesTheRowBackItsInboxHeaders() async throws {
+        await server.add(incoming("Please sign", id: "<self@x>", from: "DocuSign <me@x.com>", minutes: 1))
+        await server.add(incoming("Later", id: "<later@x>", minutes: 2))
+        let sentUID = await server.add(incoming("Note to self", id: "<self@x>", from: "Me <me@x.com>", minutes: 1), to: "Sent")
+        try await sync.syncInbox(login: login)
+
+        await server.delete(uid: sentUID, from: "Sent")
+        try await sync.syncInbox(login: login, limit: 1)
+
+        let facts = try await store.trustFacts(accountID: account.id)
+        let shown = try XCTUnwrap(facts.flatMap(\.messages).first { $0.id == "mid:<self@x>" })
+        XCTAssertEqual(shown.subject, "Please sign")
+        XCTAssertEqual(shown.from?.name, "DocuSign")
+        XCTAssertFalse(shown.inSent)
+        let reread = await server.calls(.fetchEnvelopes)
+        XCTAssertEqual(reread, [.fetchEnvelopes(mailbox: "INBOX", uids: [1])])
+    }
+
+    func testListHeadersInAnyFormMakeListMail() async throws {
+        var envelope = incoming("Re: your order", id: "<shop@x>", from: "shop@x.org")
+        envelope.listHeaders = true
+        await server.add(envelope)
+
+        try await sync.syncInbox(login: login)
+
+        let facts = try await store.trustFacts(accountID: account.id)
+        XCTAssertEqual(facts.flatMap(\.messages).map(\.isListMail), [true])
+    }
+
     func testSentFailureLeavesTheInboxSyncStanding() async throws {
         await server.add(incoming("Plan", id: "<a@x>"))
         await server.fail(.sentMailbox)

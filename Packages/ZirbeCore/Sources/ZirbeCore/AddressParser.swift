@@ -30,7 +30,7 @@ public enum AddressParser {
             let addr = s[s.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
             let name = unquote(String(s[..<open]).trimmingCharacters(in: .whitespaces))
             if isPlausibleAddress(addr) {
-                return Participant(address: addr, displayName: name.isEmpty ? nil : name)
+                return Participant(address: addr, displayName: isEmptyName(name, address: addr) ? nil : name)
             }
         }
 
@@ -100,6 +100,15 @@ public enum AddressParser {
     }
 
     /// Strip surrounding double quotes and unescape `\"` / `\\` inside them.
+    /// Whether a display name is empty or only repeats the address, ignoring
+    /// ASCII case, as zirbe-desktop reads one.
+    static func isEmptyName(_ name: String?, address: String) -> Bool {
+        guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return true }
+        let lower = { (byte: UInt8) in (65...90).contains(byte) ? byte + 32 : byte }
+        let address = address.trimmingCharacters(in: .whitespaces)
+        return name.utf8.count == address.utf8.count && zip(name.utf8, address.utf8).allSatisfy { lower($0) == lower($1) }
+    }
+
     static func unquote(_ s: String) -> String {
         guard s.count >= 2, s.hasPrefix("\""), s.hasSuffix("\"") else { return s }
         let inner = s.dropFirst().dropLast()
