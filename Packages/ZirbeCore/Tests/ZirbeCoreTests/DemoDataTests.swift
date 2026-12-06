@@ -116,4 +116,57 @@ final class DemoDataTests: XCTestCase {
         let rows = MessageStack.rows(thread.messages, ownedBy: DemoData.account.ownAddresses)
         XCTAssertEqual(rows.map(\.isOwn), [false, false, true, false])
     }
+
+    private static let samples: Set<String> = [
+        "Quote for the garden wall", "Delivery attempt missed", "Your statement is ready", "Your card expires soon",
+        "Verify your login", "Your order has shipped", "tidewell-parcel.example",
+    ]
+
+    func testTheSampleSendersCarryTheirWarningsAndNoOneElseDoes() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+        let summaries = try await store.threadSummaries(accountID: DemoData.account.id)
+        let subjects = Dictionary(uniqueKeysWithValues: summaries.map { ($0.id, $0.subject) })
+        let trust = Trust(lists: DemoData.trustLists, book: [], accounts: [DemoData.account.trustAccount])
+
+        let judged = trust.judge(try await store.trustFacts(accountID: DemoData.account.id)).conversations
+
+        var warned: [String: [SenderWarning]] = [:]
+        for conversation in judged where conversation.messages.contains(where: { !$0.warnings.isEmpty }) {
+            warned[subjects[conversation.id] ?? conversation.id] = conversation.messages.flatMap(\.warnings)
+        }
+        XCTAssertEqual(warned, [
+            "Quote for the garden wall": [.fakeReply],
+            "Delivery attempt missed": [.invisible],
+            "Your statement is ready": [.addressInName(domain: "glenmoor-pay.example")],
+            "Your card expires soon": [.lookAlike(domain: "riverside-libary.example", like: "riverside-library.example")],
+            "Verify your login": [.mixedScript(from: "supp\u{043E}rt@cedar-bank.example")],
+        ])
+        let samples = judged.filter { Self.samples.contains(subjects[$0.id] ?? "") }
+        XCTAssertEqual(samples.count, Self.samples.count)
+        XCTAssertTrue(samples.allSatisfy { !$0.known && $0.messages.allSatisfy(\.firstFrom) })
+    }
+
+    func testTheSamplesShowBothNotesAndAListTitledByItsSendersDomain() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+        let summaries = try await store.threadSummaries(accountID: DemoData.account.id)
+
+        let order = try XCTUnwrap(summaries.first { $0.subject == "Your order has shipped" })
+        let loaded = try await store.thread(id: order.id, accountID: DemoData.account.id)
+        let message = try XCTUnwrap(loaded?.messages.first)
+        let notes = SenderNotes(from: message.from?.address, replyTo: message.replyTo.map(\.address), own: false)
+        XCTAssertEqual(notes.notes(first: true), ["Replies go to refunds@quick-refunds.example", "First message from this address"])
+        XCTAssertNotNil(summaries.first { $0.subject == "tidewell-parcel.example" })
+    }
+
+    func testTheSamplesSitBelowEveryFriendlyConversation() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+
+        let subjects = try await store.threadSummaries(accountID: DemoData.account.id).map(\.subject)
+
+        let firstSample = try XCTUnwrap(subjects.firstIndex { Self.samples.contains($0) })
+        XCTAssertEqual(subjects.count - firstSample, Self.samples.count, "\(subjects)")
+    }
 }

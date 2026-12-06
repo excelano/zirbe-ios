@@ -61,8 +61,10 @@ public enum DemoMode {
         #endif
     }
 
-    /// Whether demo mode adds mail that draws each sender warning and note, from
-    /// `--demo-warnings`. Release always returns false.
+    /// Whether demo mode adds mail that claims a real brand, from
+    /// `--demo-warnings`: the brand warning fires only for a brand in the table,
+    /// so the shipping demo, which names none, cannot show it. Release always
+    /// returns false.
     public static var hasWarningSamples: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("--demo-warnings")
@@ -332,6 +334,8 @@ public enum DemoData {
             body: "So glad you moved in — we're the blue house two doors down. Coffee this weekend once you're unpacked?",
             minutesAgo: 4 * 24 * 60, uid: 111))
 
+        all += phishingSamples()
+
         // A meeting as a conversation: the invitation, an update that moved it
         // (which replaces the card), and one attendee's answer (a line, not a
         // bubble). No headers link them; the meeting's UID does.
@@ -381,18 +385,50 @@ public enum DemoData {
         return all
     }
 
-    private static func warningSamples() -> [Message] {
-        let brand = Participant(address: "security@paypal-account-check.example", claimedName: "PayPal Security")
+    /// Mail from made-up senders at `.example` domains that draws every sender
+    /// warning but the brand one, both notes, and a list titled by its sender's
+    /// domain. The first three are zirbe-desktop's demo samples. All are older
+    /// than the conversations above, so the first screen stays friendly.
+    private static func phishingSamples() -> [Message] {
+        let days = 24.0 * 60
+        let mason = Participant(address: "office@harrowgate-masonry.example", claimedName: "Harrowgate Masonry")
         let parcel = Participant(address: "desk@tidewell-parcel.example", claimedName: "Tidewell\u{200B} Parcel Desk")
         let statement = Participant(address: "mail@quillmoor.example", claimedName: "notices@glenmoor-pay.example")
         let library = Participant(address: "events@riverside-libary.example", claimedName: "Riverside Library")
         let bank = Participant(address: "supp\u{043E}rt@cedar-bank.example", claimedName: "Cedar Bank")
-        let supplier = Participant(address: "billing@northwind-supply.example", claimedName: "Northwind Supply")
         let books = Participant(address: "orders@harbor-books.example", claimedName: "Harbor Books")
+        let alerts = Participant(address: "alerts@tidewell-parcel.example", claimedName: "Tidewell Parcel Alerts")
         var refund = msg("books-1", from: books, to: [me], subject: "Your order has shipped",
             body: "Your order is on its way. Questions about a refund? Just reply to this message.",
-            minutesAgo: 70, seen: false, uid: 201)
+            minutesAgo: 5 * days, seen: false, uid: 201)
         refund.replyTo = [Participant(address: "refunds@quick-refunds.example")]
+        var tracking = msg("alerts-1", from: alerts, to: [me], subject: "Tracking update",
+            body: "Your parcel is held at the depot. Confirm your address to release it.",
+            minutesAgo: 6 * days + 120, seen: false, uid: 208)
+        tracking.mailingList = MailingList(id: "alerts.tidewell-parcel.example", name: "Tidewell\u{200B} Parcel Alerts")
+        return [
+            msg("wall-quote-1", from: mason, to: [me], subject: "Re: Quote for the garden wall",
+                body: "Thanks for confirming the quote. To hold the stone for you, please transfer the deposit by Friday. The account details are below.",
+                minutesAgo: 4 * days + 300, seen: false, uid: 202),
+            refund,
+            msg("missed-delivery-1", from: parcel, to: [me], subject: "Delivery attempt missed",
+                body: "We could not deliver your parcel today. Choose a new delivery day within three days or it goes back to the sender.",
+                minutesAgo: 5 * days + 200, seen: false, uid: 203),
+            msg("statement-1", from: statement, to: [me], subject: "Your statement is ready",
+                body: "Your November statement is ready to view. Sign in to see your balance and recent activity.",
+                minutesAgo: 5 * days + 600, seen: false, uid: 204),
+            msg("library-1", from: library, to: [me], subject: "Your card expires soon",
+                body: "Renew your library card online before Friday to keep borrowing.",
+                minutesAgo: 6 * days, uid: 205),
+            msg("bank-1", from: bank, to: [me], subject: "Verify your login",
+                body: "A new device signed in. Verify it was you.",
+                minutesAgo: 6 * days + 60, uid: 206),
+            tracking,
+        ]
+    }
+
+    private static func warningSamples() -> [Message] {
+        let brand = Participant(address: "security@paypal-account-check.example", claimedName: "PayPal Security")
         return [
             msg("forged-1", from: Participant(address: me.address, claimedName: "DocuSign"), to: [me],
                 subject: "Please sign: lease renewal",
@@ -400,26 +436,7 @@ public enum DemoData {
                 minutesAgo: 3, seen: false, uid: 209),
             msg("brand-1", from: brand, to: [me], subject: "Your account is limited",
                 body: "We noticed unusual activity. Confirm your details within 24 hours to keep your account.",
-                minutesAgo: 12, seen: false, uid: 202),
-            msg("supply-1", from: supplier, to: [me], subject: "Re: Overdue invoice",
-                body: "Following up on the invoice below. Please settle it today to avoid a late fee.",
-                minutesAgo: 30, seen: false, uid: 203),
-            refund,
-            msg("library-1", from: library, to: [me], subject: "Your card expires soon",
-                body: "Renew your library card online before Friday to keep borrowing.",
-                minutesAgo: 90, uid: 204),
-            msg("parcel-1", from: parcel, to: [me], subject: "Delivery attempt failed",
-                body: "We could not deliver your parcel today.",
-                minutesAgo: 110, uid: 205),
-            msg("parcel-2", from: parcel, to: [me], subject: "Re: Delivery attempt failed",
-                body: "Pay the 1.99 redelivery fee to book a new slot.",
-                minutesAgo: 108, inReplyTo: "parcel-1", references: ["parcel-1"], uid: 206),
-            msg("statement-1", from: statement, to: [me], subject: "Your statement is ready",
-                body: "Your monthly statement is ready to view.",
-                minutesAgo: 130, uid: 207),
-            msg("bank-1", from: bank, to: [me], subject: "Verify your login",
-                body: "A new device signed in. Verify it was you.",
-                minutesAgo: 150, uid: 208),
+                minutesAgo: 12, seen: false, uid: 210),
         ]
     }
 }
