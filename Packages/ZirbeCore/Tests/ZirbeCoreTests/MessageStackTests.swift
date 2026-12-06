@@ -53,6 +53,40 @@ final class MessageStackTests: XCTestCase {
 
     /// The first message opens a run but takes no spacing above it — there is
     /// nothing above it to be spaced from.
+    func testTheAddressShowsAboveEachRunInAOneToOneConversation() {
+        let stacked = rows([
+            msg("a", from: "p@x.com", at: day(1, hour: 9)),
+            msg("b", from: me, at: day(1, hour: 10)),
+            msg("c", from: "p@x.com", at: day(1, hour: 11)),
+            msg("d", from: "p@x.com", at: day(1, hour: 12)),
+        ])
+        XCTAssertEqual(stacked.map { $0.showsAddress(warned: false, noted: false) }, [true, false, true, false])
+    }
+
+    func testTheAddressShowsAgainWhenARunCrossesIntoANewDay() {
+        let stacked = rows([
+            msg("a", from: "p@x.com", at: day(1)),
+            msg("b", from: "p@x.com", at: day(2)),
+        ])
+        XCTAssertEqual(stacked.map(\.showSender), [true, true])
+        XCTAssertEqual(stacked.map(\.hasTail), [false, true])
+    }
+
+    func testAWarningOrANoteShowsTheAddressInsideARun() {
+        let stacked = rows([
+            msg("a", from: "p@x.com", at: day(1, hour: 9)),
+            msg("b", from: "p@x.com", at: day(1, hour: 10)),
+        ])
+        XCTAssertFalse(stacked[1].showsAddress(warned: false, noted: false))
+        XCTAssertTrue(stacked[1].showsAddress(warned: true, noted: false))
+        XCTAssertTrue(stacked[1].showsAddress(warned: false, noted: true))
+    }
+
+    func testYourOwnMailNeverShowsTheAddress() {
+        let stacked = rows([msg("a", from: me, at: day(1))])
+        XCTAssertFalse(stacked[0].showsAddress(warned: true, noted: true))
+    }
+
     func testTheFirstRunTakesNoSpacingAboveIt() {
         let stacked = rows([
             msg("a", from: "p@x.com", at: day(1, hour: 9)),

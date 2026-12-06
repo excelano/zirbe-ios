@@ -486,6 +486,7 @@ struct ConversationView: View {
                                     .modifier(PeekShift(peek: peek))
                             }
                             let rowReactions = reactionsByTarget[row.message.messageID ?? ""] ?? []
+                            let header = senderHeader(row, in: thread, named: isGroup(thread))
                             MessageBubble(
                                 model: model,
                                 message: row.message,
@@ -494,7 +495,9 @@ struct ConversationView: View {
                                 isAwaitingBody: isFetchingBodies && row.message.bodyText == nil,
                                 isOwn: row.isOwn,
                                 hasTail: row.hasTail,
-                                showSender: row.showSender,
+                                header: header.flatMap { header in
+                                    row.showsAddress(warned: !header.banner.isEmpty, noted: !header.notes.isEmpty) ? header : nil
+                                },
                                 reactions: rowReactions,
                                 pendingEmoji: reactions.pendingEmoji(for: row.message.messageID),
                                 lockedEmoji: rowReactions.emoji(sentBy: model.account),
@@ -600,10 +603,41 @@ struct ConversationView: View {
         }
     }
 
+    /// What goes above a message from someone else: its warnings, unless it is
+    /// the post a private reply answers, then its address, then the notes. A
+    /// message not yet judged shows neither warnings nor notes.
+    private func senderHeader(_ row: StackedMessage, in thread: ZirbeCore.Thread, named: Bool) -> SenderHeader? {
+        guard !row.isOwn else { return nil }
+        let accountID = model.account.id
+        let judged = trust.warnings(messageID: row.id, accountID: accountID)
+        let notes = judged == nil ? [] : SenderNotes.notes(
+            from: row.message.from?.address,
+            replyTo: row.message.replyTo.map(\.address),
+            first: trust.isFirst(messageID: row.id, accountID: accountID) ?? false,
+            own: row.isOwn
+        )
+        return SenderHeader(
+            banner: row.id == thread.context?.id ? [] : judged ?? [],
+            called: named ? called(row.message) : nil,
+            address: row.message.from?.address,
+            notes: notes
+        )
+    }
+
+    private func called(_ message: Message) -> String? {
+        if let organizer = MeetingCards.relayedOrganizer(of: message) {
+            return "\(organizer.shown(in: trust)) via"
+        }
+        return message.from?.shownName(in: trust)
+    }
+
+    private func isGroup(_ thread: ZirbeCore.Thread) -> Bool {
+        thread.mailingList != nil || thread.participants.filter { !model.account.owns($0.address) }.count > 1
+    }
+
     /// The web view taking over the whole tray: a toggle bar across the top
-    /// (switch back to the chat, show or hide images) and the message's HTML
-    /// filling everything below. No bubble chrome, sender, or timestamp here, the
-    /// way the web view stands alone.
+    /// (switch back to the chat, show or hide images), the sender's header as
+    /// above a bubble, and the message's HTML filling everything below.
     private func webTray(_ active: ActiveWeb) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -621,9 +655,9 @@ struct ConversationView: View {
                 if !loadRemoteImages, let sender = webSender(active), !SenderList.contains(trustedImageSenders, sender: sender) {
                     Divider().frame(height: 18)
                     Menu {
-                        Button("From \(sender)") { trust(sender) }
+                        Button("From \(Hosts.shownAddress(sender))") { trust(sender) }
                         if let domain = sender.split(separator: "@").last.map(String.init) {
-                            Button("From anyone at \(domain)") { trust(domain) }
+                            Button("From anyone at \(Hosts.shown(domain))") { trust(domain) }
                         }
                     } label: {
                         Label("Always", systemImage: "eye.circle")
@@ -637,6 +671,14 @@ struct ConversationView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
             Divider()
+            if let thread, let row = stack.first(where: { $0.id == active.messageID }),
+               let header = senderHeader(row, in: thread, named: false) {
+                header
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                Divider()
+            }
             let attached = attachments(of: active.messageID)
             if !attached.isEmpty {
                 webAttachmentRow(attached, messageID: active.messageID)
@@ -1413,9 +1455,8 @@ private struct MessageBubble: View {
     let isOwn: Bool
     /// Whether this bubble ends a run, so it gets the tail and the timestamp.
     let hasTail: Bool
-    /// Whether to show the sender's name above, set once atop a run of incoming
-    /// messages.
-    let showSender: Bool
+    /// The warnings, address and notes above an incoming bubble, when they show.
+    let header: SenderHeader?
     /// The reactions sent on this message, from everyone, drawn as a badge cluster
     /// on the bubble's corner.
     let reactions: [Reaction]
@@ -1500,11 +1541,10 @@ private struct MessageBubble: View {
         HStack(alignment: .bottom, spacing: avatarGap) {
             if !isOwn { avatarGutter }
             VStack(alignment: isOwn ? .trailing : .leading, spacing: 3) {
-                if showSender, let name = senderName {
-                    Text(name)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                if let header {
+                    header
                         .padding(.leading, 12)
+                        .padding(.trailing, 40)
                 }
                 HStack(spacing: 0) {
                     if isOwn { Spacer(minLength: 40) }
@@ -1851,11 +1891,6 @@ private struct MessageBubble: View {
 
     private var relayedOrganizer: Invite.Attendee? { MeetingCards.relayedOrganizer(of: message) }
 
-    private var senderName: String? {
-        guard let from = message.from else { return nil }
-        return relayedOrganizer.map { "\($0.shown(in: trust)) via \(Hosts.shownAddress(from.address))" } ?? from.shown(in: trust)
-    }
-
     private var hasDetails: Bool { folded != nil || message.hasHTML }
 
     private var showsBody: Bool { card == nil || showsDetails }
@@ -1966,6 +2001,55 @@ enum AttachmentFile {
         let url = dir.appendingPathComponent(name)
         try data.write(to: url, options: .atomic)
         return url
+    }
+}
+
+private struct SenderHeader: View {
+    let banner: [SenderWarning]
+    let called: String?
+    let address: String?
+    let notes: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if !banner.isEmpty {
+                WarningBanner(warnings: banner)
+                    .padding(.bottom, 3)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let called {
+                    Text(called)
+                }
+                Text(address.map(Hosts.shownAddress) ?? "Unknown")
+                    .textSelection(.enabled)
+            }
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
+private struct WarningBanner: View {
+    let warnings: [SenderWarning]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(warnings, id: \.self) { warning in
+                Text(warning.text)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.red)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.red.opacity(0.06), in: .rect(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.red, lineWidth: 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Warning: \(warnings.map(\.text).joined(separator: " "))")
     }
 }
 

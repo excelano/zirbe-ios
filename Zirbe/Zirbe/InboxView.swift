@@ -689,6 +689,12 @@ private struct ThreadRow: View {
                 // The subject owns the first line; a pin, flag and mute mark trail it so
                 // subjects still share a left edge whatever their markers.
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if trust.judged(summary)?.warned == true {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.headline)
+                            .fontWeight(summary.isUnread ? .bold : .regular)
+                            .accessibilityLabel("Sender warning")
+                    }
                     Text(title)
                         .font(.headline)
                         .fontWeight(summary.isUnread ? .bold : .regular)

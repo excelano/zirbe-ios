@@ -3,6 +3,7 @@
 
 import SwiftUI
 import ZirbeCore
+import ZirbeTrust
 
 struct InviteCard: View {
     let invite: Invite
@@ -158,7 +159,7 @@ struct InviteCard: View {
         default: return nil
         }
         let main = mainAddress.trimmingCharacters(in: .whitespaces)
-        return mine.address.caseInsensitiveCompare(main) == .orderedSame ? said : "\(said) as \(mine.address)"
+        return mine.address.caseInsensitiveCompare(main) == .orderedSame ? said : "\(said) as \(Hosts.shownAddress(mine.address))"
     }
 
     private var accent: AnyShapeStyle { isOwn ? AnyShapeStyle(.white) : AnyShapeStyle(Color.accentColor) }

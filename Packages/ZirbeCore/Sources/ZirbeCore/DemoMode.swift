@@ -61,6 +61,16 @@ public enum DemoMode {
         #endif
     }
 
+    /// Whether demo mode adds mail that draws each sender warning and note, from
+    /// `--demo-warnings`. Release always returns false.
+    public static var hasWarningSamples: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-warnings")
+        #else
+        return false
+        #endif
+    }
+
     /// Whether to open Settings on launch, from `--demo-settings`, or People and
     /// Sites inside it, from `--demo-people`. Release always returns false.
     public static var opensSettings: Bool {
@@ -330,7 +340,48 @@ public enum DemoData {
             attendees: ["ATTENDEE;CN=Daniel Okafor;PARTSTAT=ACCEPTED:mailto:\(daniel.address)"])
         all += [request, update, accepted]
 
+        if DemoMode.hasWarningSamples {
+            all += warningSamples()
+        }
         return all
+    }
+
+    private static func warningSamples() -> [Message] {
+        let brand = Participant(address: "security@paypal-account-check.example", claimedName: "PayPal Security")
+        let parcel = Participant(address: "desk@tidewell-parcel.example", claimedName: "Tidewell\u{200B} Parcel Desk")
+        let statement = Participant(address: "mail@quillmoor.example", claimedName: "notices@glenmoor-pay.example")
+        let library = Participant(address: "events@riverside-libary.example", claimedName: "Riverside Library")
+        let bank = Participant(address: "supp\u{043E}rt@cedar-bank.example", claimedName: "Cedar Bank")
+        let supplier = Participant(address: "billing@northwind-supply.example", claimedName: "Northwind Supply")
+        let books = Participant(address: "orders@harbor-books.example", claimedName: "Harbor Books")
+        var refund = msg("books-1", from: books, to: [me], subject: "Your order has shipped",
+            body: "Your order is on its way. Questions about a refund? Just reply to this message.",
+            minutesAgo: 70, seen: false, uid: 201)
+        refund.replyTo = [Participant(address: "refunds@quick-refunds.example")]
+        return [
+            msg("brand-1", from: brand, to: [me], subject: "Your account is limited",
+                body: "We noticed unusual activity. Confirm your details within 24 hours to keep your account.",
+                minutesAgo: 12, seen: false, uid: 202),
+            msg("supply-1", from: supplier, to: [me], subject: "Re: Overdue invoice",
+                body: "Following up on the invoice below. Please settle it today to avoid a late fee.",
+                minutesAgo: 30, seen: false, uid: 203),
+            refund,
+            msg("library-1", from: library, to: [me], subject: "Your card expires soon",
+                body: "Renew your library card online before Friday to keep borrowing.",
+                minutesAgo: 90, uid: 204),
+            msg("parcel-1", from: parcel, to: [me], subject: "Delivery attempt failed",
+                body: "We could not deliver your parcel today.",
+                minutesAgo: 110, uid: 205),
+            msg("parcel-2", from: parcel, to: [me], subject: "Re: Delivery attempt failed",
+                body: "Pay the 1.99 redelivery fee to book a new slot.",
+                minutesAgo: 108, inReplyTo: "parcel-1", references: ["parcel-1"], uid: 206),
+            msg("statement-1", from: statement, to: [me], subject: "Your statement is ready",
+                body: "Your monthly statement is ready to view.",
+                minutesAgo: 130, uid: 207),
+            msg("bank-1", from: bank, to: [me], subject: "Verify your login",
+                body: "A new device signed in. Verify it was you.",
+                minutesAgo: 150, uid: 208),
+        ]
     }
 }
 #endif

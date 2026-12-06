@@ -20,7 +20,8 @@ public struct StackedMessage: Identifiable, Sendable {
     public let isOwn: Bool
     /// Ends a run from one sender, so it carries the tail and the timestamp.
     public let hasTail: Bool
-    /// Begins a run from someone else, so their name shows above it.
+    /// Begins a run from someone else, or opens a new day inside one, so their
+    /// address shows above it.
     public let showSender: Bool
     /// Begins a run that isn't the first, so it takes a little space above it.
     public let needsRunSpacing: Bool
@@ -32,6 +33,10 @@ public struct StackedMessage: Identifiable, Sendable {
     public let folded: QuotedText.Folded?
 
     public var id: String { message.id }
+
+    public func showsAddress(warned: Bool, noted: Bool) -> Bool {
+        !isOwn && (showSender || warned || noted)
+    }
 }
 
 public enum StackPosition: Equatable, Sendable {
@@ -63,14 +68,15 @@ public enum MessageStack {
             let next = index < messages.count - 1 ? messages[index + 1] : nil
             let startsRun = previous.map { $0.from?.address != message.from?.address } ?? true
             let isOwn = message.from.map { ownAddresses.contains($0.address) } ?? false
+            let daySeparator = separator(for: message, after: previous, calendar: calendar)
 
             return StackedMessage(
                 message: message,
                 isOwn: isOwn,
                 hasTail: next.map { $0.from?.address != message.from?.address } ?? true,
-                showSender: !isOwn && startsRun,
+                showSender: !isOwn && (startsRun || daySeparator != nil),
                 needsRunSpacing: startsRun && index > 0,
-                daySeparator: separator(for: message, after: previous, calendar: calendar),
+                daySeparator: daySeparator,
                 folded: body.isEmpty ? nil : QuotedText.fold(body)
             )
         }
