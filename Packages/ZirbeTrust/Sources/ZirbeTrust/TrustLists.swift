@@ -77,6 +77,11 @@ public struct TrustLists: Codable, Equatable, Sendable {
         knownSenders.removeAll { Hosts.same($0.entry, entry) }
     }
 
+    public func isKnownEntry(_ entry: String) -> Bool {
+        let entry = Self.normalized(entry)
+        return knownSenders.contains { Hosts.same($0.entry, entry) }
+    }
+
     public mutating func acceptName(address: String, name: String) {
         let address = Self.normalized(address)
         guard address.unicodeScalars.contains("@") else { return }
@@ -101,6 +106,11 @@ public struct TrustLists: Codable, Equatable, Sendable {
     public mutating func unfavor(_ entry: String) {
         let entry = Self.normalized(entry)
         favorites.removeAll { Hosts.same($0, entry) }
+    }
+
+    public func isFavoriteEntry(_ entry: String) -> Bool {
+        let entry = Self.normalized(entry)
+        return favorites.contains { Hosts.same($0, entry) }
     }
 
     public func isFavorite(_ sender: String) -> Bool {

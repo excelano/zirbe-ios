@@ -194,10 +194,10 @@ struct ConversationView: View {
                     Task { await model.setAlert(threadID: summary.id, alert: newAlert) }
                 },
                 notifyLabel: blockableSender?.label,
-                notifiesAboutSender: blockableSender.map { isListedFavorite($0.address) } ?? false,
+                notifiesAboutSender: blockableSender.map { trustLists.lists.isFavoriteEntry($0.address) } ?? false,
                 onToggleNotifyAboutSender: {
                     guard let address = blockableSender?.address else { return }
-                    if isListedFavorite(address) {
+                    if trustLists.lists.isFavoriteEntry(address) {
                         trustLists.lists.unfavor(address)
                     } else {
                         try? trustLists.lists.favor(address)
@@ -378,10 +378,6 @@ struct ConversationView: View {
                 sendHeldReplyNow()
             }
         }
-    }
-
-    private func isListedFavorite(_ address: String) -> Bool {
-        SenderList.listed(address, in: trustLists.lists.favorites.joined(separator: "\n"))
     }
 
     /// Close the find panel and jump the chat to the tapped message, flashing it

@@ -38,6 +38,22 @@ final class TrustListsTests: XCTestCase {
         XCTAssertTrue(lists.favorites.isEmpty)
     }
 
+    func testAnEntryIsListedOnlyAsItself() throws {
+        var lists = TrustLists()
+        try lists.favor("family.example")
+        try lists.know("Laura@Example.com")
+
+        XCTAssertTrue(lists.isFavoriteEntry(" @Family.example "))
+        XCTAssertFalse(lists.isFavoriteEntry("mom@family.example"))
+        XCTAssertTrue(lists.isKnownEntry("laura@example.com"))
+        XCTAssertFalse(lists.isKnownEntry("example.com"))
+
+        lists.unfavor("FAMILY.example")
+        lists.forget("laura@example.com")
+        XCTAssertFalse(lists.isFavoriteEntry("family.example"))
+        XCTAssertFalse(lists.isKnownEntry("laura@example.com"))
+    }
+
     func testAKnownSenderIsKeptOnceHoweverItIsTyped() throws {
         var lists = TrustLists()
         XCTAssertNil(refusal { () throws(Broad) in try lists.know("@Amazon.com") })

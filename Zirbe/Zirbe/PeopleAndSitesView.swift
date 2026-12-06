@@ -45,7 +45,9 @@ struct PeopleAndSitesView: View {
         Section {
             ForEach(trustLists.lists.knownSenders, id: \.entry) { known in
                 KnownSenderRow(known: known) { name in
-                    trustLists.lists.acceptName(address: known.entry, name: name)
+                    if trustLists.lists.isKnownEntry(known.entry) {
+                        trustLists.lists.acceptName(address: known.entry, name: name)
+                    }
                 }
                 .swipeActions {
                     Button("Remove", role: .destructive) { trustLists.lists.forget(known.entry) }
