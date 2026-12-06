@@ -162,6 +162,10 @@ extension Sequence where Element == Message {
 
 extension Message {
     fileprivate func heldOrder(sentMailbox: String?) -> (Int, String, Int64, String) {
+        Self.heldOrder(mailboxName: mailboxName, uid: uid.map(Int64.init), id: id, sentMailbox: sentMailbox)
+    }
+
+    static func heldOrder(mailboxName: String?, uid: Int64?, id: String, sentMailbox: String?) -> (Int, String, Int64, String) {
         let rank: Int
         switch mailboxName {
         case let name? where name.caseInsensitiveCompare("INBOX") == .orderedSame: rank = 0
@@ -169,6 +173,6 @@ extension Message {
         case .some: rank = 2
         case nil: rank = 3
         }
-        return (rank, mailboxName ?? "", uid.map(Int64.init) ?? -1, id)
+        return (rank, mailboxName ?? "", uid ?? -1, id)
     }
 }

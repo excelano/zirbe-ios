@@ -317,6 +317,28 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(ref?.mailbox, "INBOX")
     }
 
+    func testAnInboxCopyOfASentMessageShowsTheSentCopyAndItsBody() async throws {
+        await server.add(
+            incoming("Please sign", id: "<self@x>", from: "DocuSign <me@x.com>"),
+            body: MessageBody(text: "Pay here", hasHTML: false)
+        )
+        await server.add(
+            incoming("Note to self", id: "<self@x>", from: "Me <me@x.com>"),
+            to: "Sent",
+            body: MessageBody(text: "Remember the milk", hasHTML: false)
+        )
+
+        let summaries = try await sync.syncInbox(login: login)
+
+        XCTAssertEqual(summaries.map(\.subject), ["Note to self"])
+        let thread = try await sync.loadConversation(id: try XCTUnwrap(summaries.first?.id), login: login)
+        XCTAssertEqual(thread?.messages.map(\.subject), ["Note to self"])
+        XCTAssertEqual(thread?.messages.map(\.from?.displayName), ["Me"])
+        XCTAssertEqual(thread?.messages.map(\.bodyText), ["Remember the milk"])
+        let facts = try await store.trustFacts(accountID: account.id)
+        XCTAssertEqual(facts.flatMap(\.messages).map(\.inSent), [true])
+    }
+
     func testSentFailureLeavesTheInboxSyncStanding() async throws {
         await server.add(incoming("Plan", id: "<a@x>"))
         await server.fail(.sentMailbox)

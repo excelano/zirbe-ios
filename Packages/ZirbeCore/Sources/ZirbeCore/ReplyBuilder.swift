@@ -8,6 +8,7 @@
 // people who were dropped earlier.
 
 import Foundation
+import ZirbeTrust
 
 public enum ReplyBuilder {
     /// The recipients of a reply-all into `thread`, sent as `account`.
@@ -92,7 +93,7 @@ public enum ReplyBuilder {
     public static func replySubject(for thread: Thread) -> String {
         let base = (thread.mailingList == nil
             ? thread.subject
-            : SubjectNormalizer.normalize(thread.messages.last?.subject))
+            : Subject.normalized(thread.messages.last?.subject ?? ""))
             .trimmingCharacters(in: .whitespaces)
         return base.isEmpty ? "Re:" : "Re: \(base)"
     }

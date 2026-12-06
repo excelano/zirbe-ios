@@ -112,7 +112,7 @@ public actor SyncService {
               let sent = try? await engine.sentMailbox()
         else { return }
         for draft in owed {
-            let filed = try? await store.messageRef(id: "mid:\(draft.messageID)", accountID: account.id)
+            let filed = try? await store.contentRef(id: "mid:\(draft.messageID)", accountID: account.id)
             if filed?.mailbox != sent {
                 do {
                     try await engine.saveToSent(draft.outgoingMessage)
@@ -140,7 +140,7 @@ public actor SyncService {
         try await store.upsert(account)
         try await store.upsert(Mailbox(accountID: account.id, name: mailbox, role: role))
 
-        var messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
+        let messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
         let renumberedInbox = validityChanged && mailbox == Self.inboxMailbox
         let known = renumberedInbox
             ? try await store.messageIDs(messages.map(\.id), filedIn: mailbox, accountID: account.id)
@@ -152,13 +152,6 @@ public actor SyncService {
         }
         try await store.setUIDValidity(Int64(state.uidValidity), accountID: account.id, mailboxName: mailbox)
 
-        // A message filed in INBOX and in Sent (mail to yourself, or a Cc to
-        // yourself) is one row, keyed by Message-ID; it stays in INBOX so its
-        // conversation stays in the inbox.
-        if role == .sent {
-            let inInbox = try await store.messageIDs(messages.map(\.id), filedIn: Self.inboxMailbox, accountID: account.id)
-            messages.removeAll { inInbox.contains($0.id) }
-        }
         try await store.save(messages, accountID: account.id, mailboxName: mailbox)
         // Drop anything the server no longer has, so deletions made elsewhere
         // take effect locally. The keep-set is the server's full UID list, not
@@ -306,7 +299,7 @@ public actor SyncService {
     /// warm session. Returns nil when the message is unknown, purely local, or
     /// carries no HTML. The login is per call, as elsewhere.
     public func fetchHTMLBody(messageID: String, login: MailLogin) async throws -> WebViewBody? {
-        guard let ref = try await store.messageRef(id: messageID, accountID: account.id) else { return nil }
+        guard let ref = try await store.contentRef(id: messageID, accountID: account.id) else { return nil }
         try await engine.connect(username: account.username, login: login)
         guard let body = try await engine.fetchHTMLBody(in: ref.mailbox, uid: ref.uid) else { return nil }
         return WebViewBody(
@@ -324,7 +317,7 @@ public actor SyncService {
     /// missing part or undecodable bytes throw from the engine. The login is per
     /// call, as elsewhere.
     public func fetchAttachment(messageID: String, partID: String, login: MailLogin) async throws -> Data? {
-        guard let ref = try await store.messageRef(id: messageID, accountID: account.id) else { return nil }
+        guard let ref = try await store.contentRef(id: messageID, accountID: account.id) else { return nil }
         try await engine.connect(username: account.username, login: login)
         return try await engine.fetchAttachment(in: ref.mailbox, uid: ref.uid, partID: partID)
     }

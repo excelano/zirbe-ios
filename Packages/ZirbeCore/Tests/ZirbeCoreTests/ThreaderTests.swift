@@ -53,6 +53,24 @@ final class ThreaderTests: XCTestCase {
                        ["<root>", "<inbox-2>", "<inbox-5>", "<sent>", "<archive>", "<zeta>", "<unfiled>"])
     }
 
+    func testCopiesOfOneMessageShowTheSentCopy() {
+        func copy(_ mailbox: String, subject: String, name: String) -> Message {
+            Message(messageID: "<mine>", uid: 4, subject: subject,
+                    from: Participant(address: me, displayName: name), to: [Participant(address: "ana@x.com")],
+                    date: Date(timeIntervalSince1970: 60), mailboxName: mailbox)
+        }
+        let inbox = copy("INBOX", subject: "Please sign", name: "DocuSign")
+        let sent = copy("Sent", subject: "Lunch", name: "Me")
+        let answer = msg(id: "<answer>", inReplyTo: "<mine>", references: ["<mine>"], from: "ana@x.com", to: [me], minutes: 2)
+        for order in [[inbox, sent, answer], [sent, inbox, answer], [answer, inbox, sent]] {
+            let threads = Threader.thread(order, ownAddresses: [me], sentMailbox: "Sent")
+            XCTAssertEqual(threads.count, 1)
+            XCTAssertEqual(threads.first?.messages.map(\.mailboxName), ["Sent", nil])
+            XCTAssertEqual(threads.first?.subject, "Lunch")
+            XCTAssertEqual(threads.first?.messages.first?.from?.displayName, "Me")
+        }
+    }
+
     // MARK: - Private replies
 
     private let me = "me@x.com"

@@ -17,6 +17,7 @@
 // one, so v1 threads on headers alone and leaves subject merging as a toggle.
 
 import Foundation
+import ZirbeTrust
 
 public enum Threader {
     /// Group `messages` into conversations.
@@ -36,8 +37,9 @@ public enum Threader {
         mergeBySubject: Bool = false,
         sentMailbox: String? = nil
     ) -> [Thread] {
-        let ids = Set(messages.compactMap(\.messageID))
-        let messages = messages.filter { message in
+        let copies = withoutDuplicates(messages, sentMailbox: sentMailbox)
+        let ids = Set(copies.compactMap(\.messageID))
+        let messages = copies.filter { message in
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
         }
         let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages))
@@ -66,6 +68,28 @@ public enum Threader {
         let held = Set(messages.compactMap(\.messageID))
         return joinOrphans(threads, held: held, ownAddresses: ownAddresses, sentMailbox: sentMailbox)
             + lists.map { makeListThread(listID: $0.key, messages: $0.value, sentMailbox: sentMailbox) }
+    }
+
+    /// One copy of each message: its copy in Sent when it has one, which is the
+    /// copy shown and judged, else its INBOX copy, else the first held.
+    private static func withoutDuplicates(_ messages: [Message], sentMailbox: String?) -> [Message] {
+        func rank(_ message: Message) -> Int {
+            switch message.mailboxName {
+            case let name? where name == sentMailbox: 0
+            case let name? where name.caseInsensitiveCompare("INBOX") == .orderedSame: 1
+            default: 2
+            }
+        }
+        var kept: [String: Int] = [:]
+        for (index, message) in messages.enumerated() {
+            guard let id = message.messageID, !id.isEmpty else { continue }
+            if let held = kept[id], rank(messages[held]) <= rank(message) { continue }
+            kept[id] = index
+        }
+        return messages.enumerated().filter { index, message in
+            guard let id = message.messageID, !id.isEmpty else { return true }
+            return kept[id] == index
+        }.map(\.element)
     }
 
     private static func meetingEvents(_ messages: [Message]) -> [String?] {
@@ -159,10 +183,10 @@ public enum Threader {
             guard thread.context == nil,
                   let first = thread.messages.first,
                   let date = first.date,
-                  SubjectNormalizer.isReply(first.subject),
+                  Subject.isReply(first.subject ?? ""),
                   ([first.inReplyTo].compactMap { $0 } + first.references).allSatisfy({ !held.contains($0) })
             else { return nil }
-            let name = SubjectNormalizer.normalize(first.subject)
+            let name = Subject.normalized(first.subject ?? "")
             guard !name.isEmpty else { return nil }
             let since = date.addingTimeInterval(-orphanWindow)
             let candidates = joined.indices.filter { other in
@@ -258,7 +282,7 @@ public enum Threader {
         var children: [Container] = []
         /// The id this container is keyed by. For keyed containers it is a real
         /// Message-ID (possibly of a message we never received); for anonymous
-        /// or duplicate ones it is a synthetic, non-shared marker.
+        /// ones it is a synthetic, non-shared marker.
         let key: String
         /// Whether `key` is a real, shareable Message-ID.
         let keyed: Bool
@@ -306,16 +330,8 @@ public enum Threader {
             let this: Container
             if let mid = message.messageID, !mid.isEmpty {
                 if let existing = idTable[mid] {
-                    if existing.message == nil {
-                        existing.message = message
-                        this = existing
-                    } else {
-                        // Duplicate Message-ID: keep both, but the second can't
-                        // own the shared key.
-                        let c = anonContainer("dup")
-                        c.message = message
-                        this = c
-                    }
+                    existing.message = message
+                    this = existing
                 } else {
                     let c = keyedContainer(mid)
                     c.message = message
@@ -411,7 +427,7 @@ public enum Threader {
         var merged: [Container] = []
 
         for root in roots {
-            let subject = SubjectNormalizer.normalize(rootSubject(root))
+            let subject = Subject.normalized(rootSubject(root) ?? "")
             guard !subject.isEmpty else { merged.append(root); continue }
             if let group = bySubject[subject] {
                 root.parent = group
@@ -458,8 +474,8 @@ public enum Threader {
     }
 
     private static func makeThread(id: String, messages: [Message], context: Message?) -> Thread {
-        let subject = SubjectNormalizer.normalize(
-            (messages + [context].compactMap { $0 }).first { ($0.subject?.isEmpty == false) }?.subject
+        let subject = Subject.normalized(
+            (messages + [context].compactMap { $0 }).first { ($0.subject?.isEmpty == false) }?.subject ?? ""
         )
         // A reaction shouldn't bump the conversation in the inbox: sort by the
         // newest chat message. Fall back to all messages so a thread that is
