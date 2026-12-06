@@ -14,12 +14,18 @@ final class AppSessionTests: XCTestCase {
     private var credentials: FakeCredentials!
     private var servers: [String: FakeMailServer] = [:]
     private var defaults: UserDefaults!
+    private var suite = ""
 
     override func setUp() async throws {
         store = try MailStore()
         credentials = FakeCredentials()
         servers = [work.id: FakeMailServer(), home.id: FakeMailServer()]
-        defaults = UserDefaults(suiteName: "AppSessionTests-\(UUID().uuidString)")
+        suite = "AppSessionTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
     }
 
     private func makeSession(oauth: OAuthClient = OAuthClient()) -> AppSession {
@@ -173,6 +179,62 @@ final class AppSessionTests: XCTestCase {
         let workMail = try await store.threadSummaries(accountID: work.id)
         XCTAssertTrue(homeMail.isEmpty)
         XCTAssertEqual(workMail.map(\.subject), ["Standup"])
+    }
+
+    func testBlockedSendersGatherEveryAccountEachLineNamingItsAccount() async throws {
+        let session = makeSession()
+        try await connectBoth(session)
+        try await store.setBlocked(true, address: "x@spam.example", accountID: work.id)
+        try await store.setBlocked(true, address: "x@spam.example", accountID: home.id)
+        try await store.setBlocked(true, address: "deals@shop.example", accountID: home.id)
+
+        await session.loadBlockedSenders()
+
+        XCTAssertEqual(session.blockedSenders, [
+            BlockedSender(accountID: work.id, account: "me@work.com", address: "x@spam.example"),
+            BlockedSender(accountID: home.id, account: "me@home.com", address: "deals@shop.example"),
+            BlockedSender(accountID: home.id, account: "me@home.com", address: "x@spam.example"),
+        ])
+    }
+
+    func testUnblockingActsOnTheAccountItsLineNames() async throws {
+        let session = makeSession()
+        try await connectBoth(session)
+        try await store.setBlocked(true, address: "x@spam.example", accountID: work.id)
+        try await store.setBlocked(true, address: "x@spam.example", accountID: home.id)
+        await session.loadBlockedSenders()
+
+        await session.unblock(BlockedSender(accountID: home.id, account: "me@home.com", address: "x@spam.example"))
+
+        let workBlocked = try await store.blockedSenders(accountID: work.id)
+        let homeBlocked = try await store.blockedSenders(accountID: home.id)
+        XCTAssertEqual(workBlocked, ["x@spam.example"])
+        XCTAssertEqual(homeBlocked, [])
+        XCTAssertEqual(session.blockedSenders, [
+            BlockedSender(accountID: work.id, account: "me@work.com", address: "x@spam.example"),
+        ])
+    }
+
+    func testUnblockingALineForAnAccountNoLongerThereChangesNothing() async throws {
+        let session = makeSession()
+        try await connectBoth(session)
+        try await store.setBlocked(true, address: "x@spam.example", accountID: work.id)
+        await session.loadBlockedSenders()
+
+        await session.unblock(BlockedSender(accountID: "gone", account: "me@gone.example", address: "x@spam.example"))
+
+        let workBlocked = try await store.blockedSenders(accountID: work.id)
+        XCTAssertEqual(workBlocked, ["x@spam.example"])
+    }
+
+    func testTheSessionsListsAreReadFromItsDefaults() throws {
+        defaults.set("mom@family.example", forKey: TrustListsStore.favoritesKey)
+
+        let session = makeSession()
+        try session.trustLists.lists.favor("news.example")
+
+        XCTAssertEqual(session.trustLists.lists.favorites, ["mom@family.example", "news.example"])
+        XCTAssertEqual(defaults.string(forKey: TrustListsStore.favoritesKey), "mom@family.example\nnews.example")
     }
 
     func testRemovingTheLastAccountWipesTheStore() async throws {

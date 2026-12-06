@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		6BD51CE72FD7C5660091C368 /* ZirbeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 6BD51CE62FD7C5660091C368 /* ZirbeCore */; };
 		6BD51CF22FD7C5660091C368 /* KlartextUI in Frameworks */ = {isa = PBXBuildFile; productRef = 6BD51CF12FD7C5660091C368 /* KlartextUI */; };
+		6BD51D202FD7C5660091C368 /* ZirbeTrust in Frameworks */ = {isa = PBXBuildFile; productRef = 6BD51D212FD7C5660091C368 /* ZirbeTrust */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -31,6 +32,7 @@
 			files = (
 				6BD51CE72FD7C5660091C368 /* ZirbeCore in Frameworks */,
 				6BD51CF22FD7C5660091C368 /* KlartextUI in Frameworks */,
+				6BD51D202FD7C5660091C368 /* ZirbeTrust in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -84,6 +86,7 @@
 			packageProductDependencies = (
 				6BD51CE62FD7C5660091C368 /* ZirbeCore */,
 				6BD51CF12FD7C5660091C368 /* KlartextUI */,
+				6BD51D212FD7C5660091C368 /* ZirbeTrust */,
 			);
 			productName = Zirbe;
 			productReference = 6BD51CD72FD7C4D60091C368 /* Zirbe.app */;
@@ -115,6 +118,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				6BD51CE52FD7C5660091C368 /* XCLocalSwiftPackageReference "../Packages/ZirbeCore" */,
+				6BD51D222FD7C5660091C368 /* XCLocalSwiftPackageReference "../Packages/ZirbeTrust" */,
 				6BD51CF02FD7C5660091C368 /* XCRemoteSwiftPackageReference "klartext" */,
 				6BD51CF92FD7C5660091C368 /* XCRemoteSwiftPackageReference "swift-nio-imap" */,
 			);
@@ -364,6 +368,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../Packages/ZirbeCore;
 		};
+		6BD51D222FD7C5660091C368 /* XCLocalSwiftPackageReference "../Packages/ZirbeTrust" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Packages/ZirbeTrust;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -394,6 +402,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 6BD51CF02FD7C5660091C368 /* XCRemoteSwiftPackageReference "klartext" */;
 			productName = KlartextUI;
+		};
+		6BD51D212FD7C5660091C368 /* ZirbeTrust */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ZirbeTrust;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

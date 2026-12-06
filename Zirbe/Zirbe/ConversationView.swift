@@ -13,6 +13,7 @@ import UIKit
 import QuickLook
 import UniformTypeIdentifiers
 import ZirbeCore
+import ZirbeTrust
 import KlartextUI
 
 /// The timestamp peek: how far the message stack slides left to reveal each
@@ -79,7 +80,7 @@ struct ConversationView: View {
     @State private var isFlagged = false
     /// The conversation's notification override, seeded from the summary like `isFlagged`.
     @State private var alert = ConversationAlert.default
-    @AppStorage(SettingsKeys.notifyFavorites) private var notifyFavorites = ""
+    @Environment(TrustListsStore.self) private var trustLists
     @State private var isLoading = true
     @State private var isFetchingBodies = false
     /// Whether the find-in-conversation panel is up. The panel overlays the
@@ -193,12 +194,14 @@ struct ConversationView: View {
                     Task { await model.setAlert(threadID: summary.id, alert: newAlert) }
                 },
                 notifyLabel: blockableSender?.label,
-                notifiesAboutSender: blockableSender.map { SenderList.listed($0.address, in: notifyFavorites) } ?? false,
+                notifiesAboutSender: blockableSender.map { isListedFavorite($0.address) } ?? false,
                 onToggleNotifyAboutSender: {
                     guard let address = blockableSender?.address else { return }
-                    notifyFavorites = SenderList.listed(address, in: notifyFavorites)
-                        ? SenderList.removing(address, from: notifyFavorites)
-                        : SenderList.adding(address, to: notifyFavorites)
+                    if isListedFavorite(address) {
+                        trustLists.lists.unfavor(address)
+                    } else {
+                        try? trustLists.lists.favor(address)
+                    }
                 },
                 onUnsubscribe: unsubscribeRequest.map { request in { pendingUnsubscribe = request } }
             )
@@ -379,6 +382,10 @@ struct ConversationView: View {
 
     /// Close the find panel and jump the chat to the tapped message, flashing it
     /// briefly so the eye finds where it landed.
+    private func isListedFavorite(_ address: String) -> Bool {
+        SenderList.listed(address, in: trustLists.lists.favorites.joined(separator: "\n"))
+    }
+
     private func jump(to messageID: String) {
         holdsPosition = false
         isSearching = false

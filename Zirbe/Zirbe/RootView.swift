@@ -71,6 +71,7 @@ struct RootView: View {
                 .id(session.currentAccountID)
             }
         }
+        .environment(session.trustLists)
         .task { await session.restore() }
     }
 

@@ -114,6 +114,7 @@ struct InboxView: View {
         // screen can be grabbed without typing.
         .task {
             if let query = DemoMode.searchQuery, searchText.isEmpty { searchText = query }
+            if DemoMode.opensSettings { showingSettings = true }
         }
         #endif
         .sheet(isPresented: $isComposing) {

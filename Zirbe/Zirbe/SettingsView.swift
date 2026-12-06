@@ -24,8 +24,6 @@ enum SettingsKeys {
     /// Who may notify for one kind of message: a `NotifyWho` raw value, absent
     /// meaning Everyone. The notifier reads the same keys.
     static func notifyWho(_ kind: MessageKind) -> String { "settings.notifyWho.\(kind.rawValue)" }
-    /// The Favorites list, one sender or domain per line (see `SenderList`).
-    static let notifyFavorites = "settings.notifyFavorites"
     /// Seconds a sent reply waits with an Undo before it goes; 0 sends at once.
     static let undoSendSeconds = "settings.undoSendSeconds"
     /// How many lines of each message to preview in the inbox row (0 = none).
@@ -46,8 +44,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.loadRemoteImages) private var loadRemoteImages = false
     @AppStorage(SettingsKeys.trustedImageSenders) private var trustedImageSenders = ""
     @AppStorage(SettingsKeys.newMailNotifications) private var newMailNotifications = true
-    @AppStorage(SettingsKeys.notifyFavorites) private var notifyFavorites = ""
-    @State private var newFavorite = ""
+    @State private var path: [SettingsPage] = DemoMode.opensPeopleAndSites ? [.peopleAndSites] : []
     @AppStorage(SettingsKeys.previewLineCount) private var previewLineCount = 2
     @AppStorage(SettingsKeys.undoSendSeconds) private var undoSendSeconds = 0
     #if DEBUG
@@ -55,7 +52,7 @@ struct SettingsView: View {
     #endif
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 Section("Accounts") {
                     ForEach(session.models, id: \.account.id) { model in
@@ -66,6 +63,10 @@ struct SettingsView: View {
                         }
                     }
                     Button("Add Account") { addingAccount = true }
+                }
+
+                Section {
+                    NavigationLink("People and Sites", value: SettingsPage.peopleAndSites)
                 }
 
                 Section {
@@ -100,35 +101,10 @@ struct SettingsView: View {
                 } header: {
                     Text("Notify Me About")
                 } footer: {
-                    Text("Each row chooses who may notify you for that kind of message: everyone, only your Favorites, or nobody. A conversation can override these from its menu.")
+                    Text("Each row chooses who may notify you for that kind of message: everyone, only your Favorites, or nobody. A conversation can override these from its menu. Favorites are kept in People and Sites.")
                 }
                 .disabled(!newMailNotifications)
 
-                Section {
-                    ForEach(SenderList.entries(notifyFavorites), id: \.self) { entry in
-                        Label(entry, systemImage: "star")
-                    }
-                    .onDelete { offsets in
-                        let entries = SenderList.entries(notifyFavorites)
-                        for index in offsets {
-                            notifyFavorites = SenderList.removing(entries[index], from: notifyFavorites)
-                        }
-                    }
-                    HStack {
-                        TextField("Address or domain", text: $newFavorite)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.emailAddress)
-                            .onSubmit(addFavorite)
-                        Button("Add", action: addFavorite)
-                            .disabled(newFavorite.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                } header: {
-                    Text("Favorites")
-                } footer: {
-                    Text("An address, or a domain to include everyone there. Swipe one to remove it.")
-                }
-                .disabled(!newMailNotifications)
 
                 Section {
                     Picker("Preview", selection: $previewLineCount) {
@@ -188,6 +164,9 @@ struct SettingsView: View {
             .background(Color.zirbeCanvas)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: SettingsPage.self) { _ in
+                PeopleAndSitesView(session: session)
+            }
             .task {
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 notificationsDenied = settings.authorizationStatus == .denied
@@ -208,13 +187,6 @@ struct SettingsView: View {
         }
     }
 
-    private func addFavorite() {
-        let trimmed = newFavorite.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        notifyFavorites = SenderList.adding(trimmed, to: notifyFavorites)
-        newFavorite = ""
-    }
-
     private func accountRow(_ model: InboxModel) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             AccountLabel(account: model.account)
@@ -230,6 +202,10 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+private enum SettingsPage: Hashable {
+    case peopleAndSites
 }
 
 private struct NotifyWhoPicker: View {
@@ -318,20 +294,6 @@ private struct AccountSettingsView: View {
             }
 
             Section {
-                NavigationLink {
-                    BlockedSendersView(model: model)
-                } label: {
-                    LabeledContent("Blocked Senders") {
-                        Text(model.blockedSenders.isEmpty ? "None" : "\(model.blockedSenders.count)")
-                    }
-                }
-            } header: {
-                Text("Privacy")
-            } footer: {
-                Text("A blocked sender's mail is moved to your Junk folder as it arrives, and their existing mail is moved there when you block them.")
-            }
-
-            Section {
                 Button("Remove Account", role: .destructive) {
                     confirmingRemove = true
                 }
@@ -351,7 +313,6 @@ private struct AccountSettingsView: View {
             saveLabel()
             saveAliases()
         }
-        .task { await model.loadBlockedSenders() }
         .sheet(isPresented: $reentering) {
             OnboardingView(
                 prefill: account,
@@ -388,43 +349,5 @@ private struct AccountSettingsView: View {
             .filter { $0.contains("@") }
         guard parsed != account.aliases else { return }
         Task { await model.setAliases(parsed) }
-    }
-}
-
-/// The list of blocked senders, reached from Settings. Each row is an address;
-/// swipe or tap Unblock to remove it, which only stops future junking (mail
-/// already moved to Junk stays there). Empty until someone is blocked.
-private struct BlockedSendersView: View {
-    let model: InboxModel
-
-    var body: some View {
-        List {
-            if model.blockedSenders.isEmpty {
-                Section {
-                    Text("No blocked senders. Block someone from the ⋯ menu in a conversation, and their mail moves to Junk.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Section {
-                    ForEach(model.blockedSenders, id: \.self) { address in
-                        Text(address)
-                            .swipeActions(edge: .trailing) {
-                                Button("Unblock") {
-                                    Task { await model.unblock(address: address) }
-                                }
-                                .tint(.accentColor)
-                            }
-                    }
-                } footer: {
-                    Text("Unblocking lets their future mail reach your inbox again. Mail already moved to Junk stays there.")
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color.zirbeCanvas)
-        .navigationTitle("Blocked Senders")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await model.loadBlockedSenders() }
     }
 }

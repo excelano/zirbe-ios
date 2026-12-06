@@ -8,6 +8,7 @@
 // the signed-in account and its cached mail are never touched.
 
 import Foundation
+import ZirbeTrust
 
 /// Whether the app should run in demo/screenshot mode. Toggled two ways, either
 /// of which wins: the `--demo` launch argument (for automated simulator capture)
@@ -49,6 +50,46 @@ public enum DemoMode {
         #endif
     }
 
+    /// Whether demo mode adds a second account, from `--demo-two-accounts`, so
+    /// the screens that gather every account can be checked. Release always
+    /// returns false.
+    public static var hasSecondAccount: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-two-accounts")
+        #else
+        return false
+        #endif
+    }
+
+    /// Whether to open Settings on launch, from `--demo-settings`, or People and
+    /// Sites inside it, from `--demo-people`. Release always returns false.
+    public static var opensSettings: Bool {
+        #if DEBUG
+        return opensPeopleAndSites || ProcessInfo.processInfo.arguments.contains("--demo-settings")
+        #else
+        return false
+        #endif
+    }
+
+    public static var opensPeopleAndSites: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains { $0 == "--demo-people" || $0.hasPrefix("--demo-people=") }
+        #else
+        return false
+        #endif
+    }
+
+    /// With `--demo-people=<section>`, the People and Sites section to scroll
+    /// to: `known`, `favorites`, `sites` or `blocked`. Release always returns nil.
+    public static var peopleSection: String? {
+        #if DEBUG
+        let prefix = "--demo-people="
+        return ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        #else
+        return nil
+        #endif
+    }
+
     /// A search query to pre-fill on launch, for capturing the search-results
     /// screen without typing. Set by `--demo-search <query>` alongside `--demo`;
     /// defaults to a name that matches several sample conversations when no query
@@ -80,6 +121,41 @@ public enum DemoData {
         smtpHost: "smtp.fastmail.com"
     )
 
+    /// The second demo account, added with `--demo-two-accounts`. It holds no
+    /// mail, only blocked senders.
+    public static let secondAccount = Account(
+        emailAddress: "sam.rivera@icloud.com",
+        displayName: "Sam Rivera",
+        imapHost: "imap.mail.me.com",
+        smtpHost: "smtp.mail.me.com",
+        color: .green
+    )
+
+    /// The demo's People and Sites lists. Favorites and Approved sites each
+    /// hold one entry the rules refuse, so its reason shows.
+    public static let trustLists = TrustLists(
+        knownSenders: [
+            KnownSender(entry: "daniel.okafor@gmail.com", name: nil),
+            KnownSender(entry: "leo.brandt@gmail.com", name: "Leo Brandt"),
+            KnownSender(entry: "priya.menon@hey.com", name: "Priya Menon"),
+            KnownSender(entry: "riverside-library.example", name: nil),
+        ],
+        favorites: ["gmail.com", "priya.menon@hey.com"],
+        approvedSites: ["github.io", "riverside-library.example"]
+    )
+
+    /// A lists store over a scratch defaults domain, emptied at each launch,
+    /// holding `trustLists`, so demo mode never reads or writes the real lists.
+    @MainActor
+    public static func trustListsStore() -> TrustListsStore {
+        let domain = "com.excelano.zirbe.demo"
+        let defaults = UserDefaults(suiteName: domain) ?? .standard
+        defaults.removePersistentDomain(forName: domain)
+        let store = TrustListsStore(defaults: defaults)
+        store.lists = trustLists
+        return store
+    }
+
     private static let me = account.selfParticipant
     private static let priya = Participant(address: "priya.menon@hey.com", displayName: "Priya Menon")
     private static let daniel = Participant(address: "daniel.okafor@gmail.com", displayName: "Daniel Okafor")
@@ -92,7 +168,7 @@ public enum DemoData {
     /// A model for the demo account over `store`, in demo mode, whose sync runs
     /// on the demo transports so nothing it does reaches a server.
     @MainActor
-    public static func model(store: MailStore) -> InboxModel {
+    public static func model(for account: Account = account, store: MailStore) -> InboxModel {
         let offline = DemoTransport()
         let sync = SyncService(account: account, store: store, engine: offline, sender: offline)
         let model = InboxModel(account: account, store: store, sync: sync)
@@ -105,6 +181,17 @@ public enum DemoData {
         try await store.upsert(Mailbox(accountID: account.id, name: "INBOX", role: .inbox))
         try await store.save(messages(), accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
+        for address in ["offers@megasale.example", "winner@prize-alerts.example"] {
+            try await store.setBlocked(true, address: address, accountID: account.id)
+        }
+    }
+
+    public static func seedSecondAccount(into store: MailStore) async throws {
+        try await store.upsert(secondAccount)
+        try await store.upsert(Mailbox(accountID: secondAccount.id, name: "INBOX", role: .inbox))
+        for address in ["offers@megasale.example", "support@account-verify.example"] {
+            try await store.setBlocked(true, address: address, accountID: secondAccount.id)
+        }
     }
 
     /// A date `minutes` before now, for staging the conversations in time.

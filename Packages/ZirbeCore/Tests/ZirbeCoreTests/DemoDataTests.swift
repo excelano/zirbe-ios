@@ -5,9 +5,35 @@
 // demo run on, and a seed that throws leaves the app on its splash screen.
 
 import XCTest
+import ZirbeTrust
 @testable import ZirbeCore
 
 final class DemoDataTests: XCTestCase {
+    func testTheDemoListsFillEverySectionAndHoldEntriesTheRulesRefuse() {
+        let lists = DemoData.trustLists
+
+        XCTAssertTrue(lists.knownSenders.contains { $0.name != nil })
+        XCTAssertTrue(lists.knownSenders.contains { $0.name == nil })
+        XCTAssertFalse(lists.favorites.isEmpty)
+        XCTAssertTrue(lists.favorites.contains { Broad.sender($0) != nil })
+        XCTAssertTrue(lists.approvedSites.contains { Broad.site($0) == nil })
+        XCTAssertTrue(lists.approvedSites.contains { Broad.site($0) != nil })
+    }
+
+    func testTheDemoBlocksSendersOnBothAccounts() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+        try await DemoData.seedSecondAccount(into: store)
+
+        let first = try await store.blockedSenders(accountID: DemoData.account.id)
+        let second = try await store.blockedSenders(accountID: DemoData.secondAccount.id)
+        XCTAssertFalse(first.isEmpty)
+        XCTAssertFalse(second.isEmpty)
+        XCTAssertFalse(Set(first).isDisjoint(with: second), "one address blocked on both shows a line per account")
+        let summaries = try await store.threadSummaries(accountID: DemoData.secondAccount.id)
+        XCTAssertTrue(summaries.isEmpty)
+    }
+
     /// Demo mode reaches no server: a reply goes through the demo transports
     /// and is recorded as sent. Real transports could only fail here, at best,
     /// since the demo account's password is not real.

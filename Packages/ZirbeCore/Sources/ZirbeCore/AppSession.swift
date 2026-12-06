@@ -23,6 +23,7 @@ public final class AppSession {
     /// True until the first restore attempt finishes, so the UI can hold a
     /// launch view instead of flashing onboarding before a silent auto-connect.
     public private(set) var isRestoring = true
+    public private(set) var trustLists: TrustListsStore
 
     private var store: MailStore?
     private let credentials: any CredentialStore
@@ -55,6 +56,7 @@ public final class AppSession {
         self.openStore = openStore
         self.makeModel = makeModel
         self.defaults = defaults
+        trustLists = TrustListsStore(defaults: defaults)
     }
 
     public var model: InboxModel? {
@@ -89,6 +91,22 @@ public final class AppSession {
 
     public var unreadInbox: [NewMailItem] {
         models.flatMap(\.unreadInbox)
+    }
+
+    public var blockedSenders: [BlockedSender] {
+        models.flatMap { model in
+            model.blockedSenders.map { BlockedSender(accountID: model.account.id, account: model.account.emailAddress, address: $0) }
+        }
+    }
+
+    public func loadBlockedSenders() async {
+        for model in models {
+            await model.loadBlockedSenders()
+        }
+    }
+
+    public func unblock(_ line: BlockedSender) async {
+        await models.first { $0.account.id == line.accountID }?.unblock(address: line.address)
     }
 
     public func restore() async {
@@ -245,8 +263,16 @@ public final class AppSession {
             try await DemoData.seed(into: demoStore)
             let candidate = DemoData.model(store: demoStore)
             await candidate.loadCached()
+            var demoModels = [candidate]
+            if DemoMode.hasSecondAccount {
+                try await DemoData.seedSecondAccount(into: demoStore)
+                let second = DemoData.model(for: DemoData.secondAccount, store: demoStore)
+                await second.loadCached()
+                demoModels.append(second)
+            }
             store = demoStore
-            models = [candidate]
+            models = demoModels
+            trustLists = DemoData.trustListsStore()
             currentAccountID = DemoData.account.id
         } catch {
             errorMessage = ErrorText.readable(error)
@@ -259,5 +285,17 @@ public final class AppSession {
         let created = try openStore()
         store = created
         return created
+    }
+}
+
+public struct BlockedSender: Hashable, Sendable {
+    public let accountID: String
+    public let account: String
+    public let address: String
+
+    public init(accountID: String, account: String, address: String) {
+        self.accountID = accountID
+        self.account = account
+        self.address = address
     }
 }

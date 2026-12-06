@@ -94,7 +94,7 @@ final class NewMailNotifier: NSObject, ObservableObject, UNUserNotificationCente
                 who[kind] = choice
             }
         }
-        return NotificationRules(who: who, favorites: defaults.string(forKey: SettingsKeys.notifyFavorites) ?? "")
+        return NotificationRules(who: who, favorites: defaults.string(forKey: TrustListsStore.favoritesKey) ?? "")
     }
 
     /// Build the notification requests for a plan: one per banner, or a single
