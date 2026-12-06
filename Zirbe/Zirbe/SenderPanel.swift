@@ -10,6 +10,7 @@ struct SenderPanelRequest: Identifiable {
     let accountID: String
     let from: Participant
     let own: Bool
+    let answeredIn: String?
 
     var id: String { messageID }
 }
@@ -25,7 +26,8 @@ struct SenderPanel: View {
 
     var body: some View {
         let address = request.from.address
-        let warnings = trust.warnings(messageID: request.messageID, accountID: request.accountID)
+        let warnings = request.answeredIn.map { trust.postWarnings(threadID: $0, accountID: request.accountID) }
+            ?? trust.warnings(messageID: request.messageID, accountID: request.accountID)
         let offers = SenderPanelOffers(
             claimed: request.from.claimedName,
             address: address,
@@ -103,10 +105,7 @@ struct SenderPanel: View {
         } else if offers.acceptsName || offers.addsToKnown {
             Section {
                 if offers.acceptsName, let name = offers.name {
-                    Button("Accept Name") {
-                        lists.lists.acceptName(address: request.from.address, name: name)
-                        dismiss()
-                    }
+                    Button("Accept Name") { accept(name) }
                 }
                 if offers.addsToKnown {
                     Button("Add to Known senders") {
@@ -120,6 +119,18 @@ struct SenderPanel: View {
             } footer: {
                 RefusalText(refusal: refusal)
             }
+        }
+    }
+
+    private func accept(_ name: String) {
+        var accepted = lists.lists
+        do {
+            try accepted.know(request.from.address)
+            accepted.acceptName(address: request.from.address, name: name)
+            lists.lists = accepted
+            dismiss()
+        } catch {
+            refusal = error
         }
     }
 

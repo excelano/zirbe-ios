@@ -273,6 +273,17 @@ final class TrustTests: XCTestCase {
         XCTAssertFalse(judged[0].known)
     }
 
+    func testThePostAPrivateReplyAnswersIsJudgedInsideTheReplysConversation() {
+        var post = replyFrom("notices@vendor.example", "Re: Invoice", 3)
+        post.from = person("DocuSign", "notices@vendor.example")
+        var reply = conversation(replyFrom("cy@stranger.example", "Re: Invoice", 1))
+        reply.messages.insert(post, at: 0)
+        reply.startsWithContext = true
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge([reply]).conversations[0]
+        XCTAssertEqual(judged.messages[0].warnings, [.brand(brand: "DocuSign", domain: "vendor.example"), .fakeReply])
+    }
+
     func testAContextMessageFromAKnownSenderDoesNotVouch() throws {
         var lists = TrustLists()
         try lists.know("ana@friends.example")

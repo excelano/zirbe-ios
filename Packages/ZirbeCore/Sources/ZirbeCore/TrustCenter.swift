@@ -41,6 +41,7 @@ public final class TrustCenter {
     private var judgment: Judgment
     private var threads: [ThreadKey: JudgedThread] = [:]
     private var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
+    private var posts: [ThreadKey: [SenderWarning]] = [:]
 
     @ObservationIgnored private let readLimit: Duration
     @ObservationIgnored private var accounts: [Account] = []
@@ -81,6 +82,10 @@ public final class TrustCenter {
 
     public func warnings(messageID: String, accountID: String) -> [SenderWarning]? {
         messages[MessageKey(accountID: accountID, rowID: messageID)]?.warnings
+    }
+
+    public func postWarnings(threadID: String, accountID: String) -> [SenderWarning]? {
+        posts[ThreadKey(accountID: accountID, threadID: threadID)]
     }
 
     public func isFirst(messageID: String, accountID: String) -> Bool? {
@@ -162,6 +167,7 @@ public final class TrustCenter {
         judgment = result.judgment
         threads = result.threads
         messages = result.messages
+        posts = result.posts
     }
 }
 
@@ -248,6 +254,7 @@ private struct Input: Sendable {
         var judgment: Judgment
         var threads: [ThreadKey: JudgedThread]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)]
+        var posts: [ThreadKey: [SenderWarning]]
     }
 
     func judged() async -> Result {
@@ -275,9 +282,14 @@ private struct Input: Sendable {
         let judgment = trust.judge(accounts.flatMap { facts[$0.id]?.conversations ?? [] })
         var threads: [ThreadKey: JudgedThread] = [:]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
+        var posts: [ThreadKey: [SenderWarning]] = [:]
         for (accountID, conversation) in zip(owners, judgment.conversations) {
             let own = conversation.ownMessages
-            threads[ThreadKey(accountID: accountID, threadID: conversation.id)] = JudgedThread(
+            let thread = ThreadKey(accountID: accountID, threadID: conversation.id)
+            if conversation.startsWithContext, let post = conversation.messages.first {
+                posts[thread] = post.warnings
+            }
+            threads[thread] = JudgedThread(
                 known: conversation.known,
                 warned: own.contains { !$0.warnings.isEmpty },
                 signature: facts[accountID]?.signatures[conversation.id]
@@ -293,6 +305,6 @@ private struct Input: Sendable {
                 messages[key] = held
             }
         }
-        return Result(facts: facts, failure: failure, trust: trust, judgment: judgment, threads: threads, messages: messages)
+        return Result(facts: facts, failure: failure, trust: trust, judgment: judgment, threads: threads, messages: messages, posts: posts)
     }
 }

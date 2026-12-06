@@ -250,6 +250,24 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertNil(center.warnings(messageID: "", accountID: work.id))
     }
 
+    func testThePostAPrivateReplyAnswersIsJudgedInsideTheReplyEvenWithNoThreadOfItsOwn() async {
+        var post = replyFrom("notices@vendor.example", subject: "Re: Invoice", daysAgo: 3, row: "mid:<post@x>")
+        post.from = person("notices@vendor.example", "DocuSign")
+        var reply = conversation("t1", [post, replyFrom("cy@stranger.example", subject: "Re: Invoice", daysAgo: 1, row: "mid:<reply@x>")])
+        reply.startsWithContext = true
+        await set([reply, conversation("t2", [TrustMessage(id: "mid:<c@x>", rowID: "mid:<c@x>", from: person("dee@other.example"), subject: "Hi", date: 1, account: "me@example.com")])], work)
+        XCTAssertNil(center.postWarnings(threadID: "t1", accountID: work.id))
+        await judge([work])
+
+        XCTAssertNil(center.warnings(messageID: "mid:<post@x>", accountID: work.id))
+        XCTAssertEqual(
+            center.postWarnings(threadID: "t1", accountID: work.id),
+            [.brand(brand: "DocuSign", domain: "vendor.example"), .fakeReply]
+        )
+        XCTAssertNil(center.postWarnings(threadID: "t2", accountID: work.id))
+        XCTAssertNil(center.postWarnings(threadID: "t1", accountID: home.id))
+    }
+
     func testOnlyTheEarliestMessageFromAnAddressIsItsFirst() async {
         let early = TrustMessage(id: "mid:<1@x>", rowID: "mid:<1@x>", from: person("cy@other.example"), subject: "One", date: 100, account: "me@example.com")
         let late = TrustMessage(id: "mid:<2@x>", rowID: "mid:<2@x>", from: person("cy@other.example"), subject: "Two", date: 200, account: "me@example.com")

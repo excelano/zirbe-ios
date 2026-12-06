@@ -441,7 +441,13 @@ struct ConversationView: View {
         let messages = [newValue.context].compactMap { $0 } + newValue.conversationMessages
         stack = MessageStack.rows(messages, ownedBy: model.account.ownAddresses)
         if DemoMode.senderPanel != nil, senderPanel == nil, let row = stack.first(where: { !$0.isOwn }), let from = row.message.from {
-            senderPanel = SenderPanelRequest(messageID: row.id, accountID: model.account.id, from: from, own: row.isOwn)
+            senderPanel = SenderPanelRequest(
+                messageID: row.id,
+                accountID: model.account.id,
+                from: from,
+                own: row.isOwn,
+                answeredIn: row.id == newValue.context?.id ? newValue.id : nil
+            )
         }
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
@@ -624,7 +630,15 @@ struct ConversationView: View {
             address: row.shownAddress,
             notes: judged == nil ? [] : row.notes.notes(first: trust.isFirst(messageID: row.id, accountID: accountID) ?? false),
             open: row.message.from.map { from in
-                { senderPanel = SenderPanelRequest(messageID: row.id, accountID: accountID, from: from, own: row.isOwn) }
+                {
+                    senderPanel = SenderPanelRequest(
+                        messageID: row.id,
+                        accountID: accountID,
+                        from: from,
+                        own: row.isOwn,
+                        answeredIn: row.id == thread.context?.id ? thread.id : nil
+                    )
+                }
             }
         )
     }
