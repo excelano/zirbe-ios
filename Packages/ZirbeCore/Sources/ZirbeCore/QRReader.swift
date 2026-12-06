@@ -27,7 +27,11 @@ public enum QRReader {
     }
 
     public static func links(inPage pdf: Data) async -> [String] {
-        await Task.detached(priority: .utility) { links(readingPage: pdf) }.value
+        await links(inPage: pdf, budget: scanPixels)
+    }
+
+    static func links(inPage pdf: Data, budget: Int) async -> [String] {
+        await Task.detached(priority: .utility) { links(readingPage: pdf, budget: budget) }.value
     }
 
     public static func codes(in email: WebViewBody) async -> [ImageCodes] {
@@ -83,11 +87,11 @@ public enum QRReader {
         return qrLinks(ordered(found(in: flat)))
     }
 
-    private static func links(readingPage pdf: Data) -> [String] {
+    private static func links(readingPage pdf: Data, budget: Int) -> [String] {
         guard let provider = CGDataProvider(data: pdf as CFData), let document = CGPDFDocument(provider) else { return [] }
         var found: [Found] = []
         var top = 0
-        var budget = scanPixels
+        var budget = budget
         for number in 1...max(document.numberOfPages, 1) {
             guard let page = document.page(at: number) else { continue }
             let box = page.getBoxRect(.mediaBox)
@@ -95,9 +99,11 @@ public enum QRReader {
             let width = Int((box.width * scale).rounded(.up))
             let height = Int((box.height * scale).rounded(.up))
             var tileTop = 0
+            var readTo = 0
             while tileTop < height, budget > 0 {
                 let tileHeight = min(tileHeight, height - tileTop)
-                budget -= width * tileHeight
+                budget -= width * (tileTop + tileHeight - readTo)
+                readTo = tileTop + tileHeight
                 let tile = onWhite(width: width, height: tileHeight) { context in
                     context.translateBy(x: 0, y: CGFloat(tileHeight - height + tileTop))
                     context.scaleBy(x: scale, y: scale)

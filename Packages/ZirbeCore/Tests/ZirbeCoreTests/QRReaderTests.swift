@@ -166,9 +166,7 @@ final class QRReaderTests: XCTestCase {
         XCTAssertLessThan(longest * 4, took, "the main actor waited through most of the read")
     }
 
-    func testCodesOnALongPageAreFoundInOrderWhereverTheyAre() async throws {
-        let width = 400.0
-        let height = 6000.0
+    private func pdfPage(width: Double, height: Double, codes: [(text: String, top: Double, side: Double)]) throws -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: width, height: height)
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))
@@ -177,13 +175,37 @@ final class QRReaderTests: XCTestCase {
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(box)
         context.interpolationQuality = .none
-        context.draw(try code("https://bottom.example/b"), in: CGRect(x: 100, y: 100, width: 200, height: 200))
-        context.draw(try code("https://top.example/a"), in: CGRect(x: 100, y: height - 300, width: 200, height: 200))
-        context.draw(try code("https://middle.example/m"), in: CGRect(x: 150, y: height / 2 - 400, width: 120, height: 120))
+        for (text, top, side) in codes {
+            context.draw(try code(text), in: CGRect(x: (width - side) / 2, y: height - top - side, width: side, height: side))
+        }
         context.endPDFPage()
         context.closePDF()
-        let links = await QRReader.links(inPage: data as Data)
+        return data as Data
+    }
+
+    func testCodesOnALongPageAreFoundInOrderWhereverTheyAre() async throws {
+        let page = try pdfPage(width: 400, height: 6000, codes: [
+            ("https://bottom.example/b", 5700, 200),
+            ("https://top.example/a", 100, 200),
+            ("https://middle.example/m", 3280, 120),
+        ])
+        let links = await QRReader.links(inPage: page)
         XCTAssertEqual(links, ["https://top.example/a", "https://middle.example/m", "https://bottom.example/b"])
+    }
+
+    func testThePageBudgetCountsEachRowOnceThoughTilesOverlap() async throws {
+        let width = 400.0
+        let rows = 8000
+        let budget = Int(width * QRReader.pageScale) * rows
+        let reach = Double(rows) / QRReader.pageScale
+        let page = try pdfPage(width: width, height: reach + 1000, codes: [
+            ("https://top.example/a", 100, 200),
+            ("https://past-half.example/b", reach * 0.75, 200),
+            ("https://last.example/c", reach - 250, 200),
+            ("https://beyond.example/d", reach + 300, 200),
+        ])
+        let links = await QRReader.links(inPage: page, budget: budget)
+        XCTAssertEqual(links, ["https://top.example/a", "https://past-half.example/b", "https://last.example/c"])
     }
 }
 
