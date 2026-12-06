@@ -16,7 +16,7 @@ public final class TrustListsStore {
         didSet { save(from: oldValue) }
     }
 
-    @ObservationIgnored private let defaults: UserDefaults
+    private let defaults: UserDefaults
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -25,7 +25,7 @@ public final class TrustListsStore {
             if let saved = Self.decode(stored) {
                 lists.knownSenders = saved.knownSenders
                 lists.approvedSites = saved.approvedSites
-            } else {
+            } else if defaults.object(forKey: Self.unreadableKey) == nil {
                 defaults.set(stored, forKey: Self.unreadableKey)
             }
         }
@@ -37,8 +37,7 @@ public final class TrustListsStore {
         if favorites != Data(old.favorites.joined(separator: "\n").utf8) {
             defaults.set(String(decoding: favorites, as: UTF8.self), forKey: Self.favoritesKey)
         }
-        let saved = Self.encode(Saved(lists))
-        if saved != Self.encode(Saved(old)) {
+        if let saved = Self.encode(Saved(lists)), saved != Self.encode(Saved(old)) {
             defaults.set(String(decoding: saved, as: UTF8.self), forKey: Self.listsKey)
         }
     }
@@ -53,10 +52,10 @@ public final class TrustListsStore {
         return try? JSONDecoder().decode(Saved.self, from: data)
     }
 
-    private static func encode(_ saved: Saved) -> Data {
+    private static func encode(_ saved: Saved) -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return (try? encoder.encode(saved)) ?? Data()
+        return try? encoder.encode(saved)
     }
 
     private struct Saved: Codable {

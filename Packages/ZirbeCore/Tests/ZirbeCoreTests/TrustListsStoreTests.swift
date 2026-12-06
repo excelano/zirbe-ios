@@ -8,9 +8,15 @@ import ZirbeTrust
 @MainActor
 final class TrustListsStoreTests: XCTestCase {
     private var defaults: UserDefaults!
+    private var suite = ""
 
     override func setUp() async throws {
-        defaults = UserDefaults(suiteName: "TrustListsStoreTests-\(UUID().uuidString)")
+        suite = "TrustListsStoreTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
     }
 
     private func bytes(_ entries: [String]) -> [[UInt8]] {
@@ -113,5 +119,37 @@ final class TrustListsStoreTests: XCTestCase {
         XCTAssertTrue(store.lists.knownSenders.isEmpty)
         XCTAssertEqual(defaults.object(forKey: "settings.trustLists.unreadable") as? Int, 42)
         XCTAssertEqual(defaults.object(forKey: "settings.trustLists") as? Int, 42)
+    }
+
+    func testASecondUnreadableValueLeavesTheFirstCopyKept() {
+        defaults.set("first [", forKey: "settings.trustLists")
+        _ = TrustListsStore(defaults: defaults)
+        defaults.set("second [", forKey: "settings.trustLists")
+
+        _ = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(defaults.string(forKey: "settings.trustLists.unreadable"), "first [")
+        XCTAssertEqual(defaults.string(forKey: "settings.trustLists"), "second [")
+    }
+
+    func testAValueStoredAsDataIsRead() {
+        defaults.set(Data(#"{"known_senders":[{"entry":"pat@work.example","name":"Pat"}],"approved_sites":["example.org"]}"#.utf8), forKey: "settings.trustLists")
+
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(store.lists.knownSenders, [KnownSender(entry: "pat@work.example", name: "Pat")])
+        XCTAssertEqual(store.lists.approvedSites, ["example.org"])
+        XCTAssertNil(defaults.object(forKey: "settings.trustLists.unreadable"))
+    }
+
+    func testUnreadableDataIsKeptAsData() {
+        let unreadable = Data([0xFF, 0x00, 0x7B])
+        defaults.set(unreadable, forKey: "settings.trustLists")
+
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertTrue(store.lists.knownSenders.isEmpty)
+        XCTAssertEqual(defaults.data(forKey: "settings.trustLists.unreadable"), unreadable)
+        XCTAssertEqual(defaults.data(forKey: "settings.trustLists"), unreadable)
     }
 }
