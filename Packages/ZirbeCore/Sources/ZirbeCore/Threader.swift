@@ -20,7 +20,7 @@ import Foundation
 import ZirbeTrust
 
 public enum Threader {
-    /// Group `messages` into conversations.
+    /// Group the messages held, every copy of each, into conversations.
     ///
     /// - Parameters:
     ///   - ownAddresses: the account's addresses, lowercased. A private reply is
@@ -28,21 +28,24 @@ public enum Threader {
     ///   - mergeBySubject: when true, runs JWZ's final subject-grouping step to
     ///     also merge root threads that share a normalized subject. Off by
     ///     default; see the file note on false merges.
+    ///   - account: the account, which a list's title is judged for: a post the
+    ///     user really sent never decides it.
     /// - Returns: one `Thread` per conversation, each with its messages oldest
     ///   first. Thread order is unspecified; callers sort (typically by
     ///   `lastActivity`).
     public static func thread(
-        _ messages: [Message],
+        _ held: [Message],
         ownAddresses: Set<String> = [],
         mergeBySubject: Bool = false,
-        sentMailbox: String? = nil
+        sentMailbox: String? = nil,
+        account: TrustAccount? = nil
     ) -> [Thread] {
-        let copies = withoutDuplicates(messages, sentMailbox: sentMailbox)
-        let ids = Set(copies.compactMap(\.messageID))
-        let messages = copies.filter { message in
+        let ids = Set(held.compactMap(\.messageID))
+        let held = held.filter { message in
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
         }
-        let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages))
+        let messages = withoutDuplicates(held, sentMailbox: sentMailbox)
+        let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages), held: held)
         let listed = Set(lists.values.joined().compactMap(\.messageID))
         let forest = buildForest(rest, events: events, listed: listed)
         var roots = prune(forest, isRoot: true)
@@ -65,9 +68,31 @@ public enum Threader {
             answering.context = answered
             return answering
         }
-        let held = Set(messages.compactMap(\.messageID))
-        return joinOrphans(threads, held: held, ownAddresses: ownAddresses, sentMailbox: sentMailbox)
-            + lists.map { makeListThread(listID: $0.key, messages: $0.value, sentMailbox: sentMailbox) }
+        var heldIn: [String: [Message]] = [:]
+        var listOf: [String: String] = [:]
+        for (list, messages) in lists {
+            for message in messages {
+                if let id = message.messageID, !id.isEmpty {
+                    listOf[id] = list
+                } else {
+                    heldIn[list, default: []].append(message)
+                }
+            }
+        }
+        for message in held {
+            guard let list = message.messageID.flatMap({ listOf[$0] }) else { continue }
+            heldIn[list, default: []].append(message)
+        }
+        return joinOrphans(threads, held: Set(messages.compactMap(\.messageID)), ownAddresses: ownAddresses, sentMailbox: sentMailbox)
+            + lists.map { list, messages in
+                makeListThread(
+                    listID: list,
+                    messages: messages,
+                    held: heldIn[list] ?? [],
+                    account: account,
+                    sentMailbox: sentMailbox
+                )
+            }
     }
 
     /// The copy shown and judged: Sent, then INBOX, then the first held.
@@ -215,10 +240,11 @@ public enum Threader {
 
     private static func partitionLists(
         _ messages: [Message],
-        events: [String?]
+        events: [String?],
+        held: [Message]
     ) -> (lists: [String: [Message]], rest: [Message], restEvents: [String?]) {
         var posts: [String: String] = [:]
-        for message in messages {
+        for message in held {
             if let list = message.mailingList, let post = list.post { posts[post] = list.id }
         }
         func directList(_ message: Message) -> String? {
@@ -256,18 +282,39 @@ public enum Threader {
         return (lists, rest, restEvents)
     }
 
-    /// One conversation for one list: every message in time order, named for the
-    /// list, with the posting address left out of its members.
-    private static func makeListThread(listID: String, messages: [Message], sentMailbox: String?) -> Thread {
+    /// One conversation for one list: every message in time order, titled by
+    /// `listTitle` over every copy held, with the posting address left out of
+    /// its members.
+    private static func makeListThread(
+        listID: String,
+        messages: [Message],
+        held: [Message],
+        account: TrustAccount?,
+        sentMailbox: String?
+    ) -> Thread {
         let ordered = messages.chronological(sentMailbox: sentMailbox)
-        let list = ordered.reversed().lazy.compactMap(\.mailingList).first
+        let list = held.chronological(sentMailbox: sentMailbox).reversed().lazy.compactMap(\.mailingList).first
             ?? MailingList(id: listID, name: listID)
         var thread = makeThread(id: "list:\(listID)", messages: ordered, context: nil)
-        thread.subject = list.name
+        thread.subject = listTitle(
+            held: held.map { trustMessage($0, sentMailbox: sentMailbox) },
+            id: listID,
+            account: account ?? TrustAccount(address: "", name: "")
+        )
         if let post = list.post {
             thread.participants.removeAll { $0.address.lowercased() == post }
         }
         return thread
+    }
+
+    private static func trustMessage(_ message: Message, sentMailbox: String?) -> TrustMessage {
+        TrustMessage(
+            id: message.messageID.flatMap { $0.isEmpty ? nil : $0 },
+            from: message.from.map { TrustPerson(address: $0.address) },
+            date: message.date?.timeIntervalSince1970 ?? 0,
+            mailingList: message.mailingList.map { TrustMailingList(id: $0.id, name: $0.name, post: $0.post) },
+            inSent: message.inSent || (sentMailbox != nil && message.mailboxName == sentMailbox)
+        )
     }
 
     // MARK: - JWZ container tree

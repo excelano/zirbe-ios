@@ -262,11 +262,12 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
     @Readable var invite: Invite?
     var media: Int
     var mailboxName: String
+    var sentUID: Int64?
     /// Read so a mailing list's messages thread as one conversation.
     var mailingList: MailingList?
 
     /// The columns to select, in one place so the SQL and the decoder can't drift.
-    static let columns = "id, uid, messageID, inReplyTo, referenceIDs, subject, fromAddress, fromName, toParticipants, ccParticipants, date, flags, hasHTML, threadID, sendState, reaction, snippet, invite, media, mailboxName, mailingList"
+    static let columns = "id, uid, messageID, inReplyTo, referenceIDs, subject, fromAddress, fromName, toParticipants, ccParticipants, date, flags, hasHTML, threadID, sendState, reaction, snippet, invite, media, mailboxName, sentUID, mailingList"
 
     /// The domain message, with an empty body and no attachments. Enough to thread
     /// and to build a thread row, and never written back.
@@ -290,7 +291,8 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
             invite: invite,
             media: MessageMedia(rawValue: media),
             mailingList: mailingList,
-            mailboxName: mailboxName
+            mailboxName: mailboxName,
+            inSent: sentUID != nil
         )
     }
 }
@@ -1334,7 +1336,8 @@ public final class MailStore: @unchecked Sendable {
             let threads = Threader.thread(
                 rows.map(\.message),
                 ownAddresses: account?.ownAddresses ?? [],
-                sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID)
+                sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID),
+                account: account?.trustAccount
             )
             var snippetByMessage: [String: String] = [:]
             for row in rows where row.snippet != nil { snippetByMessage[row.id] = row.snippet }

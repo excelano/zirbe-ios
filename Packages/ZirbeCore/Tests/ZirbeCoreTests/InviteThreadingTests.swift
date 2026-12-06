@@ -240,6 +240,7 @@ final class InviteThreadingTests: XCTestCase {
         let threads = Threader.thread([second, update, stranger, first], ownAddresses: [me.address])
         let joined = threads.first { $0.id == "list:a.x.com" }
         XCTAssertEqual(Set(joined?.messages.map(\.id) ?? []), ["mid:<one>", "mid:<update>"])
+        XCTAssertEqual(joined?.subject, "a.x.com")
     }
 
     func testAnUpdatesOwnThreadDoesNotFollowItIntoTheList() {

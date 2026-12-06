@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import XCTest
+import ZirbeTrust
 @testable import ZirbeCore
 
 final class ThreaderTests: XCTestCase {
@@ -297,6 +298,79 @@ final class ThreaderTests: XCTestCase {
 
         XCTAssertEqual(shapes(threads), [["<a>", "<r>"]])
         XCTAssertEqual(threads.first?.mailingList, hiking)
+        XCTAssertEqual(threads.first?.subject, "Hiking Club")
+    }
+
+    private func listTitle(from: String, name: String, id: String) -> String? {
+        var message = msg(id: "<a>", from: from, minutes: 1)
+        message.mailingList = MailingList(id: id, name: name)
+        return Threader.thread([message], ownAddresses: [me], account: TrustAccount(address: me, name: "")).first?.subject
+    }
+
+    func testAListCallingItselfABrandIsTitledByItsSendersDomain() {
+        XCTAssertEqual(listTitle(from: "alerts@mail.evil.example", name: "DocuSign", id: "alerts.evil.example"), "evil.example")
+        XCTAssertEqual(listTitle(from: "alerts@evil.example", name: "DocuSign", id: "docusign.com"), "evil.example")
+        XCTAssertEqual(listTitle(from: "alerts@xn--bcher-kva.example", name: "DocuSign", id: "docusign.com"), "b\u{FC}cher.example")
+        XCTAssertEqual(listTitle(from: "news@docusign.com", name: "DocuSign", id: "news.docusign.com"), "DocuSign")
+    }
+
+    func testAListWithoutANameIsTitledByItsIDShownReadable() {
+        XCTAssertEqual(
+            listTitle(from: "news@xn--bcher-kva.example", name: "news.xn--bcher-kva.example", id: "news.xn--bcher-kva.example"),
+            "news.b\u{FC}cher.example"
+        )
+    }
+
+    private func posted(_ id: String, from: String, minutes: Int, name: String, list: String) -> Message {
+        var message = msg(id: id, from: from, minutes: minutes)
+        message.mailingList = MailingList(id: list, name: name, post: "list@\(list)")
+        return message
+    }
+
+    func testABrandNamedListIsJudgedByItsNewestPosterOtherThanTheUser() {
+        let other = posted("<a>", from: "ana@contoso.example", minutes: 1, name: "Outlook Users", list: "outlook.groups.example")
+        var sent = msg(id: "<b>", from: me, to: ["list@outlook.groups.example"], minutes: 2)
+        sent.mailboxName = "Sent"
+        var delivered = posted("<b>", from: me, minutes: 2, name: "Outlook Users", list: "outlook.groups.example")
+        delivered.mailboxName = "INBOX"
+
+        let threads = Threader.thread([other, sent, delivered], ownAddresses: [me], sentMailbox: "Sent",
+                                      account: TrustAccount(address: me, name: ""))
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads.first?.subject, "contoso.example")
+    }
+
+    func testABrandNamedListKeepsItsNameOnceTheBrandPostedToIt() {
+        let threads = Threader.thread([
+            posted("<a>", from: "news@microsoft.com", minutes: 1, name: "Outlook Users", list: "outlook.groups.example"),
+            posted("<b>", from: "ana@gmail.com", minutes: 2, name: "Outlook Users", list: "outlook.groups.example"),
+        ], ownAddresses: [me], account: TrustAccount(address: me, name: ""))
+
+        XCTAssertEqual(threads.map(\.subject), ["Outlook Users"])
+    }
+
+    func testANamedListWhoseSenderIsUnknownIsTitledByItsID() {
+        var message = posted("<a>", from: "x@evil.example", minutes: 1, name: "PayPal", list: "x.evil.example")
+        message.from = nil
+
+        let threads = Threader.thread([message], ownAddresses: [me], account: TrustAccount(address: me, name: ""))
+
+        XCTAssertEqual(threads.first?.subject, "x.evil.example")
+    }
+
+    func testAListKeepsItsNameWhenTheUsersSentCopyIsTheOneShown() {
+        var sent = msg(id: "<a>", from: me, to: ["hiking@example.org"], minutes: 1)
+        sent.mailboxName = "Sent"
+        var delivered = listed(sent)
+        delivered.mailboxName = "INBOX"
+
+        let threads = Threader.thread([sent, delivered], ownAddresses: [me], sentMailbox: "Sent",
+                                      account: TrustAccount(address: me, name: ""))
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads.first?.messages.first?.mailboxName, "Sent")
+        XCTAssertEqual(threads.first?.subject, "Hiking Club")
     }
 
     func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {
