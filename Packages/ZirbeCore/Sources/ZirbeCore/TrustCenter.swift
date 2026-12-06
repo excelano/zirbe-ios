@@ -42,6 +42,7 @@ public final class TrustCenter {
     private var threads: [ThreadKey: JudgedThread] = [:]
     private var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
     private var posts: [ThreadKey: [SenderWarning]] = [:]
+    private var judgedAccounts: Set<String> = []
 
     @ObservationIgnored private let readLimit: Duration
     @ObservationIgnored private var accounts: [Account] = []
@@ -77,6 +78,18 @@ public final class TrustCenter {
 
     public func judged(_ key: ThreadKey, holding signature: ThreadSignature?) -> (known: Bool, warned: Bool)? {
         current(key, holding: signature).map { (known: $0.known, warned: $0.warned) }
+    }
+
+    public func hasJudged(accountID: String) -> Bool {
+        judgedAccounts.contains(accountID)
+    }
+
+    public func placement(_ summary: ThreadSummary) -> Bool? {
+        placement(summary.key)
+    }
+
+    public func placement(_ key: ThreadKey) -> Bool? {
+        threads[key]?.known
     }
 
     public func stranger(_ summary: ThreadSummary) -> String? {
@@ -175,6 +188,9 @@ public final class TrustCenter {
             needsFacts = true
         }
         facts = result.facts
+        if fetches {
+            judgedAccounts.formUnion(input.accounts.map(\.id))
+        }
         trust = result.trust
         judgment = result.judgment
         threads = result.threads

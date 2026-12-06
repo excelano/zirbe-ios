@@ -420,4 +420,24 @@ final class TrustCenterTests: XCTestCase {
         await set([conversation("t1", [opening, ana, bo, mine, later]), conversation("t2", [note])], work)
         XCTAssertNil(center.stranger(key("t1"), holding: held[key("t1")]))
     }
+
+    func testAConversationThatGainedMailKeepsItsPlacementButNothingElse() async {
+        let reply = sent(to: "billing@vendor.example", subject: "Re: Invoice", daysAgo: 0, row: "mid:<r@x>")
+        let hello = replyFrom("dee@friend.example", subject: "Hello", daysAgo: 0, row: "mid:<h@x>")
+        await set([conversation("t1", invoice.messages + [reply])], work)
+        XCTAssertFalse(center.hasJudged(accountID: work.id))
+        XCTAssertNil(center.placement(key("t1")))
+
+        await judge([work])
+        XCTAssertTrue(center.hasJudged(accountID: work.id))
+        XCTAssertFalse(center.hasJudged(accountID: home.id))
+        XCTAssertEqual(center.placement(key("t1")), true)
+
+        let later = replyFrom("billing@vendor.example", subject: "Re: Invoice", daysAgo: 0, row: "mid:<l@x>")
+        await set([conversation("t1", invoice.messages + [reply, later]), conversation("t2", [hello])], work)
+        XCTAssertNil(judged("t1"))
+        XCTAssertNil(center.stranger(key("t1"), holding: held[key("t1")]))
+        XCTAssertEqual(center.placement(key("t1")), true)
+        XCTAssertNil(center.placement(key("t2")))
+    }
 }

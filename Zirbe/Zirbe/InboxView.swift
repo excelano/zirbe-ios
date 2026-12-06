@@ -24,12 +24,7 @@ struct InboxView: View {
     @Environment(TrustListsStore.self) private var trustLists
     @AppStorage(SettingsKeys.showAllSenders) private var showAllSenders = false
     @State private var isComposing = false
-    private struct BlockRequest {
-    let summary: ThreadSummary
-    let sender: Participant
-}
-
-/// A saved draft loaded for editing, presented as the prefilled composer.
+    /// A saved draft loaded for editing, presented as the prefilled composer.
     /// Held as an Identifiable request so `.sheet(item:)` drives it.
     @State private var draftEditRequest: DraftEditRequest?
     /// True while a tapped draft's contents are being fetched, before its
@@ -58,6 +53,7 @@ struct InboxView: View {
     @State private var isSearchingServer = false
     @State private var serverSearchFailed = false
     @State private var knowing: ThreadSummary?
+    @State private var refusal: Broad?
     @State private var blocking: BlockRequest?
 
     private var isSelecting: Bool { editMode == .active }
@@ -94,14 +90,20 @@ struct InboxView: View {
     /// Known or Unknown choice, keeping the conversation open beside the list.
     private var visibleSummaries: [ThreadSummary] {
         if isSearching { return searchResults }
-        return scope.summaries.filter { summary in
-            (filter.includes(summary) && senderView.shows(trust.judged(summary), together: showAllSenders, searching: false))
-                || isOpened(summary)
-        }
+        return split?.shown ?? []
     }
 
-    private var unknownTally: (conversations: Int, unread: Int) {
-        SenderView.unknownTally(in: scope.summaries, filter: filter) { trust.judged($0) }
+    /// Nil while the trust rules have not yet judged every account in the
+    /// scope, when the list shows that it is loading.
+    private var split: SenderSplit? {
+        SenderSplit.of(
+            scope.summaries,
+            in: senderView,
+            filter: filter,
+            together: showAllSenders,
+            judged: scope.models.allSatisfy { trust.hasJudged(accountID: $0.account.id) },
+            keeping: openedThread?.wrappedValue?.key
+        ) { trust.placement($0) }
     }
 
     private var offersSenderViews: Bool {
@@ -172,100 +174,109 @@ struct InboxView: View {
             } message: { _ in
                 Text("Their mail moves to Junk and future mail is kept out. Unblock anytime in Settings.")
             }
+            .alert(
+                "Not added to Known senders",
+                isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+                presenting: refusal
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { refusal in
+                Text(refusal.reason)
+            }
     }
 
     var body: some View {
         senderDialogs(conversationList)
-        .onChange(of: senderView) { _, view in show(view) }
-        .onChange(of: openedThread?.wrappedValue?.key) { _, key in follow(key) }
-        .environment(\.editMode, $editMode)
-        .navigationBarTitleDisplayMode(.inline)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
-        .toolbar { toolbarContent }
-        .searchable(text: $searchText, prompt: "Search chats")
-        #if DEBUG
-        // Demo/screenshot capture: pre-fill the search field so the results
-        // screen can be grabbed without typing.
-        .task {
-            if let query = DemoMode.searchQuery, searchText.isEmpty { searchText = query }
-            if DemoMode.opensSettings { showingSettings = true }
-            if DemoMode.opensUnknown { senderView = .unknown }
-            if let subject = DemoMode.knowSubject {
-                for _ in 0..<50 {
-                    let found = scope.summaries.first { $0.subject.localizedCaseInsensitiveContains(subject) }
-                    if let found, trust.judged(found) != nil {
-                        knowing = found
-                        break
+            .onChange(of: senderView) { _, view in show(view) }
+            .onChange(of: openedThread?.wrappedValue?.key) { _, key in follow(key) }
+            .environment(\.editMode, $editMode)
+            .navigationBarTitleDisplayMode(.inline)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+            .toolbar { toolbarContent }
+            .searchable(text: $searchText, prompt: "Search chats")
+            #if DEBUG
+            // Demo/screenshot capture: pre-fill the search field so the results
+            // screen can be grabbed without typing.
+            .task {
+                if let query = DemoMode.searchQuery, searchText.isEmpty { searchText = query }
+                if DemoMode.opensSettings { showingSettings = true }
+                if DemoMode.opensUnknown { senderView = .unknown }
+                if let subject = DemoMode.knowSubject {
+                    for _ in 0..<50 {
+                        let found = scope.summaries.first { $0.subject.localizedCaseInsensitiveContains(subject) }
+                        if let found, trust.judged(found) != nil {
+                            knowing = found
+                            break
+                        }
+                        try? await Task.sleep(for: .milliseconds(200))
                     }
-                    try? await Task.sleep(for: .milliseconds(200))
                 }
             }
-        }
-        #endif
-        .sheet(isPresented: $isComposing) {
-            ComposeView(model: accountModel ?? session.model ?? scope.models[0], accounts: session.models) { account in
-                session.noteSent(from: account.id)
+            #endif
+            .sheet(isPresented: $isComposing) {
+                ComposeView(model: accountModel ?? session.model ?? scope.models[0], accounts: session.models) { account in
+                    session.noteSent(from: account.id)
+                }
             }
-        }
-        .sheet(item: $draftEditRequest) { request in
-            ComposeView(model: request.model, editing: request.edit)
-        }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView(session: session, onRemoveAccount: onRemoveAccount)
-        }
-        .sheet(isPresented: $showingMailboxes) {
-            MailboxesView(model: accountModel ?? session.model ?? scope.models[0], mode: .browse, session: session)
-        }
-        .sheet(item: $moveRequest) { request in
-            MailboxesView(
-                model: request.model,
-                mode: .move(threadIDs: request.summaries.map(\.id)),
-                onMoved: { close(request.summaries) }
-            )
-        }
-        .overlay { emptyState }
-        .overlay {
-            if openingDraft {
-                ProgressView("Opening Draft…")
-                    .padding(20)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .sheet(item: $draftEditRequest) { request in
+                ComposeView(model: request.model, editing: request.edit)
             }
-        }
-        .refreshable { await scope.refresh() }
-        .task {
-            await scope.loadCached()
-            if !scope.hasSynced {
-                await scope.refresh()
+            .sheet(isPresented: $showingSettings) {
+                SettingsView(session: session, onRemoveAccount: onRemoveAccount)
             }
-            // The first foreground doesn't fire `onChange(of: scenePhase)`, so
-            // start the live watch here; later background/foreground transitions
-            // are handled below.
-            scope.startLiveRefresh()
-        }
-        .task(id: searchText) { await runSearch() }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .active:
-                // Returning to the foreground: catch up on anything missed while
-                // the watch was paused, then resume it.
-                Task {
+            .sheet(isPresented: $showingMailboxes) {
+                MailboxesView(model: accountModel ?? session.model ?? scope.models[0], mode: .browse, session: session)
+            }
+            .sheet(item: $moveRequest) { request in
+                MailboxesView(
+                    model: request.model,
+                    mode: .move(threadIDs: request.summaries.map(\.id)),
+                    onMoved: { close(request.summaries) }
+                )
+            }
+            .overlay { emptyState }
+            .overlay {
+                if openingDraft {
+                    ProgressView("Opening Draft…")
+                        .padding(20)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .refreshable { await scope.refresh() }
+            .task {
+                await scope.loadCached()
+                if !scope.hasSynced {
                     await scope.refresh()
-                    scope.startLiveRefresh()
                 }
-            case .background:
-                // No foreground connection in the background, so end the live
-                // watch and hand off to the background poll: queue a refresh
-                // request iOS can run while we're suspended. `.inactive` is a
-                // brief transitional state and is left alone to avoid needless
-                // connection churn.
-                Task { await scope.stopLiveRefresh() }
-                BackgroundRefreshScheduler.schedule()
-            case .inactive:
-                break
-            @unknown default:
-                break
+                // The first foreground doesn't fire `onChange(of: scenePhase)`, so
+                // start the live watch here; later background/foreground transitions
+                // are handled below.
+                scope.startLiveRefresh()
             }
-        }
+            .task(id: searchText) { await runSearch() }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .active:
+                    // Returning to the foreground: catch up on anything missed while
+                    // the watch was paused, then resume it.
+                    Task {
+                        await scope.refresh()
+                        scope.startLiveRefresh()
+                    }
+                case .background:
+                    // No foreground connection in the background, so end the live
+                    // watch and hand off to the background poll: queue a refresh
+                    // request iOS can run while we're suspended. `.inactive` is a
+                    // brief transitional state and is left alone to avoid needless
+                    // connection churn.
+                    Task { await scope.stopLiveRefresh() }
+                    BackgroundRefreshScheduler.schedule()
+                case .inactive:
+                    break
+                @unknown default:
+                    break
+                }
+            }
     }
 
     /// Whether the Drafts folder is on screen, where a tapped row resumes editing
@@ -303,7 +314,7 @@ struct InboxView: View {
     }
 
     private var senderViewPicker: some View {
-        let unread = unknownTally.unread
+        let unread = split?.unknownUnread ?? 0
         return Picker("Senders", selection: $senderView) {
             Text("Known").tag(SenderView.known)
             Text(unread == 0 ? "Unknown" : "Unknown (\(unread))").tag(SenderView.unknown)
@@ -315,7 +326,7 @@ struct InboxView: View {
     }
 
     private func stranger(of summary: ThreadSummary) -> Participant? {
-        guard trust.judged(summary)?.known != true,
+        guard trust.placement(summary) != true,
               let address = trust.stranger(summary) ?? scope.model(for: summary).flatMap({ summary.blockableSender(as: $0.account)?.address })
         else { return nil }
         return summary.participants.first { $0.address.caseInsensitiveCompare(address) == .orderedSame } ?? Participant(address: address)
@@ -328,7 +339,11 @@ struct InboxView: View {
     }
 
     private func know(_ entry: String) {
-        try? trustLists.lists.know(entry)
+        do {
+            try trustLists.lists.know(entry)
+        } catch {
+            refusal = error
+        }
     }
 
     private func refusals(for summary: ThreadSummary) -> String? {
@@ -338,7 +353,7 @@ struct InboxView: View {
     }
 
     private func show(_ view: SenderView) {
-        let hidden = { (summary: ThreadSummary) in SenderView.of(trust.judged(summary)) != view && !showAllSenders }
+        let hidden = { (summary: ThreadSummary) in SenderView.of(trust.placement(summary)) != view && !showAllSenders }
         if let openedThread, let opened = openedThread.wrappedValue, hidden(opened) {
             openedThread.wrappedValue = nil
             selection.removeAll()
@@ -350,7 +365,8 @@ struct InboxView: View {
     private func follow(_ key: ThreadKey?) {
         guard !showAllSenders, let key,
               let summary = scope.summaries.first(where: { $0.key == key }) else { return }
-        let view = SenderView.of(trust.judged(summary))
+        guard trust.hasJudged(accountID: summary.accountID) else { return }
+        let view = SenderView.of(trust.placement(summary))
         if view != senderView { senderView = view }
     }
 
@@ -624,6 +640,8 @@ struct InboxView: View {
                     description: Text(scope.errorMessage ?? "Pull down to refresh.")
                 )
             }
+        } else if split == nil {
+            ProgressView()
         } else if visibleSummaries.isEmpty {
             if inKnownView {
                 ContentUnavailableView(
@@ -648,7 +666,7 @@ struct InboxView: View {
     }
 
     private var knownEmptyDescription: String? {
-        let parts = [filter.emptyDescription, unknownTally.conversations > 0 ? "Some are in Unknown." : nil].compactMap { $0 }
+        let parts = [filter.emptyDescription, (split?.unknownConversations ?? 0) > 0 ? "Some are in Unknown." : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
@@ -714,6 +732,11 @@ private struct DraftEditRequest: Identifiable {
     let id = UUID()
     let model: InboxModel
     let edit: DraftEdit
+}
+
+private struct BlockRequest {
+    let summary: ThreadSummary
+    let sender: Participant
 }
 
 /// The swipe actions on an inbox row: trash trailing; read/unread toggle (full

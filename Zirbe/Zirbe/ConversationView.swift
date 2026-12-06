@@ -198,6 +198,7 @@ struct ConversationView: View {
                 notifyLabel: blockableSender?.shown(in: trust),
                 notifiesAboutSender: blockableSender.map { trustLists.lists.isFavorite($0.address) } ?? false,
                 notifyRefusal: blockableSender.flatMap(favoriteRefusal),
+                notifyWaits: thread == nil && trust.judged(summary) == nil,
                 onToggleNotifyAboutSender: {
                     guard let address = blockableSender?.address else { return }
                     if trustLists.lists.isFavoriteEntry(address) {
@@ -828,8 +829,15 @@ struct ConversationView: View {
     }
 
     private func favoriteRefusal(for sender: Participant) -> String? {
-        let mail = thread?.messages.filter { $0.from?.address.caseInsensitiveCompare(sender.address) == .orderedSame } ?? []
-        let judged = thread != nil && mail.allSatisfy { trust.warnings(messageID: $0.id, accountID: model.account.id) != nil }
+        let judged: Bool
+        if let thread {
+            judged = thread.messages
+                .filter { $0.from?.address.caseInsensitiveCompare(sender.address) == .orderedSame }
+                .allSatisfy { trust.warnings(messageID: $0.id, accountID: model.account.id) != nil }
+        } else {
+            guard trust.judged(summary) != nil else { return nil }
+            judged = true
+        }
         return SenderOffers.favoriteRefusal(
             sender.address,
             lists: trustLists.lists,
@@ -973,6 +981,7 @@ private struct ConversationTopBar: View {
     let notifyLabel: String?
     let notifiesAboutSender: Bool
     let notifyRefusal: String?
+    let notifyWaits: Bool
     let onToggleNotifyAboutSender: () -> Void
     let onUnsubscribe: (() -> Void)?
 
@@ -1055,7 +1064,7 @@ private struct ConversationTopBar: View {
                         }
                         Image(systemName: notifiesAboutSender ? "star.slash" : "star")
                     }
-                    .disabled(notifyRefusal != nil)
+                    .disabled(notifyRefusal != nil || notifyWaits)
                 }
                 if let onUnsubscribe {
                     Button(action: onUnsubscribe) {

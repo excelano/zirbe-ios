@@ -168,11 +168,6 @@ private struct UnreadProbe: Decodable, FetchableRecord {
     var flags: [Flag]
 }
 
-private struct ThreadUnreadProbe: Decodable, FetchableRecord {
-    var threadID: String
-    var flags: [Flag]
-}
-
 /// The columns a notification and the app badge judge an inbox message by,
 /// leaving out the body and the participant and attachment blobs.
 private struct ArrivalProbe: Decodable, FetchableRecord {
@@ -1545,14 +1540,15 @@ public final class MailStore: @unchecked Sendable {
     }
 
     private static func unreadByThread(in db: Database, accountID: String) throws -> [String: Int] {
-        let rows = try ThreadUnreadProbe.fetchAll(
-            db,
-            sql: "SELECT threadID, flags FROM message WHERE accountID = ? AND threadID IS NOT NULL AND reaction IS NULL",
-            arguments: [accountID]
-        )
         var counts: [String: Int] = [:]
-        for row in rows where !row.flags.contains(.seen) {
-            counts[row.threadID, default: 0] += 1
+        let rows = try Row.fetchCursor(db, sql: """
+            SELECT threadID, COUNT(*) FROM message
+            WHERE accountID = ? AND threadID IS NOT NULL AND reaction IS NULL
+            AND NOT EXISTS (SELECT 1 FROM json_each(message.flags) WHERE json_extract(value, '$.seen') IS NOT NULL)
+            GROUP BY threadID
+            """, arguments: [accountID])
+        while let row = try rows.next() {
+            counts[row[0]] = row[1]
         }
         return counts
     }

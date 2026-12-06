@@ -5,8 +5,6 @@ import XCTest
 @testable import ZirbeCore
 
 final class SenderViewTests: XCTestCase {
-    private typealias Judged = (known: Bool, warned: Bool)
-
     private func summary(_ id: String, unread: Int = 0, media: MessageMedia = []) -> ThreadSummary {
         ThreadSummary(
             id: id, accountID: "me@example.com", subject: id, participants: [], lastActivity: nil,
@@ -14,17 +12,14 @@ final class SenderViewTests: XCTestCase {
         )
     }
 
-    private let known: Judged = (known: true, warned: false)
-    private let stranger: Judged = (known: false, warned: false)
-    private let warned: Judged = (known: false, warned: true)
+    private let known: Bool? = true
+    private let stranger: Bool? = false
 
     func testKnownShowsKnownConversationsAndUnknownTheRest() {
         XCTAssertTrue(SenderView.known.shows(known, together: false, searching: false))
         XCTAssertFalse(SenderView.unknown.shows(known, together: false, searching: false))
         XCTAssertTrue(SenderView.unknown.shows(stranger, together: false, searching: false))
         XCTAssertFalse(SenderView.known.shows(stranger, together: false, searching: false))
-        XCTAssertTrue(SenderView.unknown.shows(warned, together: false, searching: false))
-        XCTAssertFalse(SenderView.known.shows(warned, together: false, searching: false))
     }
 
     func testAConversationNotJudgedYetIsInUnknownAlone() {
@@ -35,19 +30,23 @@ final class SenderViewTests: XCTestCase {
 
     func testAllSendersTogetherOrASearchShowsEverythingInBothViews() {
         for view in [SenderView.known, .unknown] {
-            for judged in [known, stranger, warned, nil] as [Judged?] {
+            for judged in [known, stranger, nil] {
                 XCTAssertTrue(view.shows(judged, together: true, searching: false))
                 XCTAssertTrue(view.shows(judged, together: false, searching: true))
             }
         }
     }
 
+    private func split(_ summaries: [ThreadSummary], filter: InboxFilter, _ placed: [String: Bool]) -> SenderSplit? {
+        SenderSplit.of(summaries, in: .known, filter: filter, together: false, judged: true, keeping: nil) { placed[$0.id] }
+    }
+
     func testUnknownCountsTheUnreadMessagesOfUnknownConversations() {
         let summaries = [summary("ana", unread: 2), summary("bo", unread: 3), summary("cy"), summary("dee", unread: 1)]
-        let judgments: [String: Judged] = ["ana": known, "bo": stranger, "cy": stranger]
-        let tally = SenderView.unknownTally(in: summaries, filter: .all) { judgments[$0.id] }
-        XCTAssertEqual(tally.unread, 4)
-        XCTAssertEqual(tally.conversations, 3)
+        let tally = split(summaries, filter: .all, ["ana": true, "bo": false, "cy": false])
+        XCTAssertEqual(tally?.unknownUnread, 4)
+        XCTAssertEqual(tally?.unknownConversations, 3)
+        XCTAssertEqual(tally?.shown.map(\.id), ["ana"])
     }
 
     func testUnknownCountsOnlyConversationsThatPassTheFilter() {
@@ -57,19 +56,44 @@ final class SenderViewTests: XCTestCase {
             summary("read", media: .audio),
             summary("known memo", unread: 7, media: .audio),
         ]
-        let judgments: [String: Judged] = ["memo": stranger, "clip": warned, "read": stranger, "known memo": known]
-        let judged = { (summary: ThreadSummary) in judgments[summary.id] }
+        let placed = ["memo": false, "clip": false, "read": false, "known memo": true]
 
-        let voice = SenderView.unknownTally(in: summaries, filter: .voice, judged: judged)
-        XCTAssertEqual(voice.unread, 2)
-        XCTAssertEqual(voice.conversations, 2)
+        let voice = split(summaries, filter: .voice, placed)
+        XCTAssertEqual(voice?.unknownUnread, 2)
+        XCTAssertEqual(voice?.unknownConversations, 2)
+        XCTAssertEqual(voice?.shown.map(\.id), ["known memo"])
 
-        let unread = SenderView.unknownTally(in: summaries, filter: .unread, judged: judged)
-        XCTAssertEqual(unread.unread, 7)
-        XCTAssertEqual(unread.conversations, 2)
+        let unread = split(summaries, filter: .unread, placed)
+        XCTAssertEqual(unread?.unknownUnread, 7)
+        XCTAssertEqual(unread?.unknownConversations, 2)
 
-        let none = SenderView.unknownTally(in: [summaries[3]], filter: .all, judged: judged)
-        XCTAssertEqual(none.unread, 0)
-        XCTAssertEqual(none.conversations, 0)
+        let none = split([summaries[3]], filter: .all, placed)
+        XCTAssertEqual(none?.unknownUnread, 0)
+        XCTAssertEqual(none?.unknownConversations, 0)
+    }
+
+    func testTheSplitIsLoadingUntilEveryAccountOfTheScopeIsJudged() {
+        let summaries = [summary("ana", unread: 2), summary("bo", unread: 3)]
+        let placed: [String: Bool] = ["ana": true]
+        let loading = SenderSplit.of(summaries, in: .known, filter: .all, together: false, judged: false, keeping: nil) { placed[$0.id] }
+        XCTAssertNil(loading)
+
+        let split = SenderSplit.of(summaries, in: .known, filter: .all, together: false, judged: true, keeping: nil) { placed[$0.id] }
+        XCTAssertEqual(split?.shown.map(\.id), ["ana"])
+        XCTAssertEqual(split?.unknownUnread, 3)
+        XCTAssertEqual(split?.unknownConversations, 1)
+    }
+
+    func testTogetherNeedsNoJudgmentToListEverything() {
+        let summaries = [summary("ana", unread: 2), summary("bo")]
+        let split = SenderSplit.of(summaries, in: .known, filter: .unread, together: true, judged: false, keeping: nil) { _ in nil }
+        XCTAssertEqual(split?.shown.map(\.id), ["ana"])
+    }
+
+    func testTheSplitKeepsTheOpenConversationInEitherView() {
+        let summaries = [summary("ana"), summary("bo")]
+        let placed: [String: Bool] = ["ana": true, "bo": false]
+        let split = SenderSplit.of(summaries, in: .known, filter: .unread, together: false, judged: true, keeping: summaries[1].key) { placed[$0.id] }
+        XCTAssertEqual(split?.shown.map(\.id), ["bo"])
     }
 }
