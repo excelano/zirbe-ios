@@ -20,6 +20,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../ZirbeMail"),
+        .package(path: "../ZirbeTrust"),
         // A dependency's exact pin applies only when that package is the root, so the root repeats it: see ZirbeMail/Package.swift.
         .package(url: "https://github.com/apple/swift-nio-imap", exact: "0.3.0"),
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
@@ -34,6 +35,7 @@ let package = Package(
                 .product(name: "ZirbeMail", package: "ZirbeMail"),
                 .product(name: "GRDB", package: "GRDB.swift"),
                 .product(name: "Klartext", package: "klartext"),
+                .product(name: "ZirbeTrust", package: "ZirbeTrust"),
             ]
         ),
         // macOS-only example: fetch a real INBOX, store it, and print the
@@ -53,6 +55,7 @@ let package = Package(
                 "ZirbeCore",
                 // The fake transports conform to ZirbeMail's protocols directly.
                 .product(name: "ZirbeMail", package: "ZirbeMail"),
+                .product(name: "ZirbeTrust", package: "ZirbeTrust"),
             ],
             // Real, redacted invites for the iCalendar parser.
             resources: [.copy("Fixtures")]

@@ -1,0 +1,117 @@
+// Author: David M. Anderson
+// Built with AI assistance (Claude, Anthropic)
+
+import XCTest
+import ZirbeTrust
+@testable import ZirbeCore
+
+@MainActor
+final class TrustListsStoreTests: XCTestCase {
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        defaults = UserDefaults(suiteName: "TrustListsStoreTests-\(UUID().uuidString)")
+    }
+
+    private func bytes(_ entries: [String]) -> [[UInt8]] {
+        entries.map { Array($0.utf8) }
+    }
+
+    func testOldFavoritesLoadUnchangedAndLoadingWritesNothing() {
+        defaults.set("zeta.example\nmom@family.example\n\nnews.example", forKey: "settings.notifyFavorites")
+
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(bytes(store.lists.favorites), bytes(["zeta.example", "mom@family.example", "news.example"]))
+        XCTAssertTrue(store.lists.knownSenders.isEmpty)
+        XCTAssertTrue(store.lists.approvedSites.isEmpty)
+        XCTAssertEqual(defaults.string(forKey: "settings.notifyFavorites"), "zeta.example\nmom@family.example\n\nnews.example")
+        XCTAssertNil(defaults.object(forKey: "settings.trustLists"))
+    }
+
+    func testAnEmptyValueStartsEmpty() {
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertTrue(store.lists.knownSenders.isEmpty)
+        XCTAssertTrue(store.lists.favorites.isEmpty)
+        XCTAssertTrue(store.lists.approvedSites.isEmpty)
+        XCTAssertNil(defaults.object(forKey: "settings.trustLists"))
+        XCTAssertNil(defaults.object(forKey: "settings.notifyFavorites"))
+        XCTAssertNil(defaults.object(forKey: "settings.trustLists.unreadable"))
+    }
+
+    func testARoundTripLosesNothing() throws {
+        let store = TrustListsStore(defaults: defaults)
+        try store.lists.know("pat@work.example")
+        store.lists.acceptName(address: "kim@home.example", name: "Kim Müller")
+        try store.lists.know("bank.example")
+        try store.lists.favor("mom@family.example")
+        try store.lists.favor("news.example")
+        try store.lists.approve("https://docs.example.org/page")
+        try store.lists.approve("bücher.example")
+
+        let reloaded = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(reloaded.lists.knownSenders.map(\.entry), store.lists.knownSenders.map(\.entry))
+        XCTAssertEqual(reloaded.lists.knownSenders.map { $0.name.map { Array($0.utf8) } }, store.lists.knownSenders.map { $0.name.map { Array($0.utf8) } })
+        XCTAssertEqual(reloaded.lists.knownSenders.first { $0.entry == "kim@home.example" }?.name, "Kim Müller")
+        XCTAssertEqual(bytes(reloaded.lists.favorites), bytes(store.lists.favorites))
+        XCTAssertEqual(bytes(reloaded.lists.approvedSites), bytes(store.lists.approvedSites))
+        XCTAssertEqual(reloaded.lists.knownSenders.count, 3)
+        XCTAssertEqual(reloaded.lists.favorites.count, 2)
+        XCTAssertEqual(reloaded.lists.approvedSites.count, 2)
+    }
+
+    func testFavoritesAreSavedOnlyUnderTheirOldKey() throws {
+        let store = TrustListsStore(defaults: defaults)
+        try store.lists.favor("mom@family.example")
+        try store.lists.favor("news.example")
+        try store.lists.know("pat@work.example")
+
+        XCTAssertEqual(SenderList.entries(defaults.string(forKey: "settings.notifyFavorites") ?? ""), store.lists.favorites)
+        let saved = try XCTUnwrap(defaults.string(forKey: "settings.trustLists"))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(saved.utf8)) as? [String: Any])
+        XCTAssertNil(object["favorites"])
+        XCTAssertNotNil(object["known_senders"])
+        XCTAssertNotNil(object["approved_sites"])
+    }
+
+    func testAChangeToOneListLeavesTheOthersStoredValueAlone() throws {
+        defaults.set("zeta.example\nalpha.example", forKey: "settings.notifyFavorites")
+
+        let store = TrustListsStore(defaults: defaults)
+        try store.lists.know("pat@work.example")
+
+        XCTAssertEqual(defaults.string(forKey: "settings.notifyFavorites"), "zeta.example\nalpha.example")
+    }
+
+    func testAnUnreadableValueIsKeptAndNeverOverwrittenWithEmptyLists() throws {
+        defaults.set("{\"known_senders\": [", forKey: "settings.trustLists")
+        defaults.set("mom@family.example", forKey: "settings.notifyFavorites")
+
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertTrue(store.lists.knownSenders.isEmpty)
+        XCTAssertTrue(store.lists.approvedSites.isEmpty)
+        XCTAssertEqual(store.lists.favorites, ["mom@family.example"])
+        XCTAssertEqual(defaults.string(forKey: "settings.trustLists"), "{\"known_senders\": [")
+        XCTAssertEqual(defaults.string(forKey: "settings.trustLists.unreadable"), "{\"known_senders\": [")
+
+        try store.lists.favor("news.example")
+        XCTAssertEqual(defaults.string(forKey: "settings.trustLists"), "{\"known_senders\": [")
+
+        try store.lists.know("pat@work.example")
+        XCTAssertEqual(defaults.string(forKey: "settings.trustLists.unreadable"), "{\"known_senders\": [")
+        XCTAssertEqual(TrustListsStore(defaults: defaults).lists.knownSenders.map(\.entry), ["pat@work.example"])
+    }
+
+    func testAValueOfTheWrongTypeIsKeptAsUnreadable() {
+        defaults.set(42, forKey: "settings.trustLists")
+
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertTrue(store.lists.knownSenders.isEmpty)
+        XCTAssertEqual(defaults.object(forKey: "settings.trustLists.unreadable") as? Int, 42)
+        XCTAssertEqual(defaults.object(forKey: "settings.trustLists") as? Int, 42)
+    }
+}
