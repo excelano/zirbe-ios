@@ -25,7 +25,7 @@ enum PageImages {
         var found: [String] = []
         for match in imageSource.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             let value = (1...3).lazy.compactMap { Range(match.range(at: $0), in: html) }.first.map { String(html[$0]) }
-            guard let source = value?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty,
+            guard let source = value.map(decoded)?.trimmingCharacters(in: .whitespacesAndNewlines), !source.isEmpty,
                   !found.contains(source) else { continue }
             found.append(source)
         }
@@ -44,6 +44,37 @@ enum PageImages {
         let payload = percentDecoded(source[source.index(after: comma)...])
         guard meta.lowercased().hasSuffix(";base64") else { return payload }
         return Data(base64Encoded: payload, options: .ignoreUnknownCharacters)
+    }
+
+    private static let named: [String: String] = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'"]
+
+    private static func decoded(_ value: String) -> String {
+        guard value.contains("&") else { return value }
+        var result = ""
+        var rest = value[...]
+        while let ampersand = rest.firstIndex(of: "&") {
+            result += rest[..<ampersand]
+            let after = rest[rest.index(after: ampersand)...]
+            guard let semicolon = after.prefix(10).firstIndex(of: ";"),
+                  let character = entity(String(after[..<semicolon])) else {
+                result += "&"
+                rest = after
+                continue
+            }
+            result += character
+            rest = after[after.index(after: semicolon)...]
+        }
+        return result + rest
+    }
+
+    private static func entity(_ name: String) -> String? {
+        if let character = named[name] { return character }
+        guard name.hasPrefix("#") else { return nil }
+        let digits = name.dropFirst()
+        let hex = digits.first == "x" || digits.first == "X"
+        guard let value = UInt32(hex ? String(digits.dropFirst()) : String(digits), radix: hex ? 16 : 10),
+              let scalar = Unicode.Scalar(value) else { return nil }
+        return String(Character(scalar))
     }
 
     private static func percentDecoded(_ text: Substring) -> Data {

@@ -20,6 +20,13 @@ final class PageImagesTests: XCTestCase {
         ])
     }
 
+    func testASourceIsReadWithItsEntitiesDecoded() {
+        let html = #"<img src="cid:a&amp;b@shop.example"><img src='cid:c&#38;d&#x26;e@shop.example'><img src="cid:f&lt;g&quot;&apos;h">"#
+        XCTAssertEqual(PageImages.sources(in: html), ["cid:a&b@shop.example", "cid:c&d&e@shop.example", "cid:f<g\"'h"])
+        let held = [InlineImage(contentID: "<a&b@shop.example>", mimeType: "image/png", data: Data([7]))]
+        XCTAssertEqual(PageImages.data(for: PageImages.sources(in: html)[0], inlineImages: held), Data([7]))
+    }
+
     func testAnImageTheMessageHoldsGivesItsBytes() {
         let held = [InlineImage(contentID: "<Logo@Shop.example>", mimeType: "image/png", data: Data([1, 2, 3]))]
         XCTAssertEqual(PageImages.data(for: "cid:logo@shop.example", inlineImages: held), Data([1, 2, 3]))

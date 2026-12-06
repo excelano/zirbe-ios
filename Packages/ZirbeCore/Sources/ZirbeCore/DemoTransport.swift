@@ -28,8 +28,11 @@ struct DemoTransport: IMAPTransport, SMTPTransport {
     func fetchTextBodies(in mailbox: String, messages: [(id: String, uid: UInt32)]) async throws -> [String: MessageBody] { throw Offline() }
     func fetchHTMLBody(in mailbox: String, uid: UInt32) async throws -> HTMLBody? { throw Offline() }
     func fetchAttachment(in mailbox: String, uid: UInt32, partID: String) async throws -> Data {
-        guard partID == DemoData.qrAttachmentPart else { throw Offline() }
-        return DemoData.qrCode
+        switch partID {
+        case DemoData.qrAttachmentPart: return DemoData.qrCode
+        case DemoData.longQRAttachmentPart: return DemoData.longQRCode
+        default: throw Offline()
+        }
     }
     func saveToSent(_ outgoing: OutgoingMessage) async throws {}
     func draftsMailbox() async throws -> String { "Drafts" }

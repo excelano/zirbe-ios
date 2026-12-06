@@ -116,6 +116,14 @@ final class PageMarksTests: XCTestCase {
         XCTAssertFalse(opening(garden).contains("font-weight: bold"), opening(garden))
     }
 
+    func testAChipFollowsAnImageWhoseSourceHoldsAnEntity() throws {
+        let html = "<p>Scan:</p><img src=\"cid:a&amp;b@shop.example\"><p>Thanks</p>"
+        let source = try XCTUnwrap(PageImages.sources(in: html).first)
+        let page = PageMarks.page(html, marks: marks(), codes: [ImageCodes(source: source, links: ["https://pay-portal.example/q"])])
+        guard case .page(let marked) = page else { return XCTFail("\(page)") }
+        XCTAssertTrue(marked.contains("pay-portal.example</a>"), marked)
+    }
+
     func testKlartextMarksAnUnapprovedLinkAndLeavesAnApprovedOne() throws {
         let page = PageMarks.page(
             "<p><a href=\"https://garden.example/a\">Garden</a> <a href=\"https://evil.example/a\">Pay</a></p>",

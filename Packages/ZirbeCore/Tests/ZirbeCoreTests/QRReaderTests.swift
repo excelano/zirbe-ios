@@ -114,6 +114,29 @@ final class QRReaderTests: XCTestCase {
         XCTAssertEqual(corner.y, 0)
     }
 
+    func testAnImageTooSmallToHoldACodeIsNotRead() {
+        XCTAssertFalse(QRReader.scannable(width: 20, height: 300))
+        XCTAssertFalse(QRReader.scannable(width: 300, height: 1))
+        XCTAssertTrue(QRReader.scannable(width: 21, height: 21))
+    }
+
+    private func page(_ images: [Data]) -> WebViewBody {
+        WebViewBody(html: images.map { "<img src=\"data:image/png;base64,\($0.base64EncodedString())\">" }.joined())
+    }
+
+    func testAMessagesImagesAreReadUpToTheLimitAndTinyOnesDoNotCount() async throws {
+        let blanks = try (0..<20).map { try png(canvas(width: 60 + $0, height: 60, codes: [])) }
+        let pixels = try (0..<50).map { try png(canvas(width: 1 + $0 % 20, height: 1, codes: [])) }
+        let code = try demoCode()
+        XCTAssertEqual(QRReader.inlineImageLimit, 20)
+        let within = await QRReader.codes(in: page(Array(blanks.prefix(19)) + [code]))
+        XCTAssertEqual(within.map(\.links), [["https://pay-portal.example/q"]])
+        let past = await QRReader.codes(in: page(blanks + [code]))
+        XCTAssertEqual(past, [])
+        let tiny = await QRReader.codes(in: page(pixels + [code]))
+        XCTAssertEqual(tiny.map(\.links), [["https://pay-portal.example/q"]])
+    }
+
     func testAnImageOfMoreThanFortyMillionPixelsIsNotRead() async {
         XCTAssertTrue(QRReader.scannable(width: 8000, height: 5000))
         XCTAssertFalse(QRReader.scannable(width: 8001, height: 5000))

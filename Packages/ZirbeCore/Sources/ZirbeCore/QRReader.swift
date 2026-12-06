@@ -14,6 +14,8 @@ public enum QRReader {
     static let longSide = 1600
     static let pageScale = 2.0
     static let tileHeight = 1600
+    static let smallestSide = 21
+    static let inlineImageLimit = 20
 
     struct Found: Equatable {
         let payload: String
@@ -31,9 +33,12 @@ public enum QRReader {
 
     public static func codes(in email: WebViewBody) async -> [ImageCodes] {
         var codes: [ImageCodes] = []
-        for source in PageImages.sources(in: email.html) {
+        var read = 0
+        for source in PageImages.sources(in: email.html) where read < inlineImageLimit {
             guard !Task.isCancelled else { return [] }
-            guard let data = PageImages.data(for: source, inlineImages: email.inlineImages) else { continue }
+            guard let data = PageImages.data(for: source, inlineImages: email.inlineImages),
+                  let size = pixelSize(of: data), scannable(width: size.width, height: size.height) else { continue }
+            read += 1
             let links = await links(in: data)
             if !links.isEmpty {
                 codes.append(ImageCodes(source: source, links: links))
@@ -44,7 +49,7 @@ public enum QRReader {
 
     static func scannable(width: Int, height: Int) -> Bool {
         let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
-        return !overflow && pixels <= scanPixels
+        return min(width, height) >= smallestSide && !overflow && pixels <= scanPixels
     }
 
     static func ordered(_ found: [Found]) -> [String] {
@@ -57,12 +62,18 @@ public enum QRReader {
         (Int((point.x * CGFloat(width)).rounded()), Int(((1 - point.y) * CGFloat(height)).rounded()))
     }
 
-    private static func links(reading data: Data) -> [String] {
+    private static func pixelSize(of data: Data) -> (width: Int, height: Int)? {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              scannable(width: width, height: height) else { return [] }
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return (width, height)
+    }
+
+    private static func links(reading data: Data) -> [String] {
+        guard let (width, height) = pixelSize(of: data), scannable(width: width, height: height),
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { return [] }
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
