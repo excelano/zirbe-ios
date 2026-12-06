@@ -6,6 +6,7 @@
 // message list, so the view computes them once per thread rather than per frame.
 
 import Foundation
+import ZirbeTrust
 
 /// One message with everything about its place in the stack already worked out.
 ///
@@ -16,7 +17,8 @@ import Foundation
 /// can least afford it.
 public struct StackedMessage: Identifiable, Sendable {
     public let message: Message
-    /// Sent by the account holder, so it sits on the trailing side.
+    /// Sent by the account holder: from one of their addresses and held in Sent,
+    /// so it sits on the trailing side.
     public let isOwn: Bool
     /// Ends a run from one sender, so it carries the tail and the timestamp.
     public let hasTail: Bool
@@ -31,6 +33,8 @@ public struct StackedMessage: Identifiable, Sendable {
     /// Parsed here, once per thread load, because parsing is the costliest part
     /// of drawing a bubble. Nil for a blank body.
     public let folded: QuotedText.Folded?
+    public let notes: SenderNotes
+    public let shownAddress: String?
 
     public var id: String { message.id }
 
@@ -67,7 +71,7 @@ public enum MessageStack {
             let previous = index > 0 ? messages[index - 1] : nil
             let next = index < messages.count - 1 ? messages[index + 1] : nil
             let startsRun = previous.map { $0.from?.address != message.from?.address } ?? true
-            let isOwn = message.from.map { ownAddresses.contains($0.address) } ?? false
+            let isOwn = Trust.mine(from: message.from?.address, inSent: message.inSent, owns: ownAddresses.contains)
             let daySeparator = separator(for: message, after: previous, calendar: calendar)
 
             return StackedMessage(
@@ -77,7 +81,13 @@ public enum MessageStack {
                 showSender: !isOwn && (startsRun || daySeparator != nil),
                 needsRunSpacing: startsRun && index > 0,
                 daySeparator: daySeparator,
-                folded: body.isEmpty ? nil : QuotedText.fold(body)
+                folded: body.isEmpty ? nil : QuotedText.fold(body),
+                notes: SenderNotes(
+                    from: message.from?.address,
+                    replyTo: message.replyTo.map(\.address),
+                    own: isOwn || Trust.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: ownAddresses.contains)
+                ),
+                shownAddress: message.from.map { Hosts.shownAddress($0.address) }
             )
         }
     }

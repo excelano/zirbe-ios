@@ -23,7 +23,8 @@ final class MessageStackTests: XCTestCase {
             subject: "Lunch",
             from: Participant(address: from),
             date: date,
-            flags: seen ? [.seen] : []
+            flags: seen ? [.seen] : [],
+            inSent: from == me
         )
     }
 
@@ -51,8 +52,6 @@ final class MessageStackTests: XCTestCase {
         XCTAssertEqual(stacked.map(\.showSender), [true])
     }
 
-    /// The first message opens a run but takes no spacing above it — there is
-    /// nothing above it to be spaced from.
     func testTheAddressShowsAboveEachRunInAOneToOneConversation() {
         let stacked = rows([
             msg("a", from: "p@x.com", at: day(1, hour: 9)),
@@ -82,11 +81,21 @@ final class MessageStackTests: XCTestCase {
         XCTAssertTrue(stacked[1].showsAddress(warned: false, noted: true))
     }
 
+    func testMailFromYourAddressNotHeldInSentIsDrawnAsSomeoneElses() {
+        var forged = msg("a", from: me, at: day(1))
+        forged.inSent = false
+        let stacked = rows([forged])
+        XCTAssertFalse(stacked[0].isOwn)
+        XCTAssertTrue(stacked[0].showsAddress(warned: false, noted: false))
+    }
+
     func testYourOwnMailNeverShowsTheAddress() {
         let stacked = rows([msg("a", from: me, at: day(1))])
         XCTAssertFalse(stacked[0].showsAddress(warned: true, noted: true))
     }
 
+    /// The first message opens a run but takes no spacing above it — there is
+    /// nothing above it to be spaced from.
     func testTheFirstRunTakesNoSpacingAboveIt() {
         let stacked = rows([
             msg("a", from: "p@x.com", at: day(1, hour: 9)),

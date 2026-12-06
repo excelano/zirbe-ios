@@ -1867,13 +1867,21 @@ public final class MailStore: @unchecked Sendable {
     public func thread(id: String, accountID: String) async throws -> Thread? {
         try await database.read { db in
             guard let row = try ThreadRow.fetchOne(db, key: ["accountID": accountID, "id": id]) else { return nil }
+            let sent = try Self.mailboxName(role: .sent, in: db, accountID: accountID)
+            let drafts = try Self.mailboxName(role: .drafts, in: db, accountID: accountID)
+            let filed = { (row: MessageRow) in
+                var message = row.message
+                message.inSent = row.mailboxName == sent || row.sentUID != nil
+                message.inDrafts = row.mailboxName == drafts
+                return message
+            }
             let messages = try MessageRow
                 .filter(Column("accountID") == accountID && Column("threadID") == id)
                 .fetchAll(db)
-                .map(\.message)
-                .chronological(sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID))
+                .map(filed)
+                .chronological(sentMailbox: sent)
             let context = try row.contextMessageID.flatMap {
-                try MessageRow.fetchOne(db, key: MessageRow.key(id: $0, accountID: accountID))?.message
+                try MessageRow.fetchOne(db, key: MessageRow.key(id: $0, accountID: accountID)).map(filed)
             }
             return Thread(
                 id: row.id,

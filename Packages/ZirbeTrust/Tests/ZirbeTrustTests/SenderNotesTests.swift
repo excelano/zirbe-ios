@@ -6,7 +6,7 @@ import XCTest
 
 final class SenderNotesTests: XCTestCase {
     private func notes(replyTo: [String], first: Bool = false, own: Bool = false) -> [String] {
-        SenderNotes.notes(from: "ana@mail.example.com", replyTo: replyTo, first: first, own: own)
+        SenderNotes(from: "ana@mail.example.com", replyTo: replyTo, own: own).notes(first: first)
     }
 
     func testRepliesToAnotherDomainAreNotedWithTheAddressShown() {
@@ -35,7 +35,7 @@ final class SenderNotesTests: XCTestCase {
 
     func testAMessageWithoutASenderNotesEveryReplyToAddress() {
         XCTAssertEqual(
-            SenderNotes.notes(from: nil, replyTo: ["desk@example.com"], first: false, own: false),
+            SenderNotes(from: nil, replyTo: ["desk@example.com"], own: false).notes(first: false),
             ["Replies go to desk@example.com"]
         )
     }

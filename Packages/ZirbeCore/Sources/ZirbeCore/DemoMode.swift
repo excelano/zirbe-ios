@@ -191,7 +191,13 @@ public enum DemoData {
     public static func seed(into store: MailStore) async throws {
         try await store.upsert(account)
         try await store.upsert(Mailbox(accountID: account.id, name: "INBOX", role: .inbox))
-        try await store.save(messages(), accountID: account.id, mailboxName: "INBOX")
+        try await store.upsert(Mailbox(accountID: account.id, name: "Sent", role: .sent))
+        let all = messages()
+        try await store.save(all.filter { $0.from != me }, accountID: account.id, mailboxName: "INBOX")
+        try await store.save(all.filter { $0.from == me }, accountID: account.id, mailboxName: "Sent")
+        if DemoMode.hasWarningSamples {
+            try await store.save(warningSamples(), accountID: account.id, mailboxName: "INBOX")
+        }
         try await store.rethread(accountID: account.id)
         for address in ["offers@megasale.example", "winner@prize-alerts.example"] {
             try await store.setBlocked(true, address: address, accountID: account.id)
@@ -340,9 +346,6 @@ public enum DemoData {
             attendees: ["ATTENDEE;CN=Daniel Okafor;PARTSTAT=ACCEPTED:mailto:\(daniel.address)"])
         all += [request, update, accepted]
 
-        if DemoMode.hasWarningSamples {
-            all += warningSamples()
-        }
         return all
     }
 
@@ -359,6 +362,10 @@ public enum DemoData {
             minutesAgo: 70, seen: false, uid: 201)
         refund.replyTo = [Participant(address: "refunds@quick-refunds.example")]
         return [
+            msg("forged-1", from: Participant(address: me.address, claimedName: "DocuSign"), to: [me],
+                subject: "Please sign: lease renewal",
+                body: "Your lease renewal is waiting for your signature. It expires tonight.",
+                minutesAgo: 3, seen: false, uid: 209),
             msg("brand-1", from: brand, to: [me], subject: "Your account is limited",
                 body: "We noticed unusual activity. Confirm your details within 24 hours to keep your account.",
                 minutesAgo: 12, seen: false, uid: 202),

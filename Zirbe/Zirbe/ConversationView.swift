@@ -465,7 +465,8 @@ struct ConversationView: View {
         // messages alone. The whole layout comes from `stack` / `participantDeltas`
         // / `reactionsByTarget`, worked out once in `setThread`, so this render
         // stays cheap while the peek offset animates it every frame.
-        ScrollViewReader { proxy in
+        let named = isGroup(thread)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(inviteResponses.alone) { response in
@@ -486,7 +487,7 @@ struct ConversationView: View {
                                     .modifier(PeekShift(peek: peek))
                             }
                             let rowReactions = reactionsByTarget[row.message.messageID ?? ""] ?? []
-                            let header = senderHeader(row, in: thread, named: isGroup(thread))
+                            let header = senderHeader(row, in: thread, named: named)
                             MessageBubble(
                                 model: model,
                                 message: row.message,
@@ -610,17 +611,11 @@ struct ConversationView: View {
         guard !row.isOwn else { return nil }
         let accountID = model.account.id
         let judged = trust.warnings(messageID: row.id, accountID: accountID)
-        let notes = judged == nil ? [] : SenderNotes.notes(
-            from: row.message.from?.address,
-            replyTo: row.message.replyTo.map(\.address),
-            first: trust.isFirst(messageID: row.id, accountID: accountID) ?? false,
-            own: row.isOwn
-        )
         return SenderHeader(
             banner: row.id == thread.context?.id ? [] : judged ?? [],
             called: named ? called(row.message) : nil,
-            address: row.message.from?.address,
-            notes: notes
+            address: row.shownAddress,
+            notes: judged == nil ? [] : row.notes.notes(first: trust.isFirst(messageID: row.id, accountID: accountID) ?? false)
         )
     }
 
@@ -2020,7 +2015,7 @@ private struct SenderHeader: View {
                 if let called {
                     Text(called)
                 }
-                Text(address.map(Hosts.shownAddress) ?? "Unknown")
+                Text(address ?? "Unknown")
                     .textSelection(.enabled)
             }
             ForEach(notes, id: \.self) { note in

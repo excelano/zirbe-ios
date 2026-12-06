@@ -111,8 +111,8 @@ public struct Trust: Sendable {
     }
 
     public func judge(_ conversations: [TrustConversation]) -> Judgment {
-        let mine = { (message: TrustMessage) in message.inSent && message.from.map { owns($0.address) } == true }
-        let drafted = { (message: TrustMessage) in message.inDrafts && message.from.map { owns($0.address) } == true }
+        let mine = { (message: TrustMessage) in Self.mine(from: message.from?.address, inSent: message.inSent, owns: owns) }
+        let drafted = { (message: TrustMessage) in Self.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: owns) }
         let written = { (message: TrustMessage) in mine(message) || drafted(message) }
         let judge = Judge(known: knows, own: owns, mine: mine, writtenTo: writtenTo(conversations), targets: targets)
         let firsts = firstDates(conversations, written: written)
@@ -150,6 +150,14 @@ public struct Trust: Sendable {
             judged[index] = conversation
         }
         return Judgment(conversations: judged)
+    }
+
+    public static func mine(from address: String?, inSent: Bool, owns: (String) -> Bool) -> Bool {
+        inSent && address.map(owns) == true
+    }
+
+    public static func drafted(from address: String?, inDrafts: Bool, owns: (String) -> Bool) -> Bool {
+        inDrafts && address.map(owns) == true
     }
 
     private func owner(_ address: String) -> Int? {

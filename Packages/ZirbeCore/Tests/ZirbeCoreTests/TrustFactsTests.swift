@@ -67,6 +67,39 @@ final class TrustFactsTests: XCTestCase {
         return try await judged()
     }
 
+    private func stacked(_ subject: String) async throws -> [StackedMessage] {
+        let summaries = try await store.threadSummaries(accountID: account.id)
+        let summary = try XCTUnwrap(summaries.first { $0.subject == subject })
+        let thread = try await store.thread(id: summary.key.threadID, accountID: account.id)
+        return MessageStack.rows(try XCTUnwrap(thread).messages, ownedBy: account.ownAddresses)
+    }
+
+    func testForgedMailFromTheUsersAddressHeldOnlyInTheInboxIsDrawnAsSomeoneElsesWithItsAddressAndWarning() async throws {
+        let judged = try await forgedThenReplied(inSent: false)
+        let warnings = try XCTUnwrap(judged.first { $0.messages.first?.subject == "Please sign" }).messages[0].warnings
+        XCTAssertEqual(warnings, [.brand(brand: "DocuSign", domain: "example.com")])
+        let row = try await stacked("Please sign")[0]
+        XCTAssertFalse(row.isOwn)
+        XCTAssertTrue(row.showsAddress(warned: !warnings.isEmpty, noted: false))
+    }
+
+    func testTheSentCopyOfTheUsersMailIsDrawnAsTheUsersOwn() async throws {
+        _ = try await forgedThenReplied(inSent: true)
+        let row = try await stacked("Please sign")[0]
+        XCTAssertTrue(row.isOwn)
+        XCTAssertFalse(row.showsAddress(warned: false, noted: false))
+    }
+
+    func testAnOwnDraftIsDrawnAsAnyonesAndNeverNoted() async throws {
+        var draft = message("<draft@x>", uid: 3, from: account.me, to: ["cy@stranger.example"], subject: "Plans", minutes: 1)
+        draft.replyTo = [Participant(address: "desk@other.example")]
+        try await store.save([draft], accountID: account.id, mailboxName: "Drafts")
+        try await store.rethread(accountID: account.id)
+        let row = try await stacked("Plans")[0]
+        XCTAssertFalse(row.isOwn)
+        XCTAssertEqual(row.notes.notes(first: true), [])
+    }
+
     func testMailFromTheUsersAddressHeldOnlyInTheInboxIsNotTheUsers() async throws {
         let judged = try await forgedThenReplied(inSent: false)
         let forged = try XCTUnwrap(judged.first { $0.messages.first?.subject == "Please sign" })

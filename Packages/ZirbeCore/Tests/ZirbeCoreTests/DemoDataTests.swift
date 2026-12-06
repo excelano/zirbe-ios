@@ -104,4 +104,16 @@ final class DemoDataTests: XCTestCase {
         let cabin = try XCTUnwrap(summaries.first { $0.subject == "Cabin weekend" })
         XCTAssertEqual(cabin.media, .audio)
     }
+
+    func testTheDemoUsersOwnMessagesAreHeldInSentAndDrawnAsTheirs() async throws {
+        let store = try MailStore()
+        try await DemoData.seed(into: store)
+
+        let summaries = try await store.threadSummaries(accountID: DemoData.account.id)
+        let cabin = try XCTUnwrap(summaries.first { $0.subject == "Cabin weekend" })
+        let loaded = try await store.thread(id: cabin.id, accountID: DemoData.account.id)
+        let thread = try XCTUnwrap(loaded)
+        let rows = MessageStack.rows(thread.messages, ownedBy: DemoData.account.ownAddresses)
+        XCTAssertEqual(rows.map(\.isOwn), [false, false, true, false])
+    }
 }

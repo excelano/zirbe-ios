@@ -75,6 +75,10 @@ public struct Message: Sendable, Hashable, Identifiable {
     /// that did not come from a synced envelope.
     public var kinds: Set<MessageKind>
     public var mailboxName: String?
+    /// Whether a copy of the message is held in the account's Sent folder.
+    public var inSent: Bool
+    /// Whether the message is filed in the account's Drafts folder.
+    public var inDrafts: Bool
 
     public init(
         messageID: String? = nil,
@@ -100,7 +104,9 @@ public struct Message: Sendable, Hashable, Identifiable {
         unsubscribe: [String] = [],
         isListMail: Bool = false,
         kinds: Set<MessageKind> = [],
-        mailboxName: String? = nil
+        mailboxName: String? = nil,
+        inSent: Bool = false,
+        inDrafts: Bool = false
     ) {
         self.messageID = messageID
         self.uid = uid
@@ -126,6 +132,8 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.isListMail = isListMail
         self.kinds = kinds
         self.mailboxName = mailboxName
+        self.inSent = inSent
+        self.inDrafts = inDrafts
     }
 
     public var isInviteResponse: Bool { invite?.isAnswer ?? false }
