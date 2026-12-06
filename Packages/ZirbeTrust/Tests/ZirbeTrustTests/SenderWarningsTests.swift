@@ -65,7 +65,7 @@ extension Runners {
             members: try (described["members"]?.array ?? []).map { TrustPerson(address: try string($0, in: testCase)) },
             messages: try messageJSON.map { try trustMessage($0, in: testCase) }
         )
-        let found = warnings(in: conversation, judge: judge)
+        let found = judge.warnings(in: conversation)
         var judged = described
         judged["messages"] = .array(zip(messageJSON, zip(conversation.messages, found)).map { message, pair in
             var fields = message.object ?? [:]
@@ -195,7 +195,7 @@ private func judged(_ messages: [TrustMessage], known: [String] = [], writtenTo:
         targets: standardTargets
     )
     let conversation = TrustConversation(id: "c", members: members, messages: messages)
-    return warnings(in: conversation, judge: judge).last ?? []
+    return judge.warnings(in: conversation).last ?? []
 }
 
 private func judgeOne(_ message: TrustMessage) -> [SenderWarning] {
@@ -449,10 +449,10 @@ final class SenderWarningsTests: XCTestCase {
 
     func testABrandMatchIsFoundAmongNonOverlappingMatchesOnly() {
         XCTAssertTrue(Folded("PayPal").names(Folded("PayPal")))
-        XCTAssertFalse(holdsWord("aaa", "aa"))
-        XCTAssertTrue(holdsWord("aa aa", "aa"))
-        XCTAssertTrue(holdsWord("", ""))
-        XCTAssertFalse(holdsWord("x", ""))
+        XCTAssertFalse(holdsWord(Array("aaa".unicodeScalars), Array("aa".unicodeScalars)))
+        XCTAssertTrue(holdsWord(Array("aa aa".unicodeScalars), Array("aa".unicodeScalars)))
+        XCTAssertTrue(holdsWord(Array("".unicodeScalars), Array("".unicodeScalars)))
+        XCTAssertFalse(holdsWord(Array("x".unicodeScalars), Array("".unicodeScalars)))
     }
 
     func testWarningsCompareScalarByScalar() {

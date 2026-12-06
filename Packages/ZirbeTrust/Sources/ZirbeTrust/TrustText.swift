@@ -14,7 +14,7 @@ public enum TrustText {
         writtenOut(text, hidden: isFormat)
     }
 
-    public static func writtenOut(_ text: String, hidden: (Unicode.Scalar) -> Bool) -> String {
+    static func writtenOut(_ text: String, hidden: (Unicode.Scalar) -> Bool) -> String {
         var written = ""
         for scalar in text.unicodeScalars {
             if hidden(scalar) {
@@ -27,7 +27,7 @@ public enum TrustText {
         return written
     }
 
-    public static func skeleton(_ text: String) -> String {
+    static func skeleton(_ text: String) -> String {
         var shapes: [Unicode.Scalar] = []
         for scalar in decomposed(text.unicodeScalars, compatible: false)
         where !UnicodeTables.ignorable.contains(scalar) {
@@ -46,7 +46,7 @@ public enum TrustText {
         }
     }
 
-    public static func isAlphanumeric(_ scalar: Unicode.Scalar) -> Bool {
+    static func isAlphanumeric(_ scalar: Unicode.Scalar) -> Bool {
         UnicodeTables.alphanumeric.contains(scalar)
     }
 
@@ -55,10 +55,25 @@ public enum TrustText {
     }
 
     static func trimmed(_ text: String) -> String {
-        let scalars = text.unicodeScalars
+        String(trimmed(text.unicodeScalars))
+    }
+
+    static func trimmed<Scalars: BidirectionalCollection<Unicode.Scalar>>(_ scalars: Scalars) -> Scalars.SubSequence {
         let start = scalars.firstIndex { !isWhitespace($0) } ?? scalars.endIndex
-        let end = scalars.lastIndex { !isWhitespace($0) }.map(scalars.index(after:)) ?? start
-        return String(scalars[start..<max(start, end)])
+        let end = scalars[start...].lastIndex { !isWhitespace($0) }.map(scalars.index(after:)) ?? start
+        return scalars[start..<end]
+    }
+
+    static func asciiLowercased(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+        (0x41...0x5A).contains(scalar.value) ? Unicode.Scalar(scalar.value + 0x20)! : scalar
+    }
+
+    static func asciiLowercased(_ text: String) -> String {
+        String(decoding: text.utf8.map { (0x41...0x5A).contains($0) ? $0 + 0x20 : $0 }, as: UTF8.self)
+    }
+
+    static func same(_ text: String, _ other: String) -> Bool {
+        text.utf8.elementsEqual(other.utf8)
     }
 
     static func split(_ text: String, on separator: Unicode.Scalar, limit: Int = .max, keepingEmpty: Bool = false) -> [String] {
@@ -79,8 +94,8 @@ public enum TrustText {
     }
 }
 
-public struct AlphabetSet: Equatable, Sendable {
-    public static let all = AlphabetSet(isAll: true, scripts: [])
+struct AlphabetSet: Equatable, Sendable {
+    static let all = AlphabetSet(isAll: true, scripts: [])
 
     private let isAll: Bool
     private let scripts: [String]
@@ -94,37 +109,37 @@ public struct AlphabetSet: Equatable, Sendable {
         self.init(isAll: false, scripts: scripts)
     }
 
-    public init(_ text: String) {
+    init(_ text: String) {
         self = text.unicodeScalars.reduce(.all) { $0.intersection(.of($1)) }
     }
 
-    public static func of(_ scalar: Unicode.Scalar) -> AlphabetSet {
+    static func of(_ scalar: Unicode.Scalar) -> AlphabetSet {
         UnicodeTables.scripts.value(for: scalar) ?? .all
     }
 
-    public var names: [String] {
+    var names: [String] {
         isAll ? ["All"] : scripts
     }
 
-    public var isEmpty: Bool {
+    var isEmpty: Bool {
         !isAll && scripts.isEmpty
     }
 
-    public func intersection(_ other: AlphabetSet) -> AlphabetSet {
+    func intersection(_ other: AlphabetSet) -> AlphabetSet {
         if isAll { return other }
         if other.isAll { return self }
         return AlphabetSet(scripts: scripts.filter(other.scripts.contains))
     }
 
-    public func shares(_ other: AlphabetSet) -> Bool {
+    func shares(_ other: AlphabetSet) -> Bool {
         !intersection(other).isEmpty
     }
 
-    public static func isSingleScript(_ text: String) -> Bool {
+    static func isSingleScript(_ text: String) -> Bool {
         !AlphabetSet(text).isEmpty
     }
 
-    public static func mainAlphabet(_ text: String) -> AlphabetSet {
+    static func mainAlphabet(_ text: String) -> AlphabetSet {
         let letters: [AlphabetSet] = text.unicodeScalars.compactMap(letter)
         let sharing: [Int] = letters.map { scripts in letters.filter(scripts.shares).count }
         let ranked = letters.indices.sorted { left, right in

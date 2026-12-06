@@ -18,7 +18,7 @@ public struct Sites: Sendable {
             return true
         }
         guard let vouched else { return false }
-        let domain = TrustText.lowercased(Hosts.withoutTrailingDots(vouched))
+        let domain = Hosts.normalized(vouched)
         return Broad.sender(domain) == nil
             && !Broad.isSharedHost(domain)
             && Hosts.registrable(host).map { Hosts.same($0, domain) } == true
@@ -94,18 +94,18 @@ public struct JudgedLink: Sendable {
     }
 }
 
-public func destination(href: String, text: String) -> WebAddress? {
+func destination(href: String, text: String) -> WebAddress? {
     guard let (linked, shown) = resolved(href: href, text: text) else { return nil }
     return shown ?? linked
 }
 
-public func judgeLink(href: String, text: String, sites: Sites, claimed: String?, targets: Targets) -> JudgedLink? {
+func judgeLink(href: String, text: String, sites: Sites, claimed: String?, targets: Targets) -> JudgedLink? {
     guard let (linked, shown) = resolved(href: href, text: text) else { return nil }
-    let written = shown == nil ? nil : linked.host.map(normalized)
+    let written = shown == nil ? nil : linked.host.map(Hosts.normalized)
     let unfollowed = shown == nil && wrapper(linked) != nil
     let to = shown ?? linked
     guard let toHost = to.host else { return nil }
-    let host = normalized(toHost)
+    let host = Hosts.normalized(toHost)
     let numeric = to.hostKind == .ipv4 || to.hostKind == .ipv6
     let tracking = Broad.isClickTracker(host)
     let site = Hosts.registrable(host) ?? host
@@ -117,7 +117,7 @@ public func judgeLink(href: String, text: String, sites: Sites, claimed: String?
         warnings.append(.encoded(shown: TrustText.visible(IDNA.toUnicode(host).text)))
     }
     if to.pathSegments?.contains(where: { segment in
-        wordPressFolders.contains { Hosts.same(asciiLowercased(segment), $0) }
+        wordPressFolders.contains { TrustText.same(TrustText.asciiLowercased(segment), $0) }
     }) == true {
         warnings.append(.wordPress)
     }
@@ -142,7 +142,7 @@ public func judgeLink(href: String, text: String, sites: Sites, claimed: String?
         warnings: warnings,
         tracking: tracking,
         shared: Broad.isSharedHost(host),
-        cleaned: cleaned == address ? nil : cleaned
+        cleaned: TrustText.same(cleaned, address) ? nil : cleaned
     )
 }
 
@@ -155,7 +155,7 @@ public func qrLinks(_ payloads: [String]) -> [String] {
     for payload in payloads {
         let payload = TrustText.trimmed(payload)
         guard let address = WebAddress(payload), isWeb(address), address.host?.isEmpty == false else { continue }
-        if !found.contains(where: { $0.utf8.elementsEqual(payload.utf8) }) {
+        if !found.contains(where: { TrustText.same($0, payload) }) {
             found.append(payload)
         }
     }
@@ -165,20 +165,12 @@ public func qrLinks(_ payloads: [String]) -> [String] {
 private let trackingParameters = TrustText.split(GeneratedTables.trackingParameters, on: "\n")
 private let wordPressFolders = TrustText.split(GeneratedTables.wordpressFolders, on: "\n")
 
-private func normalized(_ host: String) -> String {
-    TrustText.lowercased(Hosts.withoutTrailingDots(host))
-}
-
-private func asciiLowercased(_ text: String) -> String {
-    String(String.UnicodeScalarView(text.unicodeScalars.map(Punycode.lowercasedASCII)))
-}
-
 private func startsWith(_ text: String, _ prefix: String) -> Bool {
     text.unicodeScalars.starts(with: prefix.unicodeScalars)
 }
 
 private func isWeb(_ address: WebAddress) -> Bool {
-    Hosts.same(address.scheme, "https") || Hosts.same(address.scheme, "http")
+    TrustText.same(address.scheme, "https") || TrustText.same(address.scheme, "http")
 }
 
 private func resolved(href: String, text: String) -> (linked: WebAddress, shown: WebAddress?)? {
@@ -214,11 +206,11 @@ private func shownAddress(_ text: String) -> WebAddress? {
 
 private func sameSite(_ named: String, _ host: String) -> Bool {
     let bare = { (host: String) -> String in
-        let host = asciiLowercased(Hosts.withoutTrailingDots(host))
+        let host = TrustText.asciiLowercased(Hosts.withoutTrailingDots(host))
         return startsWith(host, "www.") ? String(host.unicodeScalars.dropFirst(4)) : host
     }
     let (named, host) = (bare(named), bare(host))
-    return Hosts.same(host, named) || Hosts.endsWith(host, "." + named)
+    return Hosts.within(host, named)
 }
 
 private func unwrapped(_ address: WebAddress) -> WebAddress {
@@ -247,7 +239,7 @@ private enum Wrapper {
 }
 
 private func wrapper(_ address: WebAddress) -> Wrapper? {
-    guard let host = address.host.map(normalized) else { return nil }
+    guard let host = address.host.map(Hosts.normalized) else { return nil }
     if Broad.listed([GeneratedTables.safeLinks], host) {
         return .safeLink
     }
@@ -255,19 +247,19 @@ private func wrapper(_ address: WebAddress) -> Wrapper? {
     while path.last == "/" {
         path.removeLast()
     }
-    let isRedirect = Hosts.same(asciiLowercased(String(String.UnicodeScalarView(path))), "/url")
-    let google = Hosts.registrable(host).flatMap { TrustText.split($0, on: ".", keepingEmpty: true).first }.map { Hosts.same($0, "google") } == true
+    let isRedirect = TrustText.same(TrustText.asciiLowercased(String(String.UnicodeScalarView(path))), "/url")
+    let google = Hosts.registrable(host).flatMap { TrustText.split($0, on: ".", keepingEmpty: true).first }.map { TrustText.same($0, "google") } == true
     return isRedirect && google ? .google : nil
 }
 
 private func untracked(_ address: WebAddress) -> WebAddress {
     let kept = address.queryPairs.filter { pair in
-        let name = asciiLowercased(pair.name)
-        return !startsWith(name, "utm_") && !trackingParameters.contains { Hosts.same($0, name) }
+        let name = TrustText.asciiLowercased(pair.name)
+        return !startsWith(name, "utm_") && !trackingParameters.contains { TrustText.same($0, name) }
     }
     return kept.isEmpty ? address.withoutQuery() : address.withQueryPairs(kept)
 }
 
 private func parameter(_ address: WebAddress, _ name: String) -> String? {
-    address.queryPairs.first { Hosts.same($0.name, name) }?.value
+    address.queryPairs.first { TrustText.same($0.name, name) }?.value
 }

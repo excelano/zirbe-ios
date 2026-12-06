@@ -1,8 +1,8 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
-public func listTitle(name: String, id: String, deciding: TrustMessage?, listed: [TrustMessage]) -> String {
-    if Hosts.same(name, id) {
+func listTitle(name: String, id: String, deciding: TrustMessage?, listed: [TrustMessage]) -> String {
+    if TrustText.same(name, id) {
         return Hosts.shown(id)
     }
     guard let deciding else { return name }
@@ -26,14 +26,23 @@ public func listTitle(name: String, id: String, deciding: TrustMessage?, listed:
     return claimed ? Hosts.shown(senderDomain) : name
 }
 
-public func listDeciding(_ held: [TrustMessage], account: TrustAccount) -> TrustMessage? {
+public func listTitle(held: [TrustMessage], id: String, account: TrustAccount) -> String {
+    let listed = held.filter { $0.mailingList != nil }
+    let list = newest(listed)?.mailingList ?? TrustMailingList(id: id, name: id)
+    return listTitle(name: list.name, id: list.id, deciding: listDeciding(held, account: account), listed: listed)
+}
+
+func listDeciding(_ held: [TrustMessage], account: TrustAccount) -> TrustMessage? {
+    let sent = Set(held.filter(\.inSent).compactMap { $0.id.map { Array($0.utf8) } })
     let sentByUser = { (message: TrustMessage) -> Bool in
         guard let from = message.from, account.owns(from.address), let id = message.id else { return false }
-        return held.contains { copy in copy.inSent && copy.id.map { Hosts.same($0, id) } == true }
+        return sent.contains(Array(id.utf8))
     }
-    return held
-        .filter { $0.mailingList != nil && !sentByUser($0) }
-        .reduce(nil as TrustMessage?) { kept, message in
-            kept.map { message.date >= $0.date } == false ? kept : message
-        }
+    return newest(held.filter { $0.mailingList != nil && !sentByUser($0) })
+}
+
+func newest(_ messages: [TrustMessage]) -> TrustMessage? {
+    messages.reduce(nil as TrustMessage?) { kept, message in
+        kept.map { message.date >= $0.date } ?? true ? message : kept
+    }
 }

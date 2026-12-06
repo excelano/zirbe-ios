@@ -65,13 +65,11 @@ public enum Broad: CaseIterable, Error, Sendable {
     }
 
     public static func siteMatches(entry: String, host: String) -> Bool {
-        let entry = TrustText.lowercased(Hosts.withoutTrailingDots(entry))
-        let host = TrustText.lowercased(Hosts.withoutTrailingDots(host))
-        return Hosts.same(host, entry) || Hosts.endsWith(host, "." + entry)
+        Hosts.within(Hosts.normalized(host), Hosts.normalized(entry))
     }
 
     static func listed(_ table: [String], _ host: String) -> Bool {
-        let host = TrustText.lowercased(Hosts.withoutTrailingDots(host))
-        return table.contains { Hosts.same(host, $0) || Hosts.endsWith(host, "." + $0) }
+        let host = Hosts.normalized(host)
+        return table.contains { Hosts.within(host, $0) }
     }
 }

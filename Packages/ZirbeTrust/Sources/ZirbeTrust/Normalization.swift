@@ -2,15 +2,18 @@
 // Built with AI assistance (Claude, Anthropic)
 
 extension TrustText {
-    public static func nfd(_ text: String) -> String {
+    static func nfd(_ text: String) -> String {
         string(decomposed(text.unicodeScalars, compatible: false))
     }
 
-    public static func nfkc(_ text: String) -> String {
+    static func nfkc(_ text: String) -> String {
         string(composed(decomposed(text.unicodeScalars, compatible: true)))
     }
 
     public static func lowercased(_ text: String) -> String {
+        if text.utf8.allSatisfy({ $0 < 0x80 }) {
+            return asciiLowercased(text)
+        }
         let scalars = Array(text.unicodeScalars)
         var lowered = String.UnicodeScalarView()
         for (at, scalar) in scalars.enumerated() {

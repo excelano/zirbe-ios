@@ -104,7 +104,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public func isFavorite(_ sender: String) -> Bool {
-        Self.matches(entries: Self.narrow(favorites), sender: sender)
+        SenderEntries(Self.narrow(favorites)).match(sender)
     }
 
     public mutating func approve(_ site: String) throws(Broad) {
@@ -121,17 +121,6 @@ public struct TrustLists: Codable, Equatable, Sendable {
     public mutating func disapprove(_ site: String) {
         let site = TrustText.lowercased(TrustText.trimmed(site))
         approvedSites.removeAll { Hosts.same($0, site) }
-    }
-
-    public static func matches(entries: [String], sender: String) -> Bool {
-        let sender = TrustText.lowercased(TrustText.trimmed(sender))
-        let domain = Hosts.split(sender)?.domain ?? ""
-        return entries.contains { entry in
-            if entry.unicodeScalars.contains("@") {
-                return Hosts.same(entry, sender)
-            }
-            return Hosts.same(domain, entry) || Hosts.endsWith(domain, "." + entry)
-        }
     }
 
     private static func narrow(_ entries: [String]) -> [String] {
@@ -166,5 +155,30 @@ public struct TrustLists: Codable, Equatable, Sendable {
             scalars.removeLast()
         }
         return scalars.isEmpty ? nil : String(scalars)
+    }
+}
+
+struct SenderEntries: Sendable {
+    private var addresses: Set<[UInt8]> = []
+    private var domains: Set<[UInt8]> = []
+
+    init(_ entries: [String]) {
+        for entry in entries {
+            if entry.unicodeScalars.contains("@") {
+                addresses.insert(Array(entry.utf8))
+            } else {
+                domains.insert(Array(entry.utf8))
+            }
+        }
+    }
+
+    func match(_ sender: String) -> Bool {
+        let sender = TrustText.lowercased(TrustText.trimmed(sender))
+        if addresses.contains(Array(sender.utf8)) {
+            return true
+        }
+        let domain = Array((Hosts.split(sender)?.domain ?? "").utf8)
+        return domains.contains(domain)
+            || domain.indices.contains { domain[$0] == UInt8(ascii: ".") && domains.contains(Array(domain[($0 + 1)...])) }
     }
 }

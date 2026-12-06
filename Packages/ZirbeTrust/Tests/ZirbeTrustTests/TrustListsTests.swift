@@ -21,12 +21,12 @@ final class TrustListsTests: XCTestCase {
 
     func testAnEntryMatchesASenderOrADomainAndItsSubdomains() {
         let entries = ["news@example.com", "shop.example.org"]
-        XCTAssertTrue(TrustLists.matches(entries: entries, sender: "News@Example.com"))
-        XCTAssertFalse(TrustLists.matches(entries: entries, sender: "other@example.com"))
-        XCTAssertTrue(TrustLists.matches(entries: entries, sender: "deals@shop.example.org"))
-        XCTAssertTrue(TrustLists.matches(entries: entries, sender: " a@mail.shop.example.org "))
-        XCTAssertFalse(TrustLists.matches(entries: entries, sender: "a@example.org"))
-        XCTAssertFalse(TrustLists.matches(entries: entries, sender: "a@badshop.example.org"))
+        XCTAssertTrue(SenderEntries(entries).match("News@Example.com"))
+        XCTAssertFalse(SenderEntries(entries).match("other@example.com"))
+        XCTAssertTrue(SenderEntries(entries).match("deals@shop.example.org"))
+        XCTAssertTrue(SenderEntries(entries).match(" a@mail.shop.example.org "))
+        XCTAssertFalse(SenderEntries(entries).match("a@example.org"))
+        XCTAssertFalse(SenderEntries(entries).match("a@badshop.example.org"))
     }
 
     func testALeadingAtSignNamesADomain() throws {
@@ -112,10 +112,10 @@ final class TrustListsTests: XCTestCase {
             #"{"known_senders":[{"entry":"com"},{"entry":"gmail.com"},{"entry":"ana@gmail.com"}],"favorites":["co.uk"]}"#
         )
         let known = lists.knownEntries
-        XCTAssertFalse(TrustLists.matches(entries: known, sender: "x@example.com"))
-        XCTAssertFalse(TrustLists.matches(entries: known, sender: "x@example.co.uk"))
-        XCTAssertFalse(TrustLists.matches(entries: known, sender: "bob@gmail.com"))
-        XCTAssertTrue(TrustLists.matches(entries: known, sender: "Ana@gmail.com"))
+        XCTAssertFalse(SenderEntries(known).match("x@example.com"))
+        XCTAssertFalse(SenderEntries(known).match("x@example.co.uk"))
+        XCTAssertFalse(SenderEntries(known).match("bob@gmail.com"))
+        XCTAssertTrue(SenderEntries(known).match("Ana@gmail.com"))
     }
 
     func testAFavoriteTooBroadToTrustIsRefusedWithItsReason() {

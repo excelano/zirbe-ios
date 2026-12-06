@@ -1,7 +1,7 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
-public struct TrustPerson: Hashable, Sendable {
+public struct TrustPerson: Sendable {
     public var address: String
     public var name: String?
     public var claimed: String?
@@ -17,7 +17,7 @@ public struct TrustPerson: Hashable, Sendable {
     }
 }
 
-public struct TrustInvite: Hashable, Sendable {
+public struct TrustInvite: Sendable {
     public var organizer: TrustPerson?
     public var attendees: [TrustPerson]
 
@@ -27,7 +27,7 @@ public struct TrustInvite: Hashable, Sendable {
     }
 }
 
-public struct TrustMailingList: Hashable, Sendable {
+public struct TrustMailingList: Sendable {
     public var id: String
     public var name: String
     public var post: String?
@@ -39,7 +39,7 @@ public struct TrustMailingList: Hashable, Sendable {
     }
 }
 
-public struct TrustMessage: Hashable, Sendable {
+public struct TrustMessage: Sendable {
     public var id: String?
     public var from: TrustPerson?
     public var to: [TrustPerson]
@@ -91,7 +91,7 @@ public struct TrustMessage: Hashable, Sendable {
     }
 }
 
-public struct TrustConversation: Hashable, Sendable {
+public struct TrustConversation: Sendable {
     public var id: String
     public var members: [TrustPerson]
     public var messages: [TrustMessage]

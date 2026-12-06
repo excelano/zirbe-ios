@@ -23,7 +23,7 @@ public enum Hosts {
     }
 
     public static func hostOf(_ address: String) -> String {
-        TrustText.lowercased(withoutTrailingDots(TrustText.trimmed(split(address)?.domain ?? address)))
+        normalized(TrustText.trimmed(split(address)?.domain ?? address))
     }
 
     public static func addressDomain(_ address: String) -> String {
@@ -62,11 +62,15 @@ public enum Hosts {
         return String(scalars)
     }
 
-    static func endsWith(_ text: String, _ suffix: String) -> Bool {
-        text.unicodeScalars.reversed().starts(with: suffix.unicodeScalars.reversed())
+    static func normalized(_ host: String) -> String {
+        TrustText.lowercased(withoutTrailingDots(host))
     }
 
-    static func same(_ text: String, _ other: String) -> Bool {
-        text.unicodeScalars.elementsEqual(other.unicodeScalars)
+    static func within(_ host: String, _ domain: String) -> Bool {
+        same(host, domain) || host.utf8.reversed().starts(with: ("." + domain).utf8.reversed())
+    }
+
+    static func same(_ host: String, _ other: String) -> Bool {
+        TrustText.same(host, other)
     }
 }

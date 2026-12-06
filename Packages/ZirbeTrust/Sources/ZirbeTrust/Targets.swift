@@ -58,23 +58,29 @@ public struct Targets: Sendable {
 
 }
 
-public func oneEdit(_ a: String, _ b: String) -> Bool {
+func oneEdit(_ a: String, _ b: String) -> Bool {
     edited(Array(a.unicodeScalars), Array(b.unicodeScalars))
 }
 
 private func edited(_ a: [Unicode.Scalar], _ b: [Unicode.Scalar]) -> Bool {
-    let common = zip(a, b).prefix { $0 == $1 }.count
-    let (a, b) = (a[common...], b[common...])
-    let ending = min(zip(a.reversed(), b.reversed()).prefix { $0 == $1 }.count, min(a.count, b.count))
-    let (x, y) = (Array(a.dropLast(ending)), Array(b.dropLast(ending)))
-    switch (x.count, y.count) {
+    guard abs(a.count - b.count) <= 1 else { return false }
+    let shorter = min(a.count, b.count)
+    var common = 0
+    while common < shorter, a[common] == b[common] {
+        common += 1
+    }
+    var ending = 0
+    while ending < shorter - common, a[a.count - 1 - ending] == b[b.count - 1 - ending] {
+        ending += 1
+    }
+    switch (a.count - common - ending, b.count - common - ending) {
     case (1, 1), (0, 1), (1, 0): return true
-    case (2, 2): return x[0] == y[1] && x[1] == y[0]
+    case (2, 2): return a[common] == b[common + 1] && a[common + 1] == b[common]
     default: return false
     }
 }
 
-public func mixedScript(_ domain: String) -> Bool {
+func mixedScript(_ domain: String) -> Bool {
     guard let (label, _) = Targets.firstLabel(Hosts.unicode(domain)) else { return false }
     return !AlphabetSet.isSingleScript(String(String.UnicodeScalarView(label)))
 }

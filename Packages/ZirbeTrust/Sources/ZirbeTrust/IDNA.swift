@@ -7,8 +7,8 @@ enum IDNA {
         guard !processed.hadErrors else { return nil }
         return zip(processed.labels, processed.origins).map { label, origin in
             switch origin {
-            case .ascii(let written): return lowercasedASCII(written)
-            case .punycode(let written) where !label.allSatisfy(\.isASCII): return lowercasedASCII(written)
+            case .ascii(let written): return TrustText.asciiLowercased(TrustText.string(written))
+            case .punycode(let written) where !label.allSatisfy(\.isASCII): return TrustText.asciiLowercased(TrustText.string(written))
             case _ where label.allSatisfy(\.isASCII): return TrustText.string(label)
             default: return "xn--" + Punycode.encode(label)
             }
@@ -19,7 +19,7 @@ enum IDNA {
         let processed = process(domain, denied: { _ in false })
         let text = zip(processed.labels, processed.origins).map { label, origin in
             if case .ascii(let written) = origin {
-                return lowercasedASCII(written)
+                return TrustText.asciiLowercased(TrustText.string(written))
             }
             return TrustText.string(label)
         }.joined(separator: ".")
@@ -70,7 +70,7 @@ enum IDNA {
     }
 
     private static func hasPunycodePrefix(_ label: [Unicode.Scalar]) -> Bool {
-        label.count >= 4 && Punycode.lowercasedASCII(label[0]) == "x" && Punycode.lowercasedASCII(label[1]) == "n"
+        label.count >= 4 && TrustText.asciiLowercased(label[0]) == "x" && TrustText.asciiLowercased(label[1]) == "n"
             && label[2] == "-" && label[3] == "-"
     }
 
@@ -78,7 +78,7 @@ enum IDNA {
         _ scalars: some Sequence<Unicode.Scalar>, denied: (Unicode.Scalar) -> Bool, into processed: inout Processed
     ) -> [Unicode.Scalar] {
         scalars.map { scalar in
-            guard denied(scalar) else { return Punycode.lowercasedASCII(scalar) }
+            guard denied(scalar) else { return TrustText.asciiLowercased(scalar) }
             processed.hadErrors = true
             return replacement
         }
@@ -317,10 +317,6 @@ enum IDNA {
             }
         }
         return TrustText.nfc(result)
-    }
-
-    private static func lowercasedASCII(_ scalars: [Unicode.Scalar]) -> String {
-        TrustText.string(scalars.map(Punycode.lowercasedASCII))
     }
 }
 

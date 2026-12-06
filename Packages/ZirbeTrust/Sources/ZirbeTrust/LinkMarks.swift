@@ -43,15 +43,15 @@ public struct LinkMarks: Sendable {
 
     private static func followable(_ href: String) -> String? {
         let href = TrustText.trimmed(href)
-        let scheme = href.unicodeScalars.prefix { $0 != ":" }.map(Punycode.lowercasedASCII)
-        let lowered = String(String.UnicodeScalarView(scheme))
-        guard ["https", "http"].contains(where: { Hosts.same($0, lowered) }), href.unicodeScalars.count > scheme.count + 1 else { return nil }
+        let scheme = TrustText.asciiLowercased(String(href.unicodeScalars.prefix { $0 != ":" }))
+        guard ["https", "http"].contains(where: { TrustText.same($0, scheme) }),
+              href.unicodeScalars.count > scheme.unicodeScalars.count + 1 else { return nil }
         return href
     }
 
     private static func shownAddress(_ link: JudgedLink) -> String {
         let path = WebAddress(link.address)?.path ?? ""
-        let shown = Hosts.same(path, "/") ? [] : Array(path.unicodeScalars)
+        let shown = TrustText.same(path, "/") ? [] : Array(path.unicodeScalars)
         let cut = String(String.UnicodeScalarView(shown.prefix(shownPath)))
         return Hosts.shown(link.host) + cut + (shown.count > shownPath ? "\u{2026}" : "")
     }

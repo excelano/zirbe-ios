@@ -52,22 +52,10 @@ func listConversationTitles(_ messages: [TrustMessage], account: TrustAccount) -
             lists.append((id, [message]))
         }
     }
-    let latest = { (held: [TrustMessage]) in held.map(\.date).max() ?? 0 }
+    let latest = { (held: [TrustMessage]) in newest(held)?.date ?? 0 }
     return lists
         .sorted { latest($0.held) != latest($1.held) ? latest($0.held) > latest($1.held) : TrustText.precedes($0.id, $1.id) }
-        .map { id, held in
-            let listed = held.filter { $0.mailingList != nil }
-            let newest = listed.reduce(nil as TrustMessage?) { kept, message in
-                kept.map { message.date >= $0.date } == false ? kept : message
-            }
-            let list = newest?.mailingList ?? TrustMailingList(id: id, name: id)
-            return listTitle(
-                name: list.name,
-                id: list.id,
-                deciding: listDeciding(held, account: account),
-                listed: listed
-            )
-        }
+        .map { listTitle(held: $0.held, id: $0.id, account: account) }
 }
 
 private let me = "me@example.org"
@@ -244,5 +232,13 @@ final class ListTitleTests: XCTestCase {
         let post = posted("a", "ana@evil.example", 1, "PayPal", "x.evil.example")
         let copy = sent(addressed(message("a", [], me, 1), ["list@x.evil.example"]))
         XCTAssertEqual(titles([post, copy]), ["evil.example"])
+    }
+
+    func testAHeldListIsNamedByTheLastOfItsNewestPosts() {
+        let first = posted("a", "news@garden.example", 2, "Garden Club", "garden.example")
+        let second = posted("b", "news@garden.example", 2, "Garden News", "garden.example")
+        let older = posted("c", "news@garden.example", 1, "Old Name", "garden.example")
+        XCTAssertEqual(listTitle(held: [first, second, older], id: "garden.example", account: account), "Garden News")
+        XCTAssertEqual(listTitle(held: [delivered(message("d", [], "x@garden.example", 3))], id: "garden.example", account: account), "garden.example")
     }
 }

@@ -72,19 +72,19 @@ private func draft(to: String, subject: String = "Sign this") -> TrustMessage {
 
 final class TrustTests: XCTestCase {
     func testAnAcceptedNameComesBeforeTheAddressBook() {
-        let trust = Trust(lists: accepting("ana@example.com", "Ana Lopez"), book: [(address: "ana@example.com", name: "Ana L.")])
+        let trust = Trust(lists: accepting("ana@example.com", "Ana Lopez"), book: [(address: "ana@example.com", name: "Ana L.")], accounts: accounts)
         XCTAssertEqual(trust.name(for: "Ana@Example.com"), "Ana Lopez")
     }
 
     func testAnAddressOnlyInTheBookHasTheBookName() {
-        let trust = Trust(lists: TrustLists(), book: [(address: "ben@example.com", name: "Ben Okafor")])
+        let trust = Trust(lists: TrustLists(), book: [(address: "ben@example.com", name: "Ben Okafor")], accounts: accounts)
         XCTAssertEqual(trust.name(for: "ben@example.com"), "Ben Okafor")
     }
 
     func testAnAddressInNeitherHasNoName() throws {
         var lists = TrustLists()
         try lists.know("cy@example.com")
-        let trust = Trust(lists: lists, book: [(address: "dee@example.com", name: nil)])
+        let trust = Trust(lists: lists, book: [(address: "dee@example.com", name: nil)], accounts: accounts)
         XCTAssertNil(trust.name(for: "cy@example.com"))
         XCTAssertNil(trust.name(for: "dee@example.com"))
         XCTAssertNil(trust.name(for: "docs.signing@gmail.com"))
@@ -93,8 +93,8 @@ final class TrustTests: XCTestCase {
     func testJudgingDropsTheNameASenderClaims() throws {
         let docusign = person("DocuSign", "docs.signing@gmail.com")
         let conversations = [conversation(message(docusign, [person("Sam", "me@example.com")]))]
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(conversations, trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(conversations).conversations
         let from = try XCTUnwrap(judged[0].messages[0].from)
         XCTAssertNil(from.name)
         XCTAssertEqual(from.claimed, "DocuSign")
@@ -107,8 +107,8 @@ final class TrustTests: XCTestCase {
         var post = message(person("Ana from Accounts", "ana@example.com"), [person("Benny", "ben@example.com")])
         post.cc = [person("Cy", "cy@example.com")]
         post.replyTo = [person("Ana Desk", "ana@example.com")]
-        var trust = Trust(lists: accepting("ana@example.com", "Ana Lopez"), book: [(address: "ben@example.com", name: "Ben Okafor")])
-        let message = judge([conversation(post)], trust: &trust, accounts: accounts)[0].messages[0]
+        let trust = Trust(lists: accepting("ana@example.com", "Ana Lopez"), book: [(address: "ben@example.com", name: "Ben Okafor")], accounts: accounts)
+        let message = trust.judge([conversation(post)]).conversations[0].messages[0]
         XCTAssertEqual(try XCTUnwrap(message.from).display, "Ana Lopez")
         XCTAssertEqual(message.to[0].display, "Ben Okafor")
         XCTAssertEqual(message.to[0].claimed, "Benny")
@@ -118,8 +118,8 @@ final class TrustTests: XCTestCase {
 
     func testTheAccountKeepsItsOwnName() throws {
         let post = message(person("Sammy", "me@example.com"), [person("Old Name", "SAM@example.net")])
-        var trust = Trust(lists: TrustLists(), book: [])
-        let message = judge([conversation(post)], trust: &trust, accounts: accounts)[0].messages[0]
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let message = trust.judge([conversation(post)]).conversations[0].messages[0]
         XCTAssertEqual(try XCTUnwrap(message.from).display, "Sam Rivera")
         XCTAssertEqual(message.to[0].display, "Sam Rivera")
     }
@@ -130,8 +130,8 @@ final class TrustTests: XCTestCase {
             organizer: person("IT Department", "it@example.org"),
             attendees: [person("Ben", "ben@example.com"), person("Dee", "dee@example.com")]
         )
-        var trust = Trust(lists: TrustLists(), book: [(address: "ben@example.com", name: "Ben Okafor")])
-        let invite = try XCTUnwrap(judge([conversation(post)], trust: &trust, accounts: accounts)[0].messages[0].invite)
+        let trust = Trust(lists: TrustLists(), book: [(address: "ben@example.com", name: "Ben Okafor")], accounts: accounts)
+        let invite = try XCTUnwrap(trust.judge([conversation(post)]).conversations[0].messages[0].invite)
         let organizer = try XCTUnwrap(invite.organizer)
         XCTAssertEqual(organizer.display, "it@example.org")
         XCTAssertEqual(organizer.claimed, "IT Department")
@@ -142,26 +142,26 @@ final class TrustTests: XCTestCase {
     }
 
     func testANotificationNamesAnUnknownSenderByItsAddress() {
-        let trust = Trust(lists: TrustLists(), book: [])
-        XCTAssertEqual(senderOf(address: "docs.signing@gmail.com", sender: "DocuSign", trust: trust), "docs.signing@gmail.com")
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        XCTAssertEqual(trust.senderOf(address: "docs.signing@gmail.com", sender: "DocuSign"), "docs.signing@gmail.com")
     }
 
     func testANotificationNamesAKnownSenderByTheAcceptedName() {
-        let trust = Trust(lists: accepting("ana@example.com", "Ana Lopez"), book: [])
-        XCTAssertEqual(senderOf(address: "ana@example.com", sender: "Ana from Accounts", trust: trust), "Ana Lopez")
+        let trust = Trust(lists: accepting("ana@example.com", "Ana Lopez"), book: [], accounts: accounts)
+        XCTAssertEqual(trust.senderOf(address: "ana@example.com", sender: "Ana from Accounts"), "Ana Lopez")
     }
 
     func testANotificationShowsAnUnknownAddressEncodedAndVisible() {
-        let trust = Trust(lists: TrustLists(), book: [])
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
         XCTAssertEqual(
-            senderOf(address: "j\u{043E}\u{200B}e@\u{0430}pple.com", sender: "Apple", trust: trust),
+            trust.senderOf(address: "j\u{043E}\u{200B}e@\u{0430}pple.com", sender: "Apple"),
             "j<U+043E><U+200B>e@xn--pple-43d.com"
         )
     }
 
     func testANotificationWithoutAnAddressKeepsTheArrivalSender() {
-        let trust = Trust(lists: TrustLists(), book: [])
-        XCTAssertEqual(senderOf(address: nil, sender: "Someone", trust: trust), "Someone")
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        XCTAssertEqual(trust.senderOf(address: nil, sender: "Someone"), "Someone")
     }
 
     func testKnownSendersFavoritesAndTheBookAreKnown() throws {
@@ -169,7 +169,7 @@ final class TrustTests: XCTestCase {
         try lists.know("ana@example.com")
         try lists.favor("example.org")
         lists.favorites.append("gmail.com")
-        let trust = Trust(lists: lists, book: [(address: "ben@example.net", name: nil)])
+        let trust = Trust(lists: lists, book: [(address: "ben@example.net", name: nil)], accounts: accounts)
         XCTAssertTrue(trust.knows("Ana@example.com"))
         XCTAssertTrue(trust.knows("cy@example.org"))
         XCTAssertTrue(trust.knows("BEN@example.net"))
@@ -179,15 +179,15 @@ final class TrustTests: XCTestCase {
 
     func testAFakeReplyIsWarnedUntilItsSenderIsKnown() throws {
         let conversations = [conversation(replyFrom("billing@vendor.example", "Re: Invoice", 1))]
-        var trust = Trust(lists: TrustLists(), book: [])
-        var judged = judge(conversations, trust: &trust, accounts: accounts)
+        var trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        var judged = trust.judge(conversations).conversations
         XCTAssertEqual(judged[0].messages[0].warnings, [.fakeReply])
         XCTAssertFalse(judged[0].known)
 
         var lists = TrustLists()
         try lists.know("billing@vendor.example")
-        trust = Trust(lists: lists, book: [])
-        judged = judge(conversations, trust: &trust, accounts: accounts)
+        trust = Trust(lists: lists, book: [], accounts: accounts)
+        judged = trust.judge(conversations).conversations
         XCTAssertTrue(judged[0].messages[0].warnings.isEmpty)
         XCTAssertTrue(judged[0].known)
     }
@@ -197,8 +197,8 @@ final class TrustTests: XCTestCase {
         answered.messages.append(sent("ana@vendor.example", "Re: Quote", 2))
         var next = message(person(nil, "ana@vendor.example"), [person(nil, "me@example.com")])
         next.subject = "New quote"
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge([answered, keyed(conversation(next), "<b@x>")], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge([answered, keyed(conversation(next), "<b@x>")]).conversations
         XCTAssertTrue(judged[0].known)
         XCTAssertTrue(judged[1].messages[0].warnings.isEmpty)
         XCTAssertFalse(judged[1].known)
@@ -209,8 +209,8 @@ final class TrustTests: XCTestCase {
             keyed(conversation(sent("Ana@Vendor.example", "Hello", 3)), "<b@x>"),
             conversation(replyFrom("ana@vendor.example", "Re: Invoice", 1)),
         ]
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(conversations, trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(conversations).conversations
         XCTAssertTrue(judged[1].messages[0].warnings.isEmpty)
         XCTAssertFalse(judged[1].known)
     }
@@ -218,16 +218,16 @@ final class TrustTests: XCTestCase {
     func testADomainLikeOneInTheAddressBookIsWarned() {
         var post = replyFrom("ana@comtoso.example", "Invoice", 1)
         post.from = person("Ana Lopez", "ana@comtoso.example")
-        var trust = Trust(lists: TrustLists(), book: [(address: "ana@contoso.example", name: "Ana Lopez")])
-        let judged = judge([conversation(post)], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [(address: "ana@contoso.example", name: "Ana Lopez")], accounts: accounts)
+        let judged = trust.judge([conversation(post)]).conversations
         XCTAssertEqual(judged[0].messages[0].warnings, [.lookAlike(domain: "comtoso.example", like: "contoso.example")])
     }
 
     func testADomainLikeAnApprovedSiteIsWarned() throws {
         var lists = TrustLists()
         try lists.approve("northwind.example")
-        var trust = Trust(lists: lists, book: [])
-        let judged = judge([conversation(replyFrom("billing@northwlnd.example", "Invoice", 1))], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: lists, book: [], accounts: accounts)
+        let judged = trust.judge([conversation(replyFrom("billing@northwlnd.example", "Invoice", 1))]).conversations
         XCTAssertEqual(judged[0].messages[0].warnings, [.lookAlike(domain: "northwlnd.example", like: "northwind.example")])
         XCTAssertEqual(trust.targets.lookAlike("northwlnd.example"), "northwind.example")
     }
@@ -235,8 +235,8 @@ final class TrustTests: XCTestCase {
     func testAWarningJudgesTheNameTheSenderClaims() {
         var post = replyFrom("docs.signing@gmail.com", "Sign this", 1)
         post.from = person("DocuSign", "docs.signing@gmail.com")
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge([conversation(post)], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge([conversation(post)]).conversations
         XCTAssertEqual(judged[0].messages[0].warnings, [.brand(brand: "DocuSign", domain: "gmail.com")])
     }
 
@@ -245,8 +245,8 @@ final class TrustTests: XCTestCase {
             conversation(replyFrom("ana@vendor.example", "Later", 1)),
             keyed(conversation(replyFrom("ANA@vendor.example", "Earlier", 5)), "<b@x>"),
         ]
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(conversations, trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(conversations).conversations
         XCTAssertFalse(judged[0].messages[0].firstFrom)
         XCTAssertTrue(judged[1].messages[0].firstFrom)
     }
@@ -255,8 +255,8 @@ final class TrustTests: XCTestCase {
         let earlier = replyFrom("ana@vendor.example", "One", 5)
         var same = replyFrom("ana@vendor.example", "Two", 1)
         same.date = earlier.date
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge([conversation(earlier), keyed(conversation(same), "<b@x>")], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge([conversation(earlier), keyed(conversation(same), "<b@x>")]).conversations
         XCTAssertTrue(judged[0].messages[0].firstFrom)
         XCTAssertTrue(judged[1].messages[0].firstFrom)
     }
@@ -267,8 +267,8 @@ final class TrustTests: XCTestCase {
         var reply = conversation(replyFrom("cy@stranger.example", "Re: Trail day", 1))
         reply.messages.insert(post, at: 0)
         reply.startsWithContext = true
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge([reply], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge([reply]).conversations
         XCTAssertTrue(judged[0].messages[1].warnings.isEmpty)
         XCTAssertFalse(judged[0].known)
     }
@@ -281,30 +281,30 @@ final class TrustTests: XCTestCase {
         var reply = conversation(replyFrom("cy@stranger.example", "Trail day", 1))
         reply.messages.insert(post, at: 0)
         reply.startsWithContext = true
-        var trust = Trust(lists: lists, book: [])
-        XCTAssertFalse(judge([reply], trust: &trust, accounts: accounts)[0].known)
+        let trust = Trust(lists: lists, book: [], accounts: accounts)
+        XCTAssertFalse(trust.judge([reply]).conversations[0].known)
     }
 
     func testAConversationTheUserWroteInIsUnknownWhileAMessageHasAWarning() {
         var answered = conversation(replyFrom("ana@comtoso.example", "Invoice", 3))
         answered.messages.append(sent("ana@comtoso.example", "Re: Invoice", 2))
-        var trust = Trust(lists: TrustLists(), book: [(address: "ana@contoso.example", name: "Ana Lopez")])
-        let judged = judge([answered], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [(address: "ana@contoso.example", name: "Ana Lopez")], accounts: accounts)
+        let judged = trust.judge([answered]).conversations
         XCTAssertFalse(judged[0].messages[0].warnings.isEmpty)
         XCTAssertFalse(judged[0].known)
     }
 
     func testMailFromTheUsersAddressHeldOnlyInTheInboxIsNotTheUsers() {
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(forgedThenReplied(inSent: false), trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(forgedThenReplied(inSent: false)).conversations
         XCTAssertFalse(judged[0].known)
         XCTAssertEqual(judged[0].messages[0].warnings, [.brand(brand: "DocuSign", domain: "example.com")])
         XCTAssertEqual(judged[1].messages[0].warnings, [.fakeReply])
     }
 
     func testMailFromTheUsersAddressWithACopyInSentIsTheUsers() {
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(forgedThenReplied(inSent: true), trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(forgedThenReplied(inSent: true)).conversations
         XCTAssertTrue(judged[0].known)
         XCTAssertTrue(judged[0].messages[0].warnings.isEmpty)
         XCTAssertTrue(judged[1].messages[0].warnings.isEmpty)
@@ -316,7 +316,7 @@ final class TrustTests: XCTestCase {
         let trust = Trust(lists: lists, book: [
             (address: "prasad@home.example", name: "prasad kondhare "),
             (address: "PRASAD@work.example", name: "Prasad Kondhare"),
-        ])
+        ], accounts: accounts)
         XCTAssertEqual(trust.namedElsewhere(name: " Prasad Kondhare", address: "prasad@new.example"), ["prasad@home.example", "prasad@work.example"])
         XCTAssertEqual(trust.namedElsewhere(name: "Prasad Kondhare", address: "Prasad@Work.example"), ["prasad@home.example"])
         XCTAssertTrue(trust.namedElsewhere(name: "Nobody", address: "x@example.com").isEmpty)
@@ -324,22 +324,22 @@ final class TrustTests: XCTestCase {
 
     func testASendersWarningsAnywhereAreKeptForItsAddressAndItsDomain() {
         let brand = SenderWarning.brand(brand: "DocuSign", domain: "vendor.example")
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(signingAndGreeting(), trust: &trust, accounts: accounts)
-        XCTAssertTrue(judged[1].messages[0].warnings.isEmpty)
-        XCTAssertEqual(trust.warnings(forEntry: "Ana@Vendor.example"), [brand])
-        XCTAssertEqual(trust.warnings(forEntry: "vendor.example"), [brand])
-        XCTAssertTrue(trust.warnings(forEntry: "ben@vendor.example").isEmpty)
-        XCTAssertTrue(trust.warnings(forEntry: "other.example").isEmpty)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judgment = trust.judge(signingAndGreeting())
+        XCTAssertTrue(judgment.conversations[1].messages[0].warnings.isEmpty)
+        XCTAssertEqual(judgment.warnings(forEntry: "Ana@Vendor.example"), [brand])
+        XCTAssertEqual(judgment.warnings(forEntry: "vendor.example"), [brand])
+        XCTAssertTrue(judgment.warnings(forEntry: "ben@vendor.example").isEmpty)
+        XCTAssertTrue(judgment.warnings(forEntry: "other.example").isEmpty)
     }
 
     func testAKnownSenderHasNoWarningsAnywhere() throws {
         var lists = TrustLists()
         try lists.know("ana@vendor.example")
-        var trust = Trust(lists: lists, book: [])
-        _ = judge(signingAndGreeting(), trust: &trust, accounts: accounts)
-        XCTAssertTrue(trust.warnings(forEntry: "ana@vendor.example").isEmpty)
-        XCTAssertTrue(trust.warnings(forEntry: "vendor.example").isEmpty)
+        let trust = Trust(lists: lists, book: [], accounts: accounts)
+        let judgment = trust.judge(signingAndGreeting())
+        XCTAssertTrue(judgment.warnings(forEntry: "ana@vendor.example").isEmpty)
+        XCTAssertTrue(judgment.warnings(forEntry: "vendor.example").isEmpty)
     }
 
     func testAConversationTheUserOnlyDraftedIsKnownAndItsDraftIsNotTheUsers() {
@@ -347,8 +347,8 @@ final class TrustTests: XCTestCase {
             conversation(draft(to: "ana@vendor.example", subject: "Lunch")),
             keyed(conversation(replyFrom("ana@vendor.example", "Re: Invoice", 1)), "<b@x>"),
         ]
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(conversations, trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(conversations).conversations
         XCTAssertTrue(judged[0].known)
         XCTAssertEqual(judged[1].messages[0].warnings, [.fakeReply])
     }
@@ -358,13 +358,13 @@ final class TrustTests: XCTestCase {
         var reply = draft(to: "cy@stranger.example", subject: "Re: Offer")
         reply.date = now - day
         stranger.messages.append(reply)
-        var trust = Trust(lists: TrustLists(), book: [])
-        XCTAssertFalse(judge([stranger], trust: &trust, accounts: accounts)[0].known)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        XCTAssertFalse(trust.judge([stranger]).conversations[0].known)
     }
 
     func testADraftIsNeverNotedAsAFirstMessage() {
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge([conversation(draft(to: "ana@vendor.example"))], trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge([conversation(draft(to: "ana@vendor.example"))]).conversations
         XCTAssertFalse(judged[0].messages[0].firstFrom)
     }
 
@@ -372,17 +372,17 @@ final class TrustTests: XCTestCase {
         var lists = TrustLists()
         try lists.know("orders@shop.example")
         try lists.know("friend@gmail.com")
-        let trust = Trust(lists: lists, book: [])
+        let trust = Trust(lists: lists, book: [], accounts: accounts)
         let known = message(person(nil, "orders@shop.example"), [])
-        XCTAssertEqual(vouched(message: known, trust: trust), "shop.example")
+        XCTAssertEqual(trust.vouched(known), "shop.example")
         var warned = known
         warned.warnings = [.invisible]
-        XCTAssertNil(vouched(message: warned, trust: trust))
-        XCTAssertNil(vouched(message: message(person(nil, "orders@other.example"), []), trust: trust))
+        XCTAssertNil(trust.vouched(warned))
+        XCTAssertNil(trust.vouched(message(person(nil, "orders@other.example"), [])))
         let free = message(person(nil, "friend@gmail.com"), [])
-        XCTAssertFalse(sites(lists: lists, message: free, trust: trust).approves("gmail.com"))
-        XCTAssertTrue(sites(lists: lists, message: known, trust: trust).approves("www.shop.example"))
-        XCTAssertFalse(sites(lists: lists, message: nil, trust: trust).approves("www.shop.example"))
+        XCTAssertFalse(trust.sites(for: free).approves("gmail.com"))
+        XCTAssertTrue(trust.sites(for: known).approves("www.shop.example"))
+        XCTAssertFalse(trust.sites(for: nil).approves("www.shop.example"))
     }
 
     func testSomeoneWrittenToIsReadFromTheNewestSentMessagesOnly() {
@@ -393,11 +393,52 @@ final class TrustTests: XCTestCase {
         conversations.append(keyed(conversation(sent("Old@Vendor.example", "Hello", Double(window))), "<old@x>"))
         conversations.append(conversation(replyFrom("old@vendor.example", "Re: Invoice", 0.5)))
         conversations.append(keyed(conversation(replyFrom("friend0@vendor.example", "Re: Invoice", 0.5)), "<r@x>"))
-        var trust = Trust(lists: TrustLists(), book: [])
-        let judged = judge(conversations, trust: &trust, accounts: accounts)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let judged = trust.judge(conversations).conversations
         XCTAssertEqual(window, 300)
         XCTAssertEqual(judged[window + 1].messages[0].warnings, [.fakeReply])
         XCTAssertTrue(judged[window + 2].messages[0].warnings.isEmpty)
+    }
+
+    func testEachAccountHasItsOwnWindowOfSentMessages() {
+        let work = TrustAccount(address: "me@work.example", name: "")
+        let home = TrustAccount(address: "me@home.example", name: "")
+        var conversations = (0..<Trust.sentWindow).map { index in
+            var post = sent("friend\(index)@vendor.example", "Hello", Double(index))
+            post.from = person(nil, "me@work.example")
+            return keyed(conversation(post), "<w\(index)@x>")
+        }
+        var older = sent("Old@Vendor.example", "Hello", Double(Trust.sentWindow))
+        older.from = person(nil, "me@home.example")
+        conversations.append(keyed(conversation(older), "<old@x>"))
+        var reply = replyFrom("old@vendor.example", "Re: Invoice", 0.5)
+        reply.to = [person(nil, "me@home.example")]
+        conversations.append(keyed(conversation(reply), "<r@x>"))
+        let judged = Trust(lists: TrustLists(), book: [], accounts: [work, home]).judge(conversations).conversations
+        XCTAssertTrue(judged[Trust.sentWindow + 1].messages[0].warnings.isEmpty)
+        let alone = Trust(lists: TrustLists(), book: [], accounts: [work, home])
+            .judge(conversations.filter { $0.id != "<old@x>" }).conversations
+        XCTAssertEqual(alone[Trust.sentWindow].messages[0].warnings, [.fakeReply])
+    }
+
+    func testATrustHasItsLookAlikeTargetsBeforeAnythingIsJudged() throws {
+        var lists = TrustLists()
+        try lists.approve("northwind.example")
+        let trust = Trust(lists: lists, book: [(address: "ana@contoso.example", name: nil)], accounts: accounts)
+        XCTAssertEqual(trust.targets.lookAlike("northwlnd.example"), "northwind.example")
+        XCTAssertEqual(trust.targets.lookAlike("comtoso.example"), "contoso.example")
+        XCTAssertEqual(trust.targets.lookAlike("examp1e.com"), "example.com")
+        XCTAssertEqual(trust.targets.lookAlike("paypa1.com"), "paypal.com")
+    }
+
+    func testANameJudgedTwiceInOnePassDrawsTheSameWarnings() {
+        let conversations = (0..<3).map { index in
+            var post = replyFrom("billing\(index)@vendor.example", "Invoice", Double(index))
+            post.from = person(index == 1 ? "PayPal" : "PayPal Billing", "billing\(index)@vendor.example")
+            return keyed(conversation(post), "<p\(index)@x>")
+        }
+        let judged = Trust(lists: TrustLists(), book: [], accounts: accounts).judge(conversations).conversations
+        XCTAssertEqual(judged.map { $0.messages[0].warnings }, Array(repeating: [.brand(brand: "PayPal", domain: "vendor.example")], count: 3))
     }
 
     func testAnAccountOwnsItsAddressesIgnoringOnlyASCIICase() {

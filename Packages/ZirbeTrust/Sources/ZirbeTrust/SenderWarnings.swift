@@ -59,29 +59,27 @@ public enum SenderWarning: Hashable, Sendable {
     }
 }
 
-public struct Folded: Sendable {
-    public let byShape: String
-    public let byLetter: String
+struct Folded: Sendable {
+    let byShape: [Unicode.Scalar]
+    let byLetter: [Unicode.Scalar]
 
-    public init(_ text: String) {
+    init(_ text: String) {
         let kept = TrustText.nfkc(text).unicodeScalars.filter { !TrustText.isFormat($0) }
         let words = kept.split(whereSeparator: TrustText.isWhitespace).map { String(String.UnicodeScalarView($0)) }
-        byShape = words.map { TrustText.lowercased(TrustText.skeleton($0)) }.joined(separator: " ")
-        byLetter = words.map { TrustText.lowercased(TrustText.skeleton(TrustText.lowercased($0))) }.joined(separator: " ")
+        byShape = Array(words.map { TrustText.lowercased(TrustText.skeleton($0)) }.joined(separator: " ").unicodeScalars)
+        byLetter = Array(words.map { TrustText.lowercased(TrustText.skeleton(TrustText.lowercased($0))) }.joined(separator: " ").unicodeScalars)
     }
 
-    public func names(_ brandName: Folded) -> Bool {
+    func names(_ brandName: Folded) -> Bool {
         holdsWord(byShape, brandName.byShape) || holdsWord(byLetter, brandName.byLetter)
     }
 
-    public static let brandNames: [(brand: Brand, name: String, folded: Folded)] = Brand.all.flatMap { brand in
+    static let brandNames: [(brand: Brand, name: String, folded: Folded)] = Brand.all.flatMap { brand in
         brand.names.map { (brand: brand, name: $0, folded: Folded($0)) }
     }
 }
 
-func holdsWord(_ text: String, _ word: String) -> Bool {
-    let text = Array(text.unicodeScalars)
-    let word = Array(word.unicodeScalars)
+func holdsWord(_ text: [Unicode.Scalar], _ word: [Unicode.Scalar]) -> Bool {
     var at = 0
     while at + word.count <= text.count {
         guard text[at..<(at + word.count)].elementsEqual(word) else {
@@ -97,17 +95,17 @@ func holdsWord(_ text: String, _ word: String) -> Bool {
     return false
 }
 
-public func brandNamed(_ claimed: String) -> Brand? {
+func brandNamed(_ claimed: String) -> Brand? {
     let claimed = Folded(claimed)
     return Folded.brandNames.first { claimed.names($0.folded) }?.brand
 }
 
 public func nameWarnings(name: String, address: String) -> [SenderWarning] {
     let host = Hosts.hostOf(address)
-    return nameFaults(name, domain: Hosts.registrable(host) ?? host, hiddenAddress: false)
+    return NameFacts(name).faults(domain: Hosts.registrable(host) ?? host, hiddenAddress: false)
 }
 
-public func addressDrawsWarning(_ address: String) -> Bool {
+func addressDrawsWarning(_ address: String) -> Bool {
     let host = Hosts.hostOf(address)
     let domain = Hosts.registrable(host) ?? host
     return TrustText.invisible(address)
@@ -116,15 +114,15 @@ public func addressDrawsWarning(_ address: String) -> Bool {
         || Targets.brands.lookAlike(domain) != nil
 }
 
-public struct Judge {
+struct Judge {
     private let known: (String) -> Bool
     private let own: (String) -> Bool
     private let mine: (TrustMessage) -> Bool
     private let writtenTo: Set<[UInt8]>
     private let targets: Targets
-    private let senders = SenderDomains()
+    private let seen = Seen()
 
-    public init(
+    init(
         known: @escaping (String) -> Bool,
         own: @escaping (String) -> Bool,
         mine: @escaping (TrustMessage) -> Bool,
@@ -138,7 +136,12 @@ public struct Judge {
         self.targets = targets
     }
 
-    fileprivate func messageWarnings(
+    func warnings(in conversation: TrustConversation) -> [[SenderWarning]] {
+        var answered: Bool?
+        return conversation.messages.map { messageWarnings($0, in: conversation, answered: &answered) }
+    }
+
+    private func messageWarnings(
         _ message: TrustMessage,
         in conversation: TrustConversation,
         answered: inout Bool?
@@ -147,8 +150,7 @@ public struct Judge {
             return []
         }
         let sender = domain(of: from.address)
-        var found = nameFaults(
-            from.claimed ?? from.name ?? "",
+        var found = facts(of: from.claimed ?? from.name ?? "").faults(
             domain: sender.registrable,
             hiddenAddress: TrustText.invisible(from.address)
         )
@@ -186,7 +188,7 @@ public struct Judge {
     private func domain(of address: String) -> SenderDomain {
         let host = Hosts.hostOf(address)
         let key = Array(host.utf8)
-        if let known = senders.domains[key] {
+        if let known = seen.domains[key] {
             return known
         }
         let registrable = Hosts.registrable(host) ?? host
@@ -195,14 +197,19 @@ public struct Judge {
             lookAlike: targets.lookAlike(registrable),
             mixedScript: mixedScript(registrable)
         )
-        senders.domains[key] = domain
+        seen.domains[key] = domain
         return domain
     }
-}
 
-public func warnings(in conversation: TrustConversation, judge: Judge) -> [[SenderWarning]] {
-    var answered: Bool?
-    return conversation.messages.map { judge.messageWarnings($0, in: conversation, answered: &answered) }
+    private func facts(of claimed: String) -> NameFacts {
+        let key = Array(claimed.utf8)
+        if let facts = seen.names[key] {
+            return facts
+        }
+        let facts = NameFacts(claimed)
+        seen.names[key] = facts
+        return facts
+    }
 }
 
 private struct SenderDomain {
@@ -211,23 +218,37 @@ private struct SenderDomain {
     let mixedScript: Bool
 }
 
-private final class SenderDomains {
+
+private final class Seen {
     var domains: [[UInt8]: SenderDomain] = [:]
+    var names: [[UInt8]: NameFacts] = [:]
 }
 
-private func nameFaults(_ claimed: String, domain: String, hiddenAddress: Bool) -> [SenderWarning] {
-    var found: [SenderWarning] = []
-    let named = Folded(claimed)
-    if let brand = Folded.brandNames.first(where: { !$0.brand.owns(domain) && named.names($0.folded) }) {
-        found.append(.brand(brand: brand.name, domain: domain))
+private struct NameFacts {
+    private let brands: [(brand: Brand, name: String)]
+    private let invisible: Bool
+    private let domains: [String]
+
+    init(_ claimed: String) {
+        let named = Folded(claimed)
+        brands = Folded.brandNames.filter { named.names($0.folded) }.map { ($0.brand, $0.name) }
+        invisible = TrustText.invisible(claimed)
+        domains = addresses(in: claimed).map(Hosts.addressDomain)
     }
-    if TrustText.invisible(claimed) || hiddenAddress {
-        found.append(.invisible)
+
+    func faults(domain: String, hiddenAddress: Bool) -> [SenderWarning] {
+        var found: [SenderWarning] = []
+        if let brand = brands.first(where: { !$0.brand.owns(domain) }) {
+            found.append(.brand(brand: brand.name, domain: domain))
+        }
+        if invisible || hiddenAddress {
+            found.append(.invisible)
+        }
+        if let other = domains.first(where: { !Hosts.same($0, domain) }) {
+            found.append(.addressInName(domain: other))
+        }
+        return found
     }
-    if let other = addresses(in: claimed).map(Hosts.addressDomain).first(where: { !Hosts.same($0, domain) }) {
-        found.append(.addressInName(domain: other))
-    }
-    return found
 }
 
 private func addresses(in text: String) -> [String] {

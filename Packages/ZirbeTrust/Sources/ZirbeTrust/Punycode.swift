@@ -20,7 +20,7 @@ enum Punycode {
             }
         }
         if fromASCII {
-            basic = basic.map(lowercasedASCII)
+            basic = basic.map(TrustText.asciiLowercased)
         }
         var output = basic
         var codePoint = initialN
@@ -124,9 +124,5 @@ enum Punycode {
 
     private static func character(_ value: UInt32) -> Unicode.Scalar {
         Unicode.Scalar(value < 26 ? value + 0x61 : value - 26 + 0x30)!
-    }
-
-    static func lowercasedASCII(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
-        (0x41...0x5A).contains(scalar.value) ? Unicode.Scalar(scalar.value + 0x20)! : scalar
     }
 }
