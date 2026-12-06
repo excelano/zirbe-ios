@@ -400,25 +400,53 @@ final class TrustTests: XCTestCase {
         XCTAssertTrue(judged[window + 2].messages[0].warnings.isEmpty)
     }
 
-    func testEachAccountHasItsOwnWindowOfSentMessages() {
-        let work = TrustAccount(address: "me@work.example", name: "")
-        let home = TrustAccount(address: "me@home.example", name: "")
-        var conversations = (0..<Trust.sentWindow).map { index in
+    private let work = TrustAccount(address: "me@work.example", name: "")
+    private let home = TrustAccount(address: "me@home.example", name: "")
+
+    private func filled(_ account: String, from: String = "me@work.example") -> [TrustConversation] {
+        (0..<Trust.sentWindow).map { index in
             var post = sent("friend\(index)@vendor.example", "Hello", Double(index))
-            post.from = person(nil, "me@work.example")
+            post.from = person(nil, from)
+            post.account = account
             return keyed(conversation(post), "<w\(index)@x>")
         }
+    }
+
+    private func olderAndReply(in account: String, from: String) -> [TrustConversation] {
         var older = sent("Old@Vendor.example", "Hello", Double(Trust.sentWindow))
-        older.from = person(nil, "me@home.example")
-        conversations.append(keyed(conversation(older), "<old@x>"))
+        older.from = person(nil, from)
+        older.account = account
         var reply = replyFrom("old@vendor.example", "Re: Invoice", 0.5)
-        reply.to = [person(nil, "me@home.example")]
-        conversations.append(keyed(conversation(reply), "<r@x>"))
+        reply.to = [person(nil, from)]
+        return [keyed(conversation(older), "<old@x>"), keyed(conversation(reply), "<r@x>")]
+    }
+
+    private func replyWarnings(_ conversations: [TrustConversation]) -> [SenderWarning] {
         let judged = Trust(lists: TrustLists(), book: [], accounts: [work, home]).judge(conversations).conversations
-        XCTAssertTrue(judged[Trust.sentWindow + 1].messages[0].warnings.isEmpty)
-        let alone = Trust(lists: TrustLists(), book: [], accounts: [work, home])
-            .judge(conversations.filter { $0.id != "<old@x>" }).conversations
-        XCTAssertEqual(alone[Trust.sentWindow].messages[0].warnings, [.fakeReply])
+        return judged.first { $0.id == "<r@x>" }?.messages[0].warnings ?? []
+    }
+
+    func testEachAccountHasItsOwnWindowOfSentMessages() {
+        let mail = filled("me@work.example") + olderAndReply(in: "me@home.example", from: "me@home.example")
+        XCTAssertTrue(replyWarnings(mail).isEmpty)
+        XCTAssertEqual(replyWarnings(mail.filter { $0.id != "<old@x>" }), [.fakeReply])
+    }
+
+    func testASentMessageFromAnotherAccountIsWindowedInTheFolderThatHoldsIt() {
+        let crowded = filled("me@work.example") + olderAndReply(in: "me@work.example", from: "me@home.example")
+        XCTAssertEqual(replyWarnings(crowded), [.fakeReply])
+        let roomy = filled("me@home.example") + olderAndReply(in: "me@work.example", from: "me@home.example")
+        XCTAssertTrue(replyWarnings(roomy).isEmpty)
+    }
+
+    func testASentMessageFromAnUnownedAddressTakesASlotAndAddsNoRecipients() {
+        let crowded = filled("me@work.example", from: "someone@else.example")
+            + olderAndReply(in: "me@work.example", from: "me@work.example")
+        XCTAssertEqual(replyWarnings(crowded), [.fakeReply])
+        var forged = olderAndReply(in: "me@work.example", from: "someone@else.example")
+        forged[1].messages[0].to = [person(nil, "me@work.example")]
+        XCTAssertEqual(replyWarnings(forged), [.fakeReply])
+        XCTAssertTrue(replyWarnings(olderAndReply(in: "me@work.example", from: "me@work.example")).isEmpty)
     }
 
     func testATrustHasItsLookAlikeTargetsBeforeAnythingIsJudged() throws {
@@ -432,13 +460,17 @@ final class TrustTests: XCTestCase {
     }
 
     func testANameJudgedTwiceInOnePassDrawsTheSameWarnings() {
-        let conversations = (0..<3).map { index in
-            var post = replyFrom("billing\(index)@vendor.example", "Invoice", Double(index))
-            post.from = person(index == 1 ? "PayPal" : "PayPal Billing", "billing\(index)@vendor.example")
-            return keyed(conversation(post), "<p\(index)@x>")
+        let senders = ["service@paypal.com", "service@vendor.example", "serv\u{200B}ice@vendor.example"]
+        let expected: [[SenderWarning]] = [[], [.brand(brand: "PayPal", domain: "vendor.example")], [.brand(brand: "PayPal", domain: "vendor.example"), .invisible]]
+        for (order, wanted) in [(senders, expected), (senders.reversed(), expected.reversed())] {
+            let conversations = order.enumerated().map { index, address in
+                var post = replyFrom(address, "Invoice", Double(index))
+                post.from = person("PayPal", address)
+                return keyed(conversation(post), "<p\(index)@x>")
+            }
+            let judged = Trust(lists: TrustLists(), book: [], accounts: accounts).judge(conversations).conversations
+            XCTAssertEqual(judged.map { $0.messages[0].warnings }, Array(wanted))
         }
-        let judged = Trust(lists: TrustLists(), book: [], accounts: accounts).judge(conversations).conversations
-        XCTAssertEqual(judged.map { $0.messages[0].warnings }, Array(repeating: [.brand(brand: "PayPal", domain: "vendor.example")], count: 3))
     }
 
     func testAnAccountOwnsItsAddressesIgnoringOnlyASCIICase() {

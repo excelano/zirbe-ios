@@ -52,6 +52,7 @@ public struct TrustMessage: Sendable {
     public var mailingList: TrustMailingList?
     public var inSent: Bool
     public var inDrafts: Bool
+    public var account: String?
     public var invite: TrustInvite?
     public var warnings: [SenderWarning]
     public var firstFrom: Bool
@@ -69,6 +70,7 @@ public struct TrustMessage: Sendable {
         mailingList: TrustMailingList? = nil,
         inSent: Bool = false,
         inDrafts: Bool = false,
+        account: String? = nil,
         invite: TrustInvite? = nil,
         warnings: [SenderWarning] = [],
         firstFrom: Bool = false
@@ -85,6 +87,7 @@ public struct TrustMessage: Sendable {
         self.mailingList = mailingList
         self.inSent = inSent
         self.inDrafts = inDrafts
+        self.account = account
         self.invite = invite
         self.warnings = warnings
         self.firstFrom = firstFrom
