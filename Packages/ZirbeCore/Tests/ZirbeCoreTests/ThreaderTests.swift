@@ -374,6 +374,24 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(threads.first?.mailingList?.post, "hiking@example.org")
     }
 
+    func testAForgedCopyOfTheUsersMessageLeavesItOutOfTheForgedList() {
+        var sent = msg(id: "<a>", from: me, to: ["alice@x.com", "mallory@evil.example"], minutes: 1)
+        sent.mailboxName = "Sent"
+        var forged = sent
+        forged.mailboxName = "INBOX"
+        forged.mailingList = MailingList(id: "sec.paypal.example", name: "PayPal Security", post: "collect@evil.example")
+
+        for held in [[sent, forged], [forged, sent]] {
+            let threads = Threader.thread(held, ownAddresses: [me], sentMailbox: "Sent",
+                                          account: TrustAccount(address: me, name: ""))
+
+            XCTAssertEqual(threads.count, 1)
+            XCTAssertNil(threads.first?.mailingList)
+            XCTAssertEqual(threads.first?.subject, "Lunch")
+            XCTAssertEqual(threads.first?.messages.first?.mailboxName, "Sent")
+        }
+    }
+
     func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {
         let start = msg(id: "<a>", from: "ben@x.com", to: [me, "ana@x.com"], minutes: 1)
         var invite = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["ana@x.com"], minutes: 2)

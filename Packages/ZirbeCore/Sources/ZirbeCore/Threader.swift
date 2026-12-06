@@ -96,8 +96,9 @@ public enum Threader {
     }
 
     /// The copy shown and judged: Sent, then INBOX, then the first held. It
-    /// keeps the mailing list of any copy, as the store's row does, since the
-    /// Sent copy of a post has no `List-Id`.
+    /// takes another copy's mailing list when it went to that list's posting
+    /// address, as the store's row does, since the Sent copy of a post has no
+    /// `List-Id`.
     private static func withoutDuplicates(_ messages: [Message], sentMailbox: String?) -> [Message] {
         func rank(_ message: Message) -> Int {
             switch message.mailboxName {
@@ -107,10 +108,10 @@ public enum Threader {
             }
         }
         var kept: [String: Int] = [:]
-        var lists: [String: MailingList] = [:]
+        var lists: [String: [MailingList]] = [:]
         for (index, message) in messages.enumerated() {
             guard let id = message.messageID, !id.isEmpty else { continue }
-            if lists[id] == nil { lists[id] = message.mailingList }
+            if let list = message.mailingList { lists[id, default: []].append(list) }
             if let held = kept[id], rank(messages[held]) <= rank(message) { continue }
             kept[id] = index
         }
@@ -118,7 +119,7 @@ public enum Threader {
             guard let id = message.messageID, !id.isEmpty else { return message }
             guard kept[id] == index else { return nil }
             var shown = message
-            shown.mailingList = message.mailingList ?? lists[id]
+            shown.mailingList = message.mailingList ?? lists[id]?.first { $0.isAmong(message.to + message.cc) }
             return shown
         }
     }

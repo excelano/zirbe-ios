@@ -20,4 +20,10 @@ public struct MailingList: Sendable, Hashable, Codable {
         self.name = name
         self.post = post
     }
+
+    /// Whether the list's posting address is among `recipients`.
+    func isAmong(_ recipients: [Participant]) -> Bool {
+        guard let post else { return false }
+        return recipients.contains { $0.address.lowercased() == post }
+    }
 }
