@@ -26,8 +26,8 @@ struct ZirbeApp: App {
         // modifier; the first request is queued when the inbox backgrounds (see
         // InboxView).
         .backgroundTask(.appRefresh(BackgroundRefresh.taskIdentifier)) {
-            if case let .newMail(arrivals, unread) = await BackgroundRefresh.run() {
-                await NewMailNotifier.shared.post(arrivals, unread: unread)
+            if case let .newMail(arrivals, unread, trust) = await BackgroundRefresh.run(book: ContactsReader()) {
+                await NewMailNotifier.shared.post(arrivals, unread: unread, trust: trust)
             }
             BackgroundRefreshScheduler.schedule()
         }

@@ -8,9 +8,9 @@ import ZirbeTrust
 @MainActor
 @Observable
 public final class TrustListsStore {
-    public static let listsKey = "settings.trustLists"
-    public static let unreadableKey = "settings.trustLists.unreadable"
-    public static let favoritesKey = "settings.notifyFavorites"
+    public nonisolated static let listsKey = "settings.trustLists"
+    public nonisolated static let unreadableKey = "settings.trustLists.unreadable"
+    public nonisolated static let favoritesKey = "settings.notifyFavorites"
 
     public var lists: TrustLists {
         didSet { save(from: oldValue) }
@@ -20,16 +20,20 @@ public final class TrustListsStore {
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
-        var lists = TrustLists(favorites: SenderList.entries(defaults.string(forKey: Self.favoritesKey) ?? ""))
-        if let stored = defaults.object(forKey: Self.listsKey) {
-            if let saved = Self.decode(stored) {
-                lists.knownSenders = saved.knownSenders
-                lists.approvedSites = saved.approvedSites
-            } else if defaults.object(forKey: Self.unreadableKey) == nil {
-                defaults.set(stored, forKey: Self.unreadableKey)
-            }
+        if let stored = defaults.object(forKey: Self.listsKey), Self.decode(stored) == nil,
+           defaults.object(forKey: Self.unreadableKey) == nil {
+            defaults.set(stored, forKey: Self.unreadableKey)
         }
-        self.lists = lists
+        lists = Self.saved(in: defaults)
+    }
+
+    public nonisolated static func saved(in defaults: UserDefaults) -> TrustLists {
+        var lists = TrustLists(favorites: SenderList.entries(defaults.string(forKey: favoritesKey) ?? ""))
+        if let saved = defaults.object(forKey: listsKey).flatMap(decode) {
+            lists.knownSenders = saved.knownSenders
+            lists.approvedSites = saved.approvedSites
+        }
+        return lists
     }
 
     private func save(from old: TrustLists) {
@@ -42,7 +46,7 @@ public final class TrustListsStore {
         }
     }
 
-    private static func decode(_ stored: Any) -> Saved? {
+    private nonisolated static func decode(_ stored: Any) -> Saved? {
         let data: Data
         switch stored {
         case let text as String: data = Data(text.utf8)
@@ -52,7 +56,7 @@ public final class TrustListsStore {
         return try? JSONDecoder().decode(Saved.self, from: data)
     }
 
-    private static func encode(_ saved: Saved) -> Data? {
+    private nonisolated static func encode(_ saved: Saved) -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try? encoder.encode(saved)

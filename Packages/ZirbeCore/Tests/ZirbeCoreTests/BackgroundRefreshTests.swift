@@ -3,24 +3,39 @@
 
 import XCTest
 import ZirbeMail
+import ZirbeTrust
 @testable import ZirbeCore
 
 final class BackgroundRefreshTests: XCTestCase {
     private let work = Account(emailAddress: "me@work.com", imapHost: "imap.work.com", smtpHost: "smtp.work.com")
-    private let home = Account(emailAddress: "me@home.com", imapHost: "imap.home.com", smtpHost: "smtp.home.com")
+    private let home = Account(
+        emailAddress: "me@home.com", displayName: "Sam Home", imapHost: "imap.home.com", smtpHost: "smtp.home.com",
+        aliases: ["sam@alias.example"]
+    )
 
     private var store: MailStore!
     private var servers: [String: FakeMailServer] = [:]
+    private var defaults: UserDefaults!
+    private var suite = ""
+    private var contacts = FakeContacts()
 
     override func setUp() async throws {
         store = try MailStore()
         servers = [work.id: FakeMailServer(), home.id: FakeMailServer()]
         try await store.upsert(work)
         try await store.upsert(home)
+        suite = "BackgroundRefreshTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
     }
 
     private func poll(_ credentials: FakeCredentials) async -> BackgroundRefreshResult {
-        await BackgroundRefresh.run(store: store, credentials: credentials, oauth: OAuthClient()) { [store, servers] account in
+        await BackgroundRefresh.run(
+            store: store, credentials: credentials, oauth: OAuthClient(), book: contacts, defaults: defaults
+        ) { [store, servers] account in
             SyncService(account: account, store: store!, engine: servers[account.id]!, sender: FakeMailSender())
         }
     }
@@ -38,7 +53,7 @@ final class BackgroundRefreshTests: XCTestCase {
 
         let result = await poll(FakeCredentials([work.id: "pw", home.id: "pw"]))
 
-        guard case let .newMail(arrivals, unread) = result else { return XCTFail("expected new mail") }
+        guard case let .newMail(arrivals, unread, _) = result else { return XCTFail("expected new mail") }
         XCTAssertEqual(Set(arrivals.map(\.accountID)), [work.id, home.id])
         XCTAssertEqual(Set(arrivals.compactMap(\.subject)), ["Standup", "Dinner"])
         XCTAssertEqual(Set(unread.compactMap(\.subject)), ["Standup", "Dinner"])
@@ -68,7 +83,7 @@ final class BackgroundRefreshTests: XCTestCase {
 
         let result = await poll(FakeCredentials([work.id: "pw"]))
 
-        guard case let .newMail(arrivals, _) = result else { return XCTFail("expected new mail") }
+        guard case let .newMail(arrivals, _, _) = result else { return XCTFail("expected new mail") }
         XCTAssertEqual(arrivals.map(\.accountID), [work.id])
         let homeCalls = await servers[home.id]!.calls(.connect)
         XCTAssertTrue(homeCalls.isEmpty)
@@ -80,11 +95,62 @@ final class BackgroundRefreshTests: XCTestCase {
 
         let result = await poll(FakeCredentials([work.id: "pw", home.id: "pw"]))
 
-        guard case let .newMail(arrivals, _) = result else { return XCTFail("expected new mail") }
+        guard case let .newMail(arrivals, _, _) = result else { return XCTFail("expected new mail") }
         XCTAssertEqual(arrivals.map(\.accountID), [home.id])
     }
 
     func testAPollWithNoPasswordsFails() async throws {
         guard case .failed = await poll(FakeCredentials()) else { return XCTFail("expected a failed poll") }
+    }
+
+    private func saveLists() {
+        defaults.set(#"{"known_senders":[{"entry":"pat@x.com","name":"Pat Lee"}]}"#, forKey: TrustListsStore.listsKey)
+        defaults.set("family.example\ngmail.com", forKey: TrustListsStore.favoritesKey)
+    }
+
+    func testTheBackgroundJudgesSendersByTheSavedListsTheBookAndTheAccounts() {
+        saveLists()
+        contacts = FakeContacts([TrustPerson(address: "ben@x.com", name: "Ben Ode")])
+
+        let trust = BackgroundRefresh.trust(accounts: [work, home], defaults: defaults, book: contacts)
+
+        XCTAssertTrue(trust.knows("pat@x.com"))
+        XCTAssertTrue(trust.knows("ben@x.com"))
+        XCTAssertTrue(trust.knows("mom@family.example"))
+        XCTAssertFalse(trust.knows("bob@gmail.com"))
+        XCTAssertTrue(trust.isFavorite("mom@family.example"))
+        XCTAssertFalse(trust.isFavorite("bob@gmail.com"))
+        XCTAssertEqual(trust.shown("pat@x.com"), "Pat Lee")
+        XCTAssertEqual(trust.shown("ben@x.com"), "Ben Ode")
+        XCTAssertEqual(trust.shown("sam@alias.example"), "Sam Home")
+    }
+
+    func testTheBackgroundReadsNoBookWithoutAccess() {
+        contacts = FakeContacts([TrustPerson(address: "ben@x.com", name: "Ben Ode")], access: .none)
+
+        let trust = BackgroundRefresh.trust(accounts: [work], defaults: defaults, book: contacts)
+
+        XCTAssertEqual(contacts.reads, 0)
+        XCTAssertFalse(trust.knows("ben@x.com"))
+    }
+
+    func testAPollHandsBackTheJudgmentItsBannersAndBadgeUse() async throws {
+        saveLists()
+        await deliver("Standup", id: "<w@x>", to: work)
+        _ = await servers[home.id]!.add(MailEnvelope(
+            subject: "Dinner", from: "Cy <cy@x.com>", to: [home.emailAddress],
+            date: Date(timeIntervalSince1970: 60), messageID: "<h@x>"
+        ))
+
+        let result = await poll(FakeCredentials([work.id: "pw", home.id: "pw"]))
+
+        guard case let .newMail(arrivals, unread, trust) = result else { return XCTFail("expected new mail") }
+        let rules = NotificationRules(who: Dictionary(uniqueKeysWithValues: MessageKind.allCases.map { ($0, NotifyWho.knownSenders) }))
+        guard case let .items(banners) = NewMailNotification.plan(for: arrivals, rules: rules, trust: trust) else {
+            return XCTFail("expected a banner for the known sender")
+        }
+        XCTAssertEqual(banners.map(\.title), ["Pat Lee"])
+        XCTAssertEqual(banners.map(\.body), ["Standup"])
+        XCTAssertEqual(rules.badge(unread, by: trust), 1)
     }
 }

@@ -32,6 +32,7 @@ public struct Trust: Sendable {
 
     public let targets: Targets
     private let known: SenderEntries
+    private let favorites: SenderEntries
     private let accepted: [[UInt8]: String]
     private let book: [[UInt8]: String?]
     private let approved: [String]
@@ -62,6 +63,7 @@ public struct Trust: Sendable {
         let approved = lists.approvedEntries
         let own = accounts.flatMap { [$0.address] + $0.aliases }
         self.known = SenderEntries(known)
+        favorites = SenderEntries(lists.favoriteEntries)
         self.accepted = accepted
         self.book = book
         self.approved = approved
@@ -83,6 +85,10 @@ public struct Trust: Sendable {
 
     public func knows(_ address: String) -> Bool {
         known.match(address) || book.index(forKey: key(address)) != nil
+    }
+
+    public func isFavorite(_ address: String) -> Bool {
+        favorites.match(address)
     }
 
     public func namedElsewhere(name: String, address: String) -> [String] {

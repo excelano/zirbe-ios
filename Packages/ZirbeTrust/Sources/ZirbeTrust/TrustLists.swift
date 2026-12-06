@@ -54,6 +54,10 @@ public struct TrustLists: Codable, Equatable, Sendable {
         Self.narrow(knownSenders.map(\.entry) + favorites)
     }
 
+    var favoriteEntries: [String] {
+        Self.narrow(favorites)
+    }
+
     public var approvedEntries: [String] {
         approvedSites.filter { Broad.site($0) == nil }
     }
@@ -114,7 +118,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public func isFavorite(_ sender: String) -> Bool {
-        SenderEntries(Self.narrow(favorites)).match(sender)
+        SenderEntries(favoriteEntries).match(sender)
     }
 
     public mutating func approve(_ site: String) throws(Broad) {

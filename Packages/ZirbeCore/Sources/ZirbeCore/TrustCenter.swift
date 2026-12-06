@@ -305,7 +305,7 @@ private struct Input: Sendable {
         let trust = Trust(
             lists: lists,
             book: people,
-            accounts: accounts.map { TrustAccount(address: $0.emailAddress, name: $0.displayName ?? "", aliases: $0.aliases) }
+            accounts: accounts.map(\.trustAccount)
         )
         let owners = accounts.flatMap { account in (facts[account.id]?.conversations ?? []).map { _ in account.id } }
         let judgment = trust.judge(accounts.flatMap { facts[$0.id]?.conversations ?? [] })

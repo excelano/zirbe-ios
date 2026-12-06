@@ -31,11 +31,13 @@ struct RootView: View {
                 navigation(scope: scope)
                 .id(scopeID)
                 .onChange(of: scopeID) { path.removeAll() }
-                .task(id: session.unreadInbox) {
-                    await notifier.updateBadge(unread: session.unreadInbox)
+                .task {
+                    for await (unread, trust) in Observations({ (session.unreadInbox, session.trust.trust) }) {
+                        await notifier.updateBadge(unread: unread, trust: trust)
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
-                    Task { await notifier.updateBadge(unread: session.unreadInbox) }
+                    Task { await notifier.updateBadge(unread: session.unreadInbox, trust: session.trust.trust) }
                 }
                 // Land in the inbox, then ask for notification permission once.
                 // Demo mode never prompts, so a permission alert can't land on a

@@ -130,7 +130,7 @@ final class ShownNamesTests: XCTestCase {
     }
 
     private func titles(_ arrivals: [NewMailItem], names: Trust) -> [String] {
-        guard case let .items(banners) = NewMailNotification.plan(for: arrivals, names: names) else { return [] }
+        guard case let .items(banners) = NewMailNotification.plan(for: arrivals, trust: names) else { return [] }
         return banners.map(\.title)
     }
 

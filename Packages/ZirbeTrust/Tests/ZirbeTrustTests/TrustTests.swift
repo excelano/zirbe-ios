@@ -177,6 +177,18 @@ final class TrustTests: XCTestCase {
         XCTAssertFalse(trust.knows("dee@example.com"))
     }
 
+    func testAFavoriteIsOnlyOnTheFavoritesListAndAStoredOneTooBroadIsNone() throws {
+        var lists = TrustLists(favorites: ["gmail.com", "com"])
+        try lists.know("ana@example.com")
+        try lists.favor("family.example")
+        let trust = Trust(lists: lists, book: [(address: "ben@example.net", name: nil)], accounts: accounts)
+        XCTAssertTrue(trust.isFavorite("Mom@mail.family.example"))
+        XCTAssertFalse(trust.isFavorite("ana@example.com"))
+        XCTAssertFalse(trust.isFavorite("ben@example.net"))
+        XCTAssertFalse(trust.isFavorite("bob@gmail.com"))
+        XCTAssertFalse(trust.isFavorite("x@example.com"))
+    }
+
     func testAFakeReplyIsWarnedUntilItsSenderIsKnown() throws {
         let conversations = [conversation(replyFrom("billing@vendor.example", "Re: Invoice", 1))]
         var trust = Trust(lists: TrustLists(), book: [], accounts: accounts)

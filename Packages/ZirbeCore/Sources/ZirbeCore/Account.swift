@@ -5,6 +5,7 @@
 // Credentials live in the Keychain, device-bound, referenced by account id.
 
 import Foundation
+import ZirbeTrust
 
 /// A configured mail account. Holds only what we need to reach the server and
 /// label it in the UI; the secret to authenticate is in the Keychain under
@@ -60,6 +61,10 @@ public struct Account: Sendable, Hashable, Identifiable, Codable {
     /// Whether `address` is one of the account's own.
     public func owns(_ address: String) -> Bool {
         ownAddresses.contains(address.trimmingCharacters(in: .whitespaces).lowercased())
+    }
+
+    public var trustAccount: TrustAccount {
+        TrustAccount(address: emailAddress, name: displayName ?? "", aliases: aliases)
     }
 
     public var title: String {

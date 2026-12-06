@@ -57,60 +57,27 @@ final class NewMailNotifier: NSObject, ObservableObject, UNUserNotificationCente
     /// notifications off or hasn't granted them. Arrivals the user's rules and
     /// conversation alerts exclude are dropped first. A small run posts one banner
     /// each; a larger one collapses to a single summary (NewMailNotification.plan).
-    func post(_ arrivals: [NewMailItem], unread: [NewMailItem]) async {
-        await updateBadge(unread: unread)
-        guard !arrivals.isEmpty, notificationsEnabled else { return }
+    func post(_ arrivals: [NewMailItem], unread: [NewMailItem], trust: Trust) async {
+        await updateBadge(unread: unread, trust: trust)
+        let plan = NewMailNotification.plan(for: arrivals, rules: NotificationRules(defaults: .standard), trust: trust)
+        guard plan != .none else { return }
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
 
-        let plan = NewMailNotification.plan(for: arrivals, rules: rules, names: await names())
         for request in requests(for: plan) {
             try? await center.add(request)
         }
-    }
-
-    /// The names senders are shown by: the saved lists' accepted names, then the
-    /// address book's.
-    private func names() async -> Trust {
-        let reader = ContactsReader()
-        let book = DemoMode.isActive || reader.access == .none
-            ? []
-            : await Task.detached(priority: .utility) { reader.read() }.value
-        return Trust(
-            lists: TrustListsStore(defaults: .standard).lists,
-            book: book.map { (address: $0.address, name: $0.name) },
-            accounts: []
-        )
     }
 
     /// Set the app icon badge to the `unread` inbox messages the notification
     /// rules would let notify, and to nothing while notifications are off: the
     /// badge is a notification shown outside the app (zirbe-desktop's
     /// CONVERSATIONS.md § Notifications). The app calls this whenever its unread
-    /// mail or the settings change, so the badge never freezes at the last
-    /// poll's number. A no-op without the badge authorization.
-    func updateBadge(unread: [NewMailItem]) async {
-        let count = notificationsEnabled ? unread.filter(rules.notifies).count : 0
+    /// mail, the settings or the trust change, so the badge never freezes at the
+    /// last poll's number. A no-op without the badge authorization.
+    func updateBadge(unread: [NewMailItem], trust: Trust) async {
+        let count = NotificationRules(defaults: .standard).badge(unread, by: trust)
         try? await UNUserNotificationCenter.current().setBadgeCount(count)
-    }
-
-    /// Whether the user's "New mail notifications" toggle is on. Defaults on when
-    /// the key was never written, matching the Settings toggle's default.
-    private var notificationsEnabled: Bool {
-        UserDefaults.standard.object(forKey: SettingsKeys.newMailNotifications) as? Bool ?? true
-    }
-
-    /// The user's per-kind choices and Favorites list, read from the settings
-    /// keys. A kind never set, or stored as an unknown value, reads as Everyone.
-    private var rules: NotificationRules {
-        let defaults = UserDefaults.standard
-        var who: [MessageKind: NotifyWho] = [:]
-        for kind in MessageKind.allCases {
-            if let stored = defaults.string(forKey: SettingsKeys.notifyWho(kind)), let choice = NotifyWho(rawValue: stored) {
-                who[kind] = choice
-            }
-        }
-        return NotificationRules(who: who, favorites: defaults.string(forKey: TrustListsStore.favoritesKey) ?? "")
     }
 
     /// Build the notification requests for a plan: one per banner, or a single

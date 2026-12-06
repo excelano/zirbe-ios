@@ -20,10 +20,10 @@ enum SettingsKeys {
     static let trustedImageSenders = "settings.trustedImageSenders"
     /// Post a banner when a background check finds new mail. Defaults on; the
     /// notifier reads the same key and treats an unset value as on.
-    static let newMailNotifications = "settings.newMailNotifications"
+    static let newMailNotifications = NotificationRules.enabledKey
     /// Who may notify for one kind of message: a `NotifyWho` raw value, absent
     /// meaning Everyone. The notifier reads the same keys.
-    static func notifyWho(_ kind: MessageKind) -> String { "settings.notifyWho.\(kind.rawValue)" }
+    static func notifyWho(_ kind: MessageKind) -> String { NotificationRules.whoKey(kind) }
     /// Seconds a sent reply waits with an Undo before it goes; 0 sends at once.
     static let undoSendSeconds = "settings.undoSendSeconds"
     /// How many lines of each message to preview in the inbox row (0 = none).
@@ -103,7 +103,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Notify Me About")
                 } footer: {
-                    Text("Each row chooses who may notify you for that kind of message: everyone, only your Favorites, or nobody. A conversation can override these from its menu. Favorites are kept in People and Sites.")
+                    Text("Each row chooses who may notify you for that kind of message: everyone, your known senders, only your Favorites, or nobody. Known senders are the people and domains in Known senders or Favorites and the addresses in your contacts. A conversation can override these from its menu. Known senders and Favorites are kept in People and Sites.")
                 }
                 .disabled(!newMailNotifications)
 

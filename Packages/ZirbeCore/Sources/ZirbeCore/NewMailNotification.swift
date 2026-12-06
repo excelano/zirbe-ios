@@ -81,21 +81,21 @@ public enum NewMailNotification {
     /// Decide what to post for the `arrivals` that pass `rules`. None yields
     /// `.none`; up to `cap` of them each get their own banner; more collapse to a
     /// `.summary`.
-    public static func plan(for arrivals: [NewMailItem], rules: NotificationRules = NotificationRules(), cap: Int = defaultCap, names: Trust) -> Plan {
-        let items = arrivals.filter(rules.notifies)
+    public static func plan(for arrivals: [NewMailItem], rules: NotificationRules = NotificationRules(), cap: Int = defaultCap, trust: Trust) -> Plan {
+        let items = arrivals.filter { rules.notifies($0, by: trust) }
         guard !items.isEmpty else { return .none }
         guard items.count <= cap else { return .summary(count: items.count) }
         return .items(items.map { item in
-            Pending(accountID: item.accountID, threadID: item.threadID, title: senderLabel(item, names: names), body: bodyLine(item))
+            Pending(accountID: item.accountID, threadID: item.threadID, title: senderLabel(item, trust: trust), body: bodyLine(item))
         })
     }
 
     /// The banner title: the name shown for the sender's address, else the
     /// address; with no address, the name the message gives, then a neutral
     /// stand-in for the rare message with no usable sender.
-    private static func senderLabel(_ item: NewMailItem, names: Trust) -> String {
+    private static func senderLabel(_ item: NewMailItem, trust: Trust) -> String {
         if let address = item.senderAddress, !address.isEmpty {
-            return Participant(address: address).shown(by: names)
+            return Participant(address: address).shown(by: trust)
         }
         if let name = item.senderName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name

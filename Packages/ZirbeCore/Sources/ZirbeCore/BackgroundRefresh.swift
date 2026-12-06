@@ -13,14 +13,16 @@
 
 import Foundation
 import ZirbeMail
+import ZirbeTrust
 
 /// The outcome of one background poll, for the caller to act on. `.newMail`
 /// carries the arrival candidates, which the notification rules may still drop,
-/// and every unseen inbox message, which those rules count for the app badge;
-/// `.upToDate` means the sync ran but found nothing new; `.failed` means it
+/// every unseen inbox message, which those rules count for the app badge, and
+/// the trust those rules judge senders and name them by; `.upToDate` means the
+/// sync ran but found nothing new; `.failed` means it
 /// couldn't run (no account, no password, server unreachable).
 public enum BackgroundRefreshResult: Sendable {
-    case newMail([NewMailItem], unread: [NewMailItem])
+    case newMail([NewMailItem], unread: [NewMailItem], trust: Trust)
     case upToDate
     case failed
 }
@@ -44,15 +46,19 @@ public enum BackgroundRefresh {
     /// high-water mark before it is advanced, so the same mail is never notified
     /// twice across polls.
     @discardableResult
-    public static func run() async -> BackgroundRefreshResult {
+    public static func run(book: any ContactReader) async -> BackgroundRefreshResult {
         guard let store = try? MailStore(path: StoreLocation.databasePath()) else { return .failed }
-        return await run(store: store, credentials: KeychainStore(), oauth: OAuthClient()) { SyncService(account: $0, store: store) }
+        return await run(store: store, credentials: KeychainStore(), oauth: OAuthClient(), book: book, defaults: .standard) {
+            SyncService(account: $0, store: store)
+        }
     }
 
     static func run(
         store: MailStore,
         credentials: any CredentialStore,
         oauth: OAuthClient,
+        book: any ContactReader,
+        defaults: UserDefaults,
         makeSync: (Account) -> SyncService
     ) async -> BackgroundRefreshResult {
         guard let accounts = try? await store.accounts() else { return .failed }
@@ -82,7 +88,17 @@ public enum BackgroundRefresh {
         for account in accounts {
             unread += (try? await store.unreadInboxItems(accountID: account.id)) ?? []
         }
-        return arrivals.isEmpty ? .upToDate : .newMail(arrivals, unread: unread)
+        guard !arrivals.isEmpty else { return .upToDate }
+        return .newMail(arrivals, unread: unread, trust: trust(accounts: accounts, defaults: defaults, book: book))
+    }
+
+    static func trust(accounts: [Account], defaults: UserDefaults, book: any ContactReader) -> Trust {
+        let people = DemoMode.isActive || book.access == .none ? [] : book.read()
+        return Trust(
+            lists: TrustListsStore.saved(in: defaults),
+            book: people.map { (address: $0.address, name: $0.name) },
+            accounts: accounts.map(\.trustAccount)
+        )
     }
 
     private static func poll(

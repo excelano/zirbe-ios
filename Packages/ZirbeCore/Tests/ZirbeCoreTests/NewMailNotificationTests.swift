@@ -3,7 +3,7 @@ import ZirbeTrust
 @testable import ZirbeCore
 
 final class NewMailNotificationTests: XCTestCase {
-    private let names = Trust(lists: TrustLists(knownSenders: [KnownSender(entry: "p@x.com", name: "Pat Lee")]), book: [], accounts: [])
+    private let trust = Trust(lists: TrustLists(knownSenders: [KnownSender(entry: "p@x.com", name: "Pat Lee")]), book: [], accounts: [])
 
     private func item(
         thread: String? = "t1",
@@ -15,11 +15,11 @@ final class NewMailNotificationTests: XCTestCase {
     }
 
     func testEmptyIsNone() {
-        XCTAssertEqual(NewMailNotification.plan(for: [], names: names), .none)
+        XCTAssertEqual(NewMailNotification.plan(for: [], trust: trust), .none)
     }
 
     func testSingleArrivalIsOneBanner() {
-        let plan = NewMailNotification.plan(for: [item(name: "Pat Lee", subject: "Lunch?")], names: names)
+        let plan = NewMailNotification.plan(for: [item(name: "Pat Lee", subject: "Lunch?")], trust: trust)
         XCTAssertEqual(plan, .items([
             NewMailNotification.Pending(accountID: "me@x.com", threadID: "t1", title: "Pat Lee", body: "Lunch?")
         ]))
@@ -30,7 +30,7 @@ final class NewMailNotificationTests: XCTestCase {
             accountID: "me@x.com", threadID: "t1", senderName: "Pat Lee", senderAddress: "p@x.com",
             subject: "Re: Lunch?", kinds: [.reactions], reaction: "\u{1F44D}"
         )
-        XCTAssertEqual(NewMailNotification.plan(for: [reaction], names: names), .items([
+        XCTAssertEqual(NewMailNotification.plan(for: [reaction], trust: trust), .items([
             NewMailNotification.Pending(accountID: "me@x.com", threadID: "t1", title: "Pat Lee", body: "Reacted \u{1F44D}")
         ]))
     }
@@ -41,7 +41,7 @@ final class NewMailNotificationTests: XCTestCase {
             item(thread: "b", name: "B", address: "b@x.com", subject: "2"),
             item(thread: "c", name: "C", address: "c@x.com", subject: "3"),
         ]
-        guard case let .items(banners) = NewMailNotification.plan(for: items, names: names) else {
+        guard case let .items(banners) = NewMailNotification.plan(for: items, trust: trust) else {
             return XCTFail("expected per-message banners at the cap")
         }
         XCTAssertEqual(banners.map(\.title), ["a@x.com", "b@x.com", "c@x.com"])
@@ -50,23 +50,23 @@ final class NewMailNotificationTests: XCTestCase {
 
     func testOverCapCollapsesToSummary() {
         let items = (1...4).map { item(thread: "t\($0)", subject: "s\($0)") }
-        XCTAssertEqual(NewMailNotification.plan(for: items, names: names), .summary(count: 4))
+        XCTAssertEqual(NewMailNotification.plan(for: items, trust: trust), .summary(count: 4))
     }
 
     func testNameFallsBackToAddressThenStandIn() {
-        let noName = NewMailNotification.plan(for: [item(name: nil, address: "raw@x.com")], names: names)
+        let noName = NewMailNotification.plan(for: [item(name: nil, address: "raw@x.com")], trust: trust)
         XCTAssertEqual(noName, .items([
             NewMailNotification.Pending(accountID: "me@x.com", threadID: "t1", title: "raw@x.com", body: "Hello")
         ]))
 
-        let noSender = NewMailNotification.plan(for: [item(name: "  ", address: "")], names: names)
+        let noSender = NewMailNotification.plan(for: [item(name: "  ", address: "")], trust: trust)
         XCTAssertEqual(noSender, .items([
             NewMailNotification.Pending(accountID: "me@x.com", threadID: "t1", title: "New message", body: "Hello")
         ]))
     }
 
     func testMissingSubjectGetsStandIn() {
-        let plan = NewMailNotification.plan(for: [item(name: "Pat", subject: "   ")], names: names)
+        let plan = NewMailNotification.plan(for: [item(name: "Pat", subject: "   ")], trust: trust)
         XCTAssertEqual(plan, .items([
             NewMailNotification.Pending(accountID: "me@x.com", threadID: "t1", title: "Pat Lee", body: "(no subject)")
         ]))
@@ -80,14 +80,35 @@ final class NewMailNotificationTests: XCTestCase {
     }
 
     func testSummaryCountsOnlyMessagesThatPass() {
-        guard case let .items(banners) = NewMailNotification.plan(for: arrivals(5, muted: 2), rules: NotificationRules(), names: names) else {
+        guard case let .items(banners) = NewMailNotification.plan(for: arrivals(5, muted: 2), rules: NotificationRules(), trust: trust) else {
             return XCTFail("expected per-message banners for the three that pass")
         }
         XCTAssertEqual(banners.count, 3)
-        XCTAssertEqual(NewMailNotification.plan(for: arrivals(6, muted: 1), rules: NotificationRules(), names: names), .summary(count: 5))
+        XCTAssertEqual(NewMailNotification.plan(for: arrivals(6, muted: 1), rules: NotificationRules(), trust: trust), .summary(count: 5))
     }
 
     func testNothingPassingPlansNone() {
-        XCTAssertEqual(NewMailNotification.plan(for: arrivals(3, muted: 3), rules: NotificationRules(), names: names), .none)
+        XCTAssertEqual(NewMailNotification.plan(for: arrivals(3, muted: 3), rules: NotificationRules(), trust: trust), .none)
+    }
+
+    func testABannerFromOneOfTheUsersOwnAddressesIsTitledWithTheAccountsName() {
+        let accounts = [TrustAccount(address: "dana@work.example", name: "Dana Reyes", aliases: ["dana@alias.example"])]
+        let trust = Trust(lists: TrustLists(), book: [], accounts: accounts)
+        let fromAlias = item(address: "Dana@Alias.example", subject: "Notes")
+        XCTAssertEqual(NewMailNotification.plan(for: [fromAlias], trust: trust), .items([
+            NewMailNotification.Pending(accountID: "me@x.com", threadID: "t1", title: "Dana Reyes", body: "Notes")
+        ]))
+    }
+
+    func testOnlyKnownSendersAreBanneredWhenEveryKindIsLimitedToThem() {
+        let rules = NotificationRules(who: Dictionary(uniqueKeysWithValues: MessageKind.allCases.map { ($0, NotifyWho.knownSenders) }))
+        let arrivals = [item(thread: "a", address: "p@x.com", subject: "1"), item(thread: "b", address: "q@x.com", subject: "2")]
+        XCTAssertEqual(NewMailNotification.plan(for: arrivals, rules: rules, trust: trust), .items([
+            NewMailNotification.Pending(accountID: "me@x.com", threadID: "a", title: "Pat Lee", body: "1")
+        ]))
+    }
+
+    func testNothingIsPlannedWithNotificationsOff() {
+        XCTAssertEqual(NewMailNotification.plan(for: [item()], rules: NotificationRules(enabled: false), trust: trust), .none)
     }
 }
