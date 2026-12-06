@@ -153,4 +153,16 @@ final class BackgroundRefreshTests: XCTestCase {
         XCTAssertEqual(banners.map(\.body), ["Standup"])
         XCTAssertEqual(rules.badge(unread, by: trust), 1)
     }
+
+    func testAPollWithNothingNewStillHandsBackTheBadgeUnderTodaysLists() async throws {
+        await deliver("Standup", id: "<w@x>", to: work)
+        let credentials = FakeCredentials([work.id: "pw", home.id: "pw"])
+        _ = await poll(credentials)
+        saveLists()
+
+        guard case let .upToDate(unread, trust) = await poll(credentials) else { return XCTFail("expected nothing new") }
+        let rules = NotificationRules(who: Dictionary(uniqueKeysWithValues: MessageKind.allCases.map { ($0, NotifyWho.knownSenders) }))
+        XCTAssertEqual(unread.compactMap(\.subject), ["Standup"])
+        XCTAssertEqual(rules.badge(unread, by: trust), 1)
+    }
 }

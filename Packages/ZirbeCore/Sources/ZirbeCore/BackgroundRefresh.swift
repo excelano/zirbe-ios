@@ -19,11 +19,13 @@ import ZirbeTrust
 /// carries the arrival candidates, which the notification rules may still
 /// drop, every unseen inbox message, which those rules count for the app
 /// badge, and the trust those rules judge senders and name them by.
-/// `.upToDate` means the sync ran but found nothing new; `.failed` means it
-/// couldn't run (no account, no password, server unreachable).
+/// `.upToDate` means the sync ran but found nothing new, and still carries the
+/// unseen mail and the trust, so the badge follows lists changed while the app
+/// was closed; `.failed` means it couldn't run (no account, no password,
+/// server unreachable).
 public enum BackgroundRefreshResult: Sendable {
     case newMail([NewMailItem], unread: [NewMailItem], trust: Trust)
-    case upToDate
+    case upToDate(unread: [NewMailItem], trust: Trust)
     case failed
 }
 
@@ -88,8 +90,9 @@ public enum BackgroundRefresh {
         for account in accounts {
             unread += (try? await store.unreadInboxItems(accountID: account.id)) ?? []
         }
-        guard !arrivals.isEmpty else { return .upToDate }
-        return .newMail(arrivals, unread: unread, trust: trust(accounts: accounts, defaults: defaults, book: book))
+        let trust = trust(accounts: accounts, defaults: defaults, book: book)
+        guard !arrivals.isEmpty else { return .upToDate(unread: unread, trust: trust) }
+        return .newMail(arrivals, unread: unread, trust: trust)
     }
 
     static func trust(accounts: [Account], defaults: UserDefaults, book: any ContactReader) -> Trust {
