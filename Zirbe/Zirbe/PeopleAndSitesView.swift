@@ -51,7 +51,7 @@ struct PeopleAndSitesView: View {
                     Button("Remove", role: .destructive) { trustLists.lists.forget(known.entry) }
                 }
             }
-            AddField(prompt: "Address or domain", text: $newSender, refusal: senderRefusal, onAdd: addSender)
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newSender, refusal: senderRefusal, onAdd: addSender)
         } header: {
             Text("Known senders")
         } footer: {
@@ -68,7 +68,7 @@ struct PeopleAndSitesView: View {
                         Button("Remove", role: .destructive) { trustLists.lists.unfavor(favorite) }
                     }
             }
-            AddField(prompt: "Address or domain", text: $newFavorite, refusal: favoriteRefusal, onAdd: addFavorite)
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newFavorite, refusal: favoriteRefusal, onAdd: addFavorite)
         } header: {
             Text("Favorites")
         } footer: {
@@ -85,7 +85,7 @@ struct PeopleAndSitesView: View {
                         Button("Remove", role: .destructive) { trustLists.lists.disapprove(site) }
                     }
             }
-            AddField(prompt: "Site, such as example.com", text: $newSite, refusal: siteRefusal, onAdd: addSite)
+            AddField(prompt: "Site, such as example.com", keyboard: .URL, text: $newSite, refusal: siteRefusal, onAdd: addSite)
         } header: {
             Text("Approved sites")
         } footer: {
@@ -181,6 +181,7 @@ private struct KnownSenderRow: View {
         .onAppear { name = known.name ?? "" }
         .onChange(of: known.name) { if !naming { name = known.name ?? "" } }
         .onChange(of: naming) { if !naming { commit() } }
+        .onDisappear(perform: commit)
     }
 
     private func commit() {
@@ -204,6 +205,7 @@ private struct EntryRow: View {
 
 private struct AddField: View {
     let prompt: String
+    let keyboard: UIKeyboardType
     @Binding var text: String
     let refusal: Broad?
     let onAdd: () -> Void
@@ -214,7 +216,7 @@ private struct AddField: View {
                 TextField(prompt, text: $text)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .keyboardType(.emailAddress)
+                    .keyboardType(keyboard)
                     .submitLabel(.done)
                     .onSubmit(add)
                 Button("Add", action: add)

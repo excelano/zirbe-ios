@@ -380,12 +380,12 @@ struct ConversationView: View {
         }
     }
 
-    /// Close the find panel and jump the chat to the tapped message, flashing it
-    /// briefly so the eye finds where it landed.
     private func isListedFavorite(_ address: String) -> Bool {
         SenderList.listed(address, in: trustLists.lists.favorites.joined(separator: "\n"))
     }
 
+    /// Close the find panel and jump the chat to the tapped message, flashing it
+    /// briefly so the eye finds where it landed.
     private func jump(to messageID: String) {
         holdsPosition = false
         isSearching = false

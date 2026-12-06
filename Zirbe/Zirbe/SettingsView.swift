@@ -105,7 +105,6 @@ struct SettingsView: View {
                 }
                 .disabled(!newMailNotifications)
 
-
                 Section {
                     Picker("Preview", selection: $previewLineCount) {
                         Text("None").tag(0)
@@ -164,8 +163,10 @@ struct SettingsView: View {
             .background(Color.zirbeCanvas)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: SettingsPage.self) { _ in
-                PeopleAndSitesView(session: session)
+            .navigationDestination(for: SettingsPage.self) { page in
+                switch page {
+                case .peopleAndSites: PeopleAndSitesView(session: session)
+                }
             }
             .task {
                 let settings = await UNUserNotificationCenter.current().notificationSettings()

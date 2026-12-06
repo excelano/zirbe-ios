@@ -149,7 +149,9 @@ public enum DemoData {
     @MainActor
     public static func trustListsStore() -> TrustListsStore {
         let domain = "com.excelano.zirbe.demo"
-        let defaults = UserDefaults(suiteName: domain) ?? .standard
+        guard let defaults = UserDefaults(suiteName: domain) else {
+            preconditionFailure("demo mode has no defaults domain of its own for its lists")
+        }
         defaults.removePersistentDomain(forName: domain)
         let store = TrustListsStore(defaults: defaults)
         store.lists = trustLists
