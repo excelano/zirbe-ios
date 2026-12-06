@@ -185,6 +185,19 @@ final class MailStoreWatermarkTests: XCTestCase {
         XCTAssertEqual(unread.map(\.subject), ["A"])
     }
 
+    func testAnItemNamesTheAddressOfTheAccountItArrivedIn() async throws {
+        let store = try MailStore()
+        let acct = Account(id: "acct-1", emailAddress: "Me@X.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        try await store.upsert(acct)
+        try await store.save([msg(id: "<a@x>", uid: 1, subject: "A")], accountID: acct.id, mailboxName: "INBOX")
+
+        let unread = try await store.unreadInboxItems(accountID: acct.id)
+        let arrivals = try await store.unnotifiedInboxArrivals(accountID: acct.id)
+
+        XCTAssertEqual(unread.map(\.accountAddress), ["me@x.com"])
+        XCTAssertEqual(arrivals.map(\.accountAddress), ["me@x.com"])
+    }
+
     func testAReactionToAMessageNotHeldStaysQuiet() async throws {
         let store = try MailStore()
         let acct = account()

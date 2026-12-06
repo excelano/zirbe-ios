@@ -170,6 +170,22 @@ final class NotificationRulesTests: XCTestCase {
         XCTAssertEqual(rules.badge(unread, by: try trust(favorites: ["gmail.com", "family.example"])), 1)
     }
 
+    func testMailFromTheReceivingAccountsOwnAddressesNeverNotifies() {
+        let trust = Trust(lists: TrustLists(), book: [], accounts: [
+            TrustAccount(address: "me@work.example", name: "Sam Work", aliases: ["sam@alias.example"]),
+            TrustAccount(address: "sam@home.example", name: "Sam Home"),
+        ])
+        func from(_ address: String, alert: ConversationAlert = .default) -> NewMailItem {
+            NewMailItem(accountID: "work", accountAddress: "me@work.example", threadID: "t", senderName: nil,
+                        senderAddress: address, subject: "Hello", kinds: [.plainText], alert: alert)
+        }
+        let rules = NotificationRules()
+        XCTAssertFalse(rules.notifies(from("Me@Work.example"), by: trust))
+        XCTAssertFalse(rules.notifies(from("sam@alias.example", alert: .always), by: trust))
+        XCTAssertTrue(rules.notifies(from("sam@home.example"), by: trust))
+        XCTAssertEqual(rules.badge([from("me@work.example"), from("sam@alias.example"), from("sam@home.example")], by: trust), 1)
+    }
+
     func testTheBadgeIsEmptyWithNotificationsOff() {
         let rules = NotificationRules(enabled: false)
         XCTAssertEqual(rules.badge([item("a@x.example", [.plainText], alert: .always)], by: nobody), 0)

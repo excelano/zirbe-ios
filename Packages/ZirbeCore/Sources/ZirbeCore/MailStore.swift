@@ -1640,6 +1640,7 @@ public final class MailStore: @unchecked Sendable {
 
     private static func unreadInbox(in db: Database, accountID: String, above watermark: Int64) throws -> [NewMailItem] {
         let alerts = try alerts(in: db, accountID: accountID)
+        let address = try Account.fetchOne(db, key: accountID)?.emailAddress
         return try ArrivalProbe.fetchAll(
             db,
             sql: """
@@ -1655,6 +1656,7 @@ public final class MailStore: @unchecked Sendable {
         .map { row in
             NewMailItem(
                 accountID: accountID,
+                accountAddress: address,
                 threadID: row.threadID,
                 senderName: row.fromName,
                 senderAddress: row.fromAddress,

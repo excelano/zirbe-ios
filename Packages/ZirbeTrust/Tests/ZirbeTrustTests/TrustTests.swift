@@ -189,6 +189,16 @@ final class TrustTests: XCTestCase {
         XCTAssertFalse(trust.isFavorite("x@example.com"))
     }
 
+    func testAnAddressIsOwnedOnlyByTheAccountItBelongsTo() {
+        let both = accounts + [TrustAccount(address: "dana@home.example", name: "Dana")]
+        let trust = Trust(lists: TrustLists(), book: [], accounts: both)
+        XCTAssertTrue(trust.owns("Sam@Example.NET", account: "me@example.com"))
+        XCTAssertTrue(trust.owns("me@example.com", account: "ME@example.com"))
+        XCTAssertFalse(trust.owns("dana@home.example", account: "me@example.com"))
+        XCTAssertFalse(trust.owns("me@example.com", account: "sam@example.net"))
+        XCTAssertFalse(trust.owns("ana@example.org", account: "me@example.com"))
+    }
+
     func testAFakeReplyIsWarnedUntilItsSenderIsKnown() throws {
         let conversations = [conversation(replyFrom("billing@vendor.example", "Re: Invoice", 1))]
         var trust = Trust(lists: TrustLists(), book: [], accounts: accounts)

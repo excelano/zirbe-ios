@@ -174,6 +174,11 @@ public struct Trust: Sendable {
         owner(address) != nil
     }
 
+    public func owns(_ address: String, account: String) -> Bool {
+        let account = TrustAccount.key(account)
+        return accounts.first { TrustAccount.key($0.address) == account }?.owns(address) == true
+    }
+
     public func shown(_ address: String) -> String? {
         if let account = owner(address) {
             return accounts[account].me.name

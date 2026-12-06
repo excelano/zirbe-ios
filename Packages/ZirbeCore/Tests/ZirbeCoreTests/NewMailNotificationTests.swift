@@ -111,4 +111,13 @@ final class NewMailNotificationTests: XCTestCase {
     func testNothingIsPlannedWithNotificationsOff() {
         XCTAssertEqual(NewMailNotification.plan(for: [item()], rules: NotificationRules(enabled: false), trust: trust), .none)
     }
+
+    func testNoBannerForMailFromTheReceivingAccountsOwnAddress() {
+        let trust = Trust(lists: TrustLists(), book: [], accounts: [
+            TrustAccount(address: "me@x.com", name: "Me", aliases: ["me@alias.example"]),
+        ])
+        let own = NewMailItem(accountID: "me@x.com", threadID: "t1", senderName: nil, senderAddress: "me@alias.example",
+                              subject: "Note to self", alert: .always)
+        XCTAssertEqual(NewMailNotification.plan(for: [own], trust: trust), .none)
+    }
 }

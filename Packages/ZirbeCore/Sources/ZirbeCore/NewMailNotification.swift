@@ -16,6 +16,7 @@ import ZirbeTrust
 /// thread id already stamped by the rethread, not the whole `Message`.
 public struct NewMailItem: Sendable, Equatable {
     public let accountID: String
+    public let accountAddress: String
     /// The conversation to open when the notification is tapped. Nil only for the
     /// rare message that never landed in a thread.
     public let threadID: String?
@@ -32,10 +33,11 @@ public struct NewMailItem: Sendable, Equatable {
     public let reaction: String?
 
     public init(
-        accountID: String, threadID: String?, senderName: String?, senderAddress: String?, subject: String?,
-        kinds: Set<MessageKind> = [.anythingElse], alert: ConversationAlert = .default, reaction: String? = nil
+        accountID: String, accountAddress: String? = nil, threadID: String?, senderName: String?, senderAddress: String?,
+        subject: String?, kinds: Set<MessageKind> = [.anythingElse], alert: ConversationAlert = .default, reaction: String? = nil
     ) {
         self.accountID = accountID
+        self.accountAddress = accountAddress ?? accountID
         self.threadID = threadID
         self.senderName = senderName
         self.senderAddress = senderAddress

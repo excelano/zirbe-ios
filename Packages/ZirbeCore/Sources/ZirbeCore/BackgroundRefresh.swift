@@ -16,10 +16,10 @@ import ZirbeMail
 import ZirbeTrust
 
 /// The outcome of one background poll, for the caller to act on. `.newMail`
-/// carries the arrival candidates, which the notification rules may still drop,
-/// every unseen inbox message, which those rules count for the app badge, and
-/// the trust those rules judge senders and name them by; `.upToDate` means the
-/// sync ran but found nothing new; `.failed` means it
+/// carries the arrival candidates, which the notification rules may still
+/// drop, every unseen inbox message, which those rules count for the app
+/// badge, and the trust those rules judge senders and name them by.
+/// `.upToDate` means the sync ran but found nothing new; `.failed` means it
 /// couldn't run (no account, no password, server unreachable).
 public enum BackgroundRefreshResult: Sendable {
     case newMail([NewMailItem], unread: [NewMailItem], trust: Trust)
