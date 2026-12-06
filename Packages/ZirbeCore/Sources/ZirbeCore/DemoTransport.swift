@@ -22,6 +22,7 @@ struct DemoTransport: IMAPTransport, SMTPTransport {
     func uidValidity(in mailbox: String) async throws -> UInt32 { throw Offline() }
     func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope] { throw Offline() }
     func fetchEnvelopes(in mailbox: String, uids: [UInt32], calendarsHeld: Set<UInt32>) async throws -> [MailEnvelope] { throw Offline() }
+    func searchMessageIDs(in mailbox: String, messageIDs: [String]) async throws -> [UInt32] { throw Offline() }
     func listMailboxes() async throws -> [MailboxInfo] { throw Offline() }
     func sentMailbox() async throws -> String { "Sent" }
     func fetchTextBodies(in mailbox: String, messages: [(id: String, uid: UInt32)]) async throws -> [String: MessageBody] { throw Offline() }

@@ -26,6 +26,28 @@ final class EngineHelperTests: XCTestCase {
         XCTAssertEqual(MailSender.transportSecurity(port: 2525), .startTLS, "a non-standard port never falls to plaintext")
     }
 
+    // MARK: Message-ID search
+
+    func testAMessageIDSearchAsksForEveryIDInABalancedTree() throws {
+        let ids = (1...50).map { "<m\($0)@x>" }
+
+        let criteria = try XCTUnwrap(MailEngine.messageIDSearch(ids[...]))
+
+        func headers(_ criteria: SearchCriteria) -> [String] {
+            switch criteria {
+            case .header(let field, let value): ["\(field): \(value)"]
+            case .or(let left, let right): headers(left) + headers(right)
+            default: []
+            }
+        }
+        func depth(_ criteria: SearchCriteria) -> Int {
+            if case .or(let left, let right) = criteria { 1 + max(depth(left), depth(right)) } else { 0 }
+        }
+        XCTAssertEqual(headers(criteria), ids.map { "Message-ID: \($0)" })
+        XCTAssertEqual(depth(criteria), 6)
+        XCTAssertNil(MailEngine.messageIDSearch([String]()[...]))
+    }
+
     // MARK: Send errors
 
     func testASignInRefusalCarriesTheServersReply() {

@@ -664,7 +664,7 @@ public final class MailStore: @unchecked Sendable {
 
     public func eraseAccount(_ accountID: String) async throws {
         try await database.write { db in
-            for table in ["message", "thread", "mailbox", "syncState", "pinnedThread", "threadAlert", "blockedSender", "inviteRebuild"] {
+            for table in ["message", "thread", "mailbox", "syncState", "pinnedThread", "threadAlert", "blockedSender", "inviteRebuild", "sentCopySearch"] {
                 try db.execute(sql: "DELETE FROM \(table) WHERE accountID = ?", arguments: [accountID])
             }
             try db.execute(sql: "DELETE FROM account WHERE id = ?", arguments: [accountID])
@@ -1225,6 +1225,51 @@ public final class MailStore: @unchecked Sendable {
                     Self.contentRef(row, sent: sent).map { (id: row["id"], uid: $0.uid, mailbox: $0.mailbox) }
                 }
         }
+    }
+
+    /// The rows whose Sent copy is still to be looked for: messages from one of
+    /// the account's addresses, filed outside Sent with no Sent copy, newest
+    /// first. Rows that no longer qualify leave the search.
+    public func sentCopiesToSeek(accountID: String) async throws -> [(id: String, messageID: String)] {
+        try await database.write { db in
+            let sent = try Self.mailboxName(role: .sent, in: db, accountID: accountID)
+            let own = try Account.fetchOne(db, key: accountID)?.ownAddresses ?? []
+            var seek: [(id: String, messageID: String)] = []
+            var settled: [String] = []
+            for row in try Row.fetchAll(db, sql: """
+                SELECT sentCopySearch.id, message.messageID, message.fromAddress, message.mailboxName, message.sentUID
+                FROM sentCopySearch LEFT JOIN message
+                    ON message.accountID = sentCopySearch.accountID AND message.id = sentCopySearch.id
+                WHERE sentCopySearch.accountID = ?
+                ORDER BY message.date DESC
+                """, arguments: [accountID]) {
+                let id: String = row["id"]
+                let from: String? = row["fromAddress"]
+                if let messageID = row["messageID"] as String?, !messageID.isEmpty,
+                   row["mailboxName"] as String? != sent, row["sentUID"] as Int64? == nil,
+                   let from, own.contains(from.trimmingCharacters(in: .whitespaces).lowercased()) {
+                    seek.append((id: id, messageID: messageID))
+                } else {
+                    settled.append(id)
+                }
+            }
+            try Self.sentCopiesSought(settled, accountID: accountID, in: db)
+            return seek
+        }
+    }
+
+    public func sentCopiesSought(_ ids: [String], accountID: String) async throws {
+        try await database.write { db in
+            try Self.sentCopiesSought(ids, accountID: accountID, in: db)
+        }
+    }
+
+    private static func sentCopiesSought(_ ids: [String], accountID: String, in db: Database) throws {
+        guard !ids.isEmpty else { return }
+        try db.execute(
+            sql: "DELETE FROM sentCopySearch WHERE accountID = ? AND id IN (\(databaseQuestionMarks(count: ids.count)))",
+            arguments: StatementArguments([accountID] + ids)
+        )
     }
 
     public func invitesRebuilt(_ ids: [String], accountID: String) async throws {
@@ -2404,6 +2449,19 @@ public final class MailStore: @unchecked Sendable {
         }
         migrator.registerMigration("v37-message-dates") { db in
             try db.execute(sql: "UPDATE message SET date = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE date IS NULL")
+        }
+        migrator.registerMigration("v38-sent-copy-search") { db in
+            try db.create(table: "sentCopySearch") { t in
+                t.column("accountID", .text).notNull()
+                t.column("id", .text).notNull()
+                t.primaryKey(["accountID", "id"])
+            }
+            try db.execute(sql: """
+                INSERT INTO sentCopySearch (accountID, id)
+                SELECT accountID, id FROM message
+                WHERE sentUID IS NULL AND messageID IS NOT NULL AND messageID != ''
+                    AND mailboxName NOT IN (SELECT name FROM mailbox WHERE mailbox.accountID = message.accountID AND role = 'sent')
+                """)
         }
         return migrator
     }()

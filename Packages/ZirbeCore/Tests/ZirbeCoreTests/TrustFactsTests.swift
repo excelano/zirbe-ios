@@ -470,4 +470,170 @@ final class TrustFactsUpgradeTests: XCTestCase {
         let again = await server.calls(.fetchEnvelopes)
         XCTAssertEqual(again.count, 1)
     }
+
+    /// A store as 1.9.0 left it: one INBOX row per message, the Sent copy of
+    /// anything also delivered to INBOX dropped, and the same messages on the
+    /// server's INBOX.
+    private func storeFrom1_9(_ account: Account, server: FakeMailServer, inbox: [(id: String, from: String)]) async throws -> MailStore {
+        let path = directory.appendingPathComponent("mail.sqlite").path
+        do {
+            let legacy = try DatabaseQueue(path: path)
+            try MailStore.migrator.migrate(legacy, upTo: "v34-owed-to-sent")
+            try await legacy.write { db in
+                for (index, message) in inbox.enumerated() {
+                    try db.execute(
+                        sql: """
+                            INSERT INTO message
+                                (id, accountID, mailboxName, uid, referenceIDs, toParticipants, ccParticipants,
+                                 flags, hasHTML, attachments, sendState, subject, messageID, fromAddress, media, date)
+                            VALUES (?, ?, 'INBOX', ?, '[]', '[{"address":"pat@x.com"}]', '[]',
+                                    '[]', 0, '[]', 'sent', ?, ?, ?, 0, ?)
+                            """,
+                        arguments: ["mid:\(message.id)", account.id, index + 1, "Notes \(index)", message.id, message.from,
+                                    Date(timeIntervalSince1970: TimeInterval(index * 60))]
+                    )
+                }
+            }
+        }
+        for (index, message) in inbox.enumerated() {
+            await server.add(MailEnvelope(
+                subject: "Notes \(index)", from: message.from, to: ["pat@x.com"],
+                date: Date(timeIntervalSince1970: TimeInterval(index * 60)), messageID: message.id
+            ))
+        }
+        let store = try MailStore(path: path)
+        try await store.upsert(account)
+        return store
+    }
+
+    private func sentCopy(of id: String, minutes: Int) -> MailEnvelope {
+        MailEnvelope(
+            subject: "Notes", from: "me@x.com", to: ["pat@x.com"],
+            date: Date(timeIntervalSince1970: TimeInterval(minutes * 60)), messageID: id, flags: ["\\Seen"]
+        )
+    }
+
+    private func inSent(_ store: MailStore, _ account: Account) async throws -> [String: Bool] {
+        let facts = try await store.trustFacts(accountID: account.id)
+        return Dictionary(facts.flatMap(\.messages).compactMap { message in message.id.map { (String($0.dropFirst("mid:".count)), message.inSent) } },
+                          uniquingKeysWith: { $0 || $1 })
+    }
+
+    func testTheUsersMessagesThat1_9KeptOnlyInTheInboxFindTheirSentCopies() async throws {
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        let server = FakeMailServer()
+        let store = try await storeFrom1_9(account, server: server, inbox: [
+            ("<mine@x>", "me@x.com"), ("<forged@x>", "me@x.com"), ("<pat@x>", "pat@x.com"),
+        ])
+        await server.add(sentCopy(of: "<mine@x>", minutes: 0), to: "Sent")
+        await server.add(sentCopy(of: "<newer@x>", minutes: 10), to: "Sent")
+        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+
+        let held = try await inSent(store, account)
+        XCTAssertEqual(held["<mine@x>"], true)
+        XCTAssertEqual(held["<forged@x>"], false)
+        XCTAssertEqual(held["<pat@x>"], false)
+        let searched = await server.calls(.searchMessageIDs)
+        XCTAssertEqual(searched, [.searchMessageIDs(mailbox: "Sent", messageIDs: ["<forged@x>", "<mine@x>"])])
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+        let again = await server.calls(.searchMessageIDs)
+        XCTAssertEqual(again.count, 1)
+        let afterAgain = try await inSent(store, account)
+        XCTAssertEqual(afterAgain["<forged@x>"], false)
+    }
+
+    func testTheSearchForSentCopiesResumesWhereAnOfflineSyncLeftIt() async throws {
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        let server = FakeMailServer()
+        let ids = (0..<60).map { "<m\($0)@x>" }
+        let store = try await storeFrom1_9(account, server: server, inbox: ids.map { ($0, "me@x.com") })
+        for (index, id) in ids.enumerated() {
+            await server.add(sentCopy(of: id, minutes: index), to: "Sent")
+        }
+        await server.add(sentCopy(of: "<newer@x>", minutes: 100), to: "Sent")
+        await server.fail(.searchMessageIDs, after: 1)
+        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+
+        let first = try await inSent(store, account).filter { $0.value && ids.contains($0.key) }
+        XCTAssertEqual(first.count, 50)
+        await server.succeed(.searchMessageIDs)
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+
+        let searched = await server.calls(.searchMessageIDs)
+        XCTAssertEqual(searched.count, 3)
+        if case .searchMessageIDs(_, let resumed) = searched.last {
+            XCTAssertEqual(resumed.count, 10)
+            XCTAssertTrue(Set(resumed).isDisjoint(with: first.keys))
+        } else {
+            XCTFail("no resumed search")
+        }
+        let all = try await inSent(store, account)
+        XCTAssertEqual(all.filter { $0.value && ids.contains($0.key) }.count, 60)
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+        let settled = await server.calls(.searchMessageIDs)
+        XCTAssertEqual(settled.count, 3)
+    }
+
+    func testASyncLooksForAtMostFiveHundredSentCopies() async throws {
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        let server = FakeMailServer()
+        let ids = (0..<501).map { "<m\($0)@x>" }
+        let store = try await storeFrom1_9(account, server: server, inbox: ids.map { ($0, "me@x.com") })
+        let sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender())
+
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+
+        let first = await server.calls(.searchMessageIDs)
+        XCTAssertEqual(first.count, 10)
+        try await sync.syncInbox(login: .password("pw"), limit: 1)
+        let second = await server.calls(.searchMessageIDs)
+        XCTAssertEqual(second.last, .searchMessageIDs(mailbox: "Sent", messageIDs: ["<m0@x>"]))
+        XCTAssertEqual(second.count, 11)
+    }
+
+    func testTheSearchForSentCopiesInTwentyThousandMessagesIsQuick() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ZIRBE_TIMING"] != nil, "set ZIRBE_TIMING to time a 20,000 message store")
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        let path = directory.appendingPathComponent("mail.sqlite").path
+        let legacy = try DatabaseQueue(path: path)
+        try MailStore.migrator.migrate(legacy, upTo: "v34-owed-to-sent")
+        try await legacy.write { db in
+            for index in 0..<20_000 {
+                try db.execute(
+                    sql: """
+                        INSERT INTO message
+                            (id, accountID, mailboxName, uid, referenceIDs, toParticipants, ccParticipants,
+                             flags, hasHTML, attachments, sendState, subject, messageID, fromAddress, media, date)
+                        VALUES (?, ?, 'INBOX', ?, '[]', '[{"address":"pat@x.com"}]', '[]',
+                                '[]', 0, '[]', 'sent', 'Notes', ?, ?, 0, ?)
+                        """,
+                    arguments: ["mid:<m\(index)@x>", account.id, index + 1, "<m\(index)@x>",
+                                index % 20 == 0 ? "me@x.com" : "person\(index % 400)@x.org",
+                                Date(timeIntervalSince1970: TimeInterval(index * 60))]
+                )
+            }
+        }
+        try legacy.close()
+
+        let migrating = Date()
+        let store = try MailStore(path: path)
+        let migrated = Date().timeIntervalSince(migrating)
+        try await store.upsert(account)
+        let seeking = Date()
+        let sought = try await store.sentCopiesToSeek(accountID: account.id)
+        let settled = Date().timeIntervalSince(seeking)
+        let again = Date()
+        _ = try await store.sentCopiesToSeek(accountID: account.id)
+        let reread = Date().timeIntervalSince(again)
+
+        XCTAssertEqual(sought.count, 1_000)
+        print("sent copy search: migrations v35 to v38 \(migrated)s, first read \(settled)s, next read \(reread)s")
+    }
 }

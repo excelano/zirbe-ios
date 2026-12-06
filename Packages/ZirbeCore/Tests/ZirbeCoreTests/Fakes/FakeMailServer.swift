@@ -27,7 +27,7 @@ actor FakeMailServer: IMAPTransport {
 
     /// The operations a test can fail, and the log records.
     enum Operation: Hashable {
-        case connect, fetchRecentEnvelopes, fetchEnvelopes, mailboxState, searchEnvelopes, listMailboxes, sentMailbox, draftsMailbox, fetchTextBodies
+        case connect, fetchRecentEnvelopes, fetchEnvelopes, searchMessageIDs, mailboxState, searchEnvelopes, listMailboxes, sentMailbox, draftsMailbox, fetchTextBodies
         case fetchHTMLBody, fetchAttachment, saveToSent, saveToDrafts, removeDraft
         case setSeen, setFlagged, setAnswered, idleChanges, trash, move, archive, markJunk
     }
@@ -37,6 +37,7 @@ actor FakeMailServer: IMAPTransport {
         case connect(username: String)
         case fetchRecentEnvelopes(mailbox: String, limit: Int)
         case fetchEnvelopes(mailbox: String, uids: [UInt32])
+        case searchMessageIDs(mailbox: String, messageIDs: [String])
         case mailboxState(mailbox: String)
         case searchEnvelopes(mailbox: String, text: String, limit: Int)
         case listMailboxes
@@ -76,6 +77,7 @@ actor FakeMailServer: IMAPTransport {
 
     private var failOnce: Set<Operation> = []
     private var failAlways: Set<Operation> = []
+    private var failAfter: [Operation: Int] = [:]
     /// Standing failures scoped to one folder, for a thread that spans several.
     private var failInFolder: [Operation: Set<String>] = [:]
     private var idle: AsyncStream<Void>.Continuation?
@@ -104,6 +106,10 @@ actor FakeMailServer: IMAPTransport {
     /// Make every call to `operation` throw until `succeed` is called.
     func fail(_ operation: Operation) { failAlways.insert(operation) }
 
+    /// Let `count` more calls to `operation` through, then make every call throw
+    /// until `succeed` is called.
+    func fail(_ operation: Operation, after count: Int) { failAfter[operation] = count }
+
     /// Make `operation` throw only when aimed at `mailbox`, until cleared.
     func fail(_ operation: Operation, in mailbox: String) { failInFolder[operation, default: []].insert(mailbox) }
 
@@ -128,6 +134,7 @@ actor FakeMailServer: IMAPTransport {
     /// Clear a standing failure.
     func succeed(_ operation: Operation) {
         failAlways.remove(operation)
+        failAfter[operation] = nil
         failInFolder[operation] = nil
     }
 
@@ -274,6 +281,14 @@ actor FakeMailServer: IMAPTransport {
         try check(.fetchEnvelopes)
         let wanted = Set(uids)
         return fetched(messages(in: mailbox).filter { $0.uid.map(wanted.contains) == true }, calendarsHeld: calendarsHeld)
+    }
+
+    func searchMessageIDs(in mailbox: String, messageIDs: [String]) async throws -> [UInt32] {
+        calls.append(.searchMessageIDs(mailbox: mailbox, messageIDs: messageIDs))
+        try check(.searchMessageIDs)
+        guard folders[mailbox] != nil else { throw MailEngineError.mailboxNotFound }
+        let wanted = Set(messageIDs)
+        return messages(in: mailbox).filter { $0.messageID.map(wanted.contains) == true }.compactMap(\.uid)
     }
 
     func searchEnvelopes(in mailbox: String, text: String, limit: Int) async throws -> [MailEnvelope] {
@@ -427,9 +442,10 @@ actor FakeMailServer: IMAPTransport {
     // MARK: Internals
 
     private func check(_ operation: Operation, in mailbox: String? = nil) throws {
-        if failOnce.remove(operation) != nil || failAlways.contains(operation) {
+        if failOnce.remove(operation) != nil || failAlways.contains(operation) || failAfter[operation] == 0 {
             throw ScriptedFailure(operation: operation)
         }
+        failAfter[operation] = failAfter[operation].map { $0 - 1 }
         if let mailbox, failInFolder[operation]?.contains(mailbox) == true {
             throw ScriptedFailure(operation: operation)
         }
@@ -506,6 +522,7 @@ extension FakeMailServer.Call {
         case .connect: .connect
         case .fetchRecentEnvelopes: .fetchRecentEnvelopes
         case .fetchEnvelopes: .fetchEnvelopes
+        case .searchMessageIDs: .searchMessageIDs
         case .mailboxState: .mailboxState
         case .searchEnvelopes: .searchEnvelopes
         case .listMailboxes: .listMailboxes

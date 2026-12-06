@@ -62,6 +62,7 @@ public actor SyncService {
         try await reconcile(mailbox: mailbox, role: .inbox, limit: limit)
         await reconcileSent(limit: limit)
         await saveOwedSentCopies()
+        await seekSentCopies()
         await rebuildInvites()
         await rereadHeaders()
         try await store.rethread(accountID: account.id)
@@ -210,6 +211,39 @@ public actor SyncService {
     }
 
     private static let rereadBatch = 200
+
+    /// Look in Sent for the copies of the user's own messages that a store from
+    /// 1.9 dropped because the message was also filed elsewhere, a batch at a
+    /// time and at most `seekLimit` rows a sync. Each finished batch leaves the
+    /// search, so a sync that goes offline partway resumes where it stopped.
+    private func seekSentCopies() async {
+        guard let sought = try? await store.sentCopiesToSeek(accountID: account.id), !sought.isEmpty,
+              let sent = try? await engine.sentMailbox()
+        else { return }
+        let limited = sought.prefix(Self.seekLimit)
+        for start in stride(from: limited.startIndex, to: limited.endIndex, by: Self.seekBatch) {
+            let batch = Array(limited[start..<min(start + Self.seekBatch, limited.endIndex)])
+            do {
+                let uids = try await engine.searchMessageIDs(in: sent, messageIDs: batch.map(\.messageID))
+                if !uids.isEmpty {
+                    let wanted = Set(batch.map(\.messageID))
+                    let held = try await store.heldCalendars(accountID: account.id, mailboxName: sent)
+                    let found = try await engine.fetchEnvelopes(in: sent, uids: uids, calendarsHeld: Set(held.keys))
+                        .map { Message(Self.envelope($0, filledFrom: held)) }
+                        .filter { $0.messageID.map(wanted.contains) == true }
+                    try await store.save(found, accountID: account.id, mailboxName: sent)
+                }
+                try await store.sentCopiesSought(batch.map(\.id), accountID: account.id)
+            } catch MailEngineError.mailboxNotFound {
+                try? await store.sentCopiesSought(batch.map(\.id), accountID: account.id)
+            } catch {
+                return
+            }
+        }
+    }
+
+    private static let seekBatch = 50
+    private static let seekLimit = 500
 
     private func rebuildInvites() async {
         guard let pending = try? await store.invitesToRebuild(accountID: account.id) else { return }

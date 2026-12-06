@@ -171,6 +171,35 @@ public actor MailEngine {
         }
     }
 
+    /// Selects `mailbox` and returns the UIDs of its messages whose Message-ID
+    /// is one of `messageIDs`.
+    public func searchMessageIDs(in mailbox: String, messageIDs: [String]) async throws -> [UInt32] {
+        guard let criteria = Self.messageIDSearch(messageIDs[...]) else { return [] }
+        return try await perform {
+            do {
+                _ = try await self.server.select(mailbox)
+            } catch IMAPError.selectFailed {
+                throw MailEngineError.mailboxNotFound
+            }
+            return try await self.server.searchUIDs([criteria]).map(\.value)
+        }
+    }
+
+    /// One `HEADER Message-ID` key per id, joined by `OR` in a balanced tree so
+    /// the nesting grows with the logarithm of the count.
+    static func messageIDSearch(_ ids: ArraySlice<String>) -> SearchCriteria? {
+        switch ids.count {
+        case 0:
+            return nil
+        case 1:
+            return .header("Message-ID", ids[ids.startIndex])
+        default:
+            let middle = ids.startIndex + ids.count / 2
+            guard let left = messageIDSearch(ids[..<middle]), let right = messageIDSearch(ids[middle...]) else { return nil }
+            return .or(left, right)
+        }
+    }
+
     /// List the server's folders, over the warm session, as Zirbe-owned values
     /// with each folder's special-use role resolved from its RFC 6154 attributes.
     /// The full set is returned, including non-selectable container folders (the
