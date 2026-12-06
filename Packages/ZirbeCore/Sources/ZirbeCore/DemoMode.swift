@@ -221,7 +221,7 @@ public enum DemoData {
             KnownSender(entry: "riverside-library.example", name: nil),
         ],
         favorites: ["gmail.com", "priya.menon@hey.com"],
-        approvedSites: ["github.io", "riverside-library.example"]
+        approvedSites: ["github.io", "riverside-library.example", "fernweh.example"]
     )
 
     /// A lists store over a scratch defaults domain, emptied at each launch,
@@ -376,6 +376,7 @@ public enum DemoData {
             minutesAgo: 4 * 24 * 60, uid: 111))
 
         all += phishingSamples()
+        all.append(linksSample())
 
         // A meeting as a conversation: the invitation, an update that moved it
         // (which replaces the card), and one attendee's answer (a line, not a
@@ -507,17 +508,43 @@ public enum DemoData {
             """
     }
 
+    static let linksMessageUID: UInt32 = 213
+
+    private static func linksSample() -> Message {
+        let garden = Participant(address: "hello@lindenmoor.example", claimedName: "Lindenmoor Garden Centre")
+        var message = msg("links-1", from: garden, to: [me], subject: "Spring offers at Lindenmoor",
+            body: "Spring offers, a seed list, and a short survey on what you grow.",
+            minutesAgo: 3 * 24 * 60 + 600, seen: false,
+            attachments: [MessageAttachment(filename: "pre-order-qr.png", mimeType: "image/png", partID: qrAttachmentPart)],
+            uid: linksMessageUID)
+        message.hasHTML = true
+        return message
+    }
+
+    /// The email behind `linksSample`: one link of each kind the marks and the
+    /// link panel tell apart, and the QR code inline as well as attached.
+    static let linksPage = """
+        <html><body style="margin:0;background:#ece8df;font:16px/1.6 sans-serif;color:#2c2c2c">
+        <div style="max-width:560px;margin:24px auto;background:#ffffff;padding:32px">
+        <h2 style="margin-top:0;color:#2b674d">Spring offers at Lindenmoor</h2>
+        <p>Our winter trail friends at <a href="https://fernweh.example/winter">Fernweh Outfitters</a> have a route guide, and our own seed list is at <a href="https://lindenmoor-offers.example/spring">the spring offers page</a>.</p>
+        <p>Questions about an order? See <a href="https://claims-desk.example/refund">lindenmoor.example/orders</a>.</p>
+        <p>Swap seeds with other growers at <a href="https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fseedswap.example%2Fspring&data=05%7C02%7C">the seed swap</a>.</p>
+        <p>Tell us what you grow in <a href="https://docs.google.com/forms/d/e/demo/viewform">our short survey</a>.</p>
+        <a href="https://pay-portal.example/q"><img src="data:image/png;base64,\(buttonImageBase64)" width="96" height="28"></a>
+        <p>Scan to pay for a pre-order:</p>
+        <img src="data:image/png;base64,\(qrCodeBase64)" width="222" height="222">
+        </div></body></html>
+        """
+
+    private static let buttonImageBase64 = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAcCAIAAAARGi3VAAAAQElEQVR42u3QMQ0AAAgDsPlBCzrw7wAHPLxNqqCpaQ5RIEiQIEGCBAkShCBBggQJEiRIEIIECRIkSJAgQQgS9LPgVyYIBm+ZEAAAAABJRU5ErkJggg=="
+
     private static func qrSamples() -> [Message] {
-        let garden = Participant(address: "orders@lindenmoor.example", claimedName: "Lindenmoor Gardens")
+        let garden = Participant(address: "hello@lindenmoor.example", claimedName: "Lindenmoor Garden Centre")
         return [
-            msg("qr-1", from: garden, to: [me], subject: "Spring offers at Lindenmoor",
-                body: "Scan the code to pay for your pre-order.",
-                minutesAgo: 2, seen: false, inReplyTo: "qr-2", references: ["qr-2"],
-                attachments: [MessageAttachment(filename: "pre-order-qr.png", mimeType: "image/png", partID: qrAttachmentPart)],
-                uid: 211),
-            msg("qr-2", from: me, to: [garden], subject: "Spring offers at Lindenmoor",
+            msg("qr-2", from: me, to: [garden], subject: "Re: Spring offers at Lindenmoor",
                 body: "Is this your code? It came on a flyer.",
-                minutesAgo: 3,
+                minutesAgo: 3, inReplyTo: "links-1", references: ["links-1"],
                 attachments: [MessageAttachment(filename: "flyer-qr.png", mimeType: "image/png", partID: longQRAttachmentPart)],
                 uid: 212),
         ]
