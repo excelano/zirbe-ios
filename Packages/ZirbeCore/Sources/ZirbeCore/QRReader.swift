@@ -15,7 +15,6 @@ public enum QRReader {
     static let pageScale = 2.0
     static let tileHeight = 1600
     static let smallestSide = 21
-    static let inlineImageLimit = 20
 
     struct Found: Equatable {
         let payload: String
@@ -24,7 +23,7 @@ public enum QRReader {
     }
 
     public static func links(in data: Data) async -> [String] {
-        await Task.detached(priority: .utility) { links(reading: data) }.value
+        await Task.detached(priority: .utility) { autoreleasepool { links(reading: data) } }.value
     }
 
     public static func links(inPage pdf: Data) async -> [String] {
@@ -33,12 +32,10 @@ public enum QRReader {
 
     public static func codes(in email: WebViewBody) async -> [ImageCodes] {
         var codes: [ImageCodes] = []
-        var read = 0
-        for source in PageImages.sources(in: email.html) where read < inlineImageLimit {
+        for source in PageImages.sources(in: email.html) {
             guard !Task.isCancelled else { return [] }
             guard let data = PageImages.data(for: source, inlineImages: email.inlineImages),
                   let size = pixelSize(of: data), scannable(width: size.width, height: size.height) else { continue }
-            read += 1
             let links = await links(in: data)
             if !links.isEmpty {
                 codes.append(ImageCodes(source: source, links: links))

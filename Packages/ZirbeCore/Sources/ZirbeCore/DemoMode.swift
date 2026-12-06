@@ -266,8 +266,9 @@ public enum DemoData {
         try await store.save(all.filter { $0.from != me }, accountID: account.id, mailboxName: "INBOX")
         try await store.save(all.filter { $0.from == me }, accountID: account.id, mailboxName: "Sent")
         if DemoMode.hasQRSamples {
-            try await store.save(qrSamples().filter { $0.from != me }, accountID: account.id, mailboxName: "INBOX")
-            try await store.save(qrSamples().filter { $0.from == me }, accountID: account.id, mailboxName: "Sent")
+            let samples = qrSamples()
+            try await store.save(samples.filter { $0.from != me }, accountID: account.id, mailboxName: "INBOX")
+            try await store.save(samples.filter { $0.from == me }, accountID: account.id, mailboxName: "Sent")
         }
         if DemoMode.hasWarningSamples {
             try await store.save(warningSamples(), accountID: account.id, mailboxName: "INBOX")
