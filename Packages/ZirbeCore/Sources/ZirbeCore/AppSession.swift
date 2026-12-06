@@ -23,7 +23,8 @@ public final class AppSession {
     /// True until the first restore attempt finishes, so the UI can hold a
     /// launch view instead of flashing onboarding before a silent auto-connect.
     public private(set) var isRestoring = true
-    public private(set) var trustLists: TrustListsStore
+    public let trust: TrustCenter
+    public var trustLists: TrustListsStore { trust.lists }
 
     private var store: MailStore?
     private let credentials: any CredentialStore
@@ -56,7 +57,7 @@ public final class AppSession {
         self.openStore = openStore
         self.makeModel = makeModel
         self.defaults = defaults
-        trustLists = TrustListsStore(defaults: defaults)
+        trust = TrustCenter(lists: TrustListsStore(defaults: defaults), book: NoAddressBook())
     }
 
     public var model: InboxModel? {
@@ -134,6 +135,7 @@ public final class AppSession {
             let remembered = defaults.string(forKey: Self.currentAccountKey)
             currentAccountID = models.contains { $0.account.id == remembered } ? remembered : models.first?.account.id
             isViewingAllInboxes = models.count > 1
+            rejudge()
         } catch {
             errorMessage = ErrorText.readable(error)
         }
@@ -174,6 +176,7 @@ public final class AppSession {
         } else {
             models.append(candidate)
         }
+        rejudge()
         await select(account.id)
     }
 
@@ -184,7 +187,15 @@ public final class AppSession {
         model.onCredentialRejected = { [credentials] in
             try? credentials.delete(for: account.id)
         }
+        model.onListReloaded = { [weak self] in
+            self?.rejudge()
+        }
         return model
+    }
+
+    private func rejudge() {
+        guard let store else { return }
+        trust.judge(models.map(\.account), in: store)
     }
 
     private func login(for credential: Credential, accountID: String) -> MailLogin {
@@ -246,6 +257,7 @@ public final class AppSession {
             try? await store?.eraseAccount(accountID)
         }
         if models.count < 2 { isViewingAllInboxes = false }
+        rejudge()
         if currentAccountID == accountID {
             currentAccountID = models.first?.account.id
             defaults.set(currentAccountID, forKey: Self.currentAccountKey)
@@ -270,10 +282,14 @@ public final class AppSession {
                 await second.loadCached()
                 demoModels.append(second)
             }
+            for model in demoModels {
+                model.onListReloaded = { [weak self] in self?.rejudge() }
+            }
             store = demoStore
             models = demoModels
-            trustLists = DemoData.trustListsStore()
+            trust.lists = DemoData.trustListsStore()
             currentAccountID = DemoData.account.id
+            rejudge()
         } catch {
             errorMessage = ErrorText.readable(error)
         }

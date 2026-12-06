@@ -3,6 +3,7 @@
 
 import XCTest
 import ZirbeMail
+import ZirbeTrust
 @testable import ZirbeCore
 
 @MainActor
@@ -81,6 +82,25 @@ final class AppSessionTests: XCTestCase {
         XCTAssertNil(credentials.stored[work.id], "a relaunch or background poll would log in with it again")
         XCTAssertEqual(credentials.stored[home.id], .password("home-pw"))
         XCTAssertEqual(session.restoredAccount?.id, work.id)
+    }
+
+    func testEachAccountsSyncIsJudgedAcrossEveryAccount() async throws {
+        let session = makeSession()
+        _ = await servers[work.id]!.add(
+            MailEnvelope(subject: "Re: Plans", from: "Bob <bob@vendor.example>", to: [work.emailAddress], date: Date(timeIntervalSince1970: 600), messageID: "<w@x>")
+        )
+        _ = await servers[home.id]!.add(
+            MailEnvelope(subject: "Plans", from: home.emailAddress, to: ["bob@vendor.example"], date: Date(timeIntervalSince1970: 60), messageID: "<h@x>"),
+            to: "Sent"
+        )
+
+        try await session.connect(account: work, password: "work-pw")
+        await session.trust.settled()
+        XCTAssertEqual(session.trust.warnings(messageID: "mid:<w@x>", accountID: work.id), [.fakeReply])
+
+        try await session.connect(account: home, password: "home-pw")
+        await session.trust.settled()
+        XCTAssertEqual(session.trust.warnings(messageID: "mid:<w@x>", accountID: work.id), [])
     }
 
     func testSelectingAnAccountSwitchesTheModel() async throws {

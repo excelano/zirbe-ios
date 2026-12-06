@@ -53,6 +53,7 @@ public final class InboxModel {
     /// Called when the server refuses the account's password or token, so the
     /// stored credential is forgotten and nothing logs in with it again.
     public var onCredentialRejected: (() -> Void)?
+    public var onListReloaded: (() -> Void)?
 
     /// Replies whose SMTP send failed, kept so the user can retry them verbatim —
     /// same recipients, body, attachments, and Message-ID — by tapping the failed
@@ -196,6 +197,7 @@ public final class InboxModel {
         unreadCounts = try await store.unreadCounts(accountID: account.id)
         unreadInbox = try await store.unreadInboxItems(accountID: account.id)
         draftsFolder = try await store.mailboxName(role: .drafts, accountID: account.id)
+        onListReloaded?()
     }
 
     public private(set) var hasSynced = false

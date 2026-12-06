@@ -160,7 +160,7 @@ public struct Trust: Sendable {
         owner(address) != nil
     }
 
-    private func shown(_ address: String) -> String? {
+    public func shown(_ address: String) -> String? {
         if let account = owner(address) {
             return accounts[account].me.name
         }

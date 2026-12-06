@@ -313,6 +313,17 @@ final class TrustFactsTests: XCTestCase {
         XCTAssertEqual(AddressParser.parseOne("PayPal <paypal@gmail.com>")?.displayName, "PayPal")
     }
 
+    func testEveryMessageIsNamedByTheRowTheWindowReadsItFrom() async throws {
+        let named = message("<n@x>", uid: 1, from: Participant(address: "pat@example.org"), subject: "Named", minutes: 1)
+        let unnamed = message(nil, uid: 2, from: Participant(address: "pat@example.org"), subject: "Unnamed", minutes: 2)
+        try await store.save([named, unnamed], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+
+        let facts = try await store.trustFacts(accountID: account.id).flatMap(\.messages)
+        XCTAssertEqual(Set(facts.compactMap(\.row)), [named.id, unnamed.id])
+        XCTAssertNil(facts.first { $0.subject == "Unnamed" }?.id)
+    }
+
     func testFactsAreReadOnlyForTheirAccount() async throws {
         let other = Account(emailAddress: "you@example.org", imapHost: "imap.example.org", smtpHost: "smtp.example.org")
         try await store.upsert(other)

@@ -73,6 +73,11 @@ struct RootView: View {
         }
         .environment(session.trustLists)
         .task { await session.restore() }
+        .task {
+            let book = ContactsAddressBook()
+            session.trust.book = book
+            await book.load()
+        }
     }
 
     /// The push stack on compact width; on regular width the conversation list
