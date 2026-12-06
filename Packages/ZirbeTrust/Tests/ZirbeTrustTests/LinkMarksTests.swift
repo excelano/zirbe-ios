@@ -138,6 +138,14 @@ final class QRLinksTests: XCTestCase {
         }
     }
 
+    func testAQRChipNamesItsHostAndIsRedUnlessItsLinkOpensAtOnce() {
+        let marks = LinkMarks(sites: Sites(approved: ["example.org"], vouched: nil), claimed: nil, targets: Targets([]), asAddresses: false)
+        XCTAssertEqual(marks.qrChip("https://www.example.org/a"), QRChip(text: "www.example.org", opensAtOnce: true))
+        XCTAssertEqual(marks.qrChip("https://www.example.org/wp-admin/x"), QRChip(text: "www.example.org", opensAtOnce: false))
+        XCTAssertEqual(marks.qrChip("https://garden.example/"), QRChip(text: "garden.example", opensAtOnce: false))
+        XCTAssertNil(marks.qrChip("mailto:a@garden.example"))
+    }
+
     func testEveryWebAddressIsFoundOnceInOrder() {
         XCTAssertEqual(
             qrLinks([

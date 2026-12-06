@@ -100,6 +100,25 @@ public enum DemoMode {
         #endif
     }
 
+    public static var hasQRSamples: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-qr")
+        #else
+        return false
+        #endif
+    }
+
+    public static var qrPage: (opens: Bool, remoteImage: String?) {
+        #if DEBUG
+        let prefix = "--demo-qr-page"
+        guard let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(prefix) }) else { return (false, nil) }
+        let remote = argument.hasPrefix(prefix + "=") ? String(argument.dropFirst(prefix.count + 1)) : nil
+        return (true, remote)
+        #else
+        return (false, nil)
+        #endif
+    }
+
     public enum SenderPanelDemo: Sendable {
         case open
         case confirming
@@ -246,6 +265,9 @@ public enum DemoData {
         let all = messages()
         try await store.save(all.filter { $0.from != me }, accountID: account.id, mailboxName: "INBOX")
         try await store.save(all.filter { $0.from == me }, accountID: account.id, mailboxName: "Sent")
+        if DemoMode.hasQRSamples {
+            try await store.save(qrSamples(), accountID: account.id, mailboxName: "INBOX")
+        }
         if DemoMode.hasWarningSamples {
             try await store.save(warningSamples(), accountID: account.id, mailboxName: "INBOX")
         }
@@ -460,6 +482,37 @@ public enum DemoData {
         <p id="end"></p>
         </body></html>
         """
+
+    static let qrAttachmentPart = "qr"
+    static let qrCode = Data(base64Encoded: qrCodeBase64) ?? Data()
+    private static let qrCodeBase64 = "iVBORw0KGgoAAAANSUhEUgAAAN4AAADeCAAAAAB3DOFrAAACDklEQVR42u3bQZLCMAwEwPz/07sPoKBGsh0b0j7tgU3UXDwlievvp8+Fh4eHh4eHh4eHh4eHh4eHh4eH92DeFZ/oNS+fTJ42XgMeHh7e/bxq0a9lvSv08yfHa8DDw8Pby/tcXPW/3sFm1YCHh4f3vbxedMbDw8N7Gi+J1L24jIeHh/ddvPz1SXFJ4/i4XgseHh7eggHYur+PmO/h4eHhBbzeqQ608uWDZj14eHh4N/KqETkP0EkLoxqs8fDw8M7h5WE6wfTWBfIvHQ8PD28vr9caSEqsFjryMwM8PDy8O3mFRxSXqPIr5HN8x8PDwzuZly9X9VoP+XvLAR0PDw/vRl7+uDxe5xfA8jYuHh4e3uIJUa+46qArj+mTd8rw8PDwFuxzlh9aHJv1vrIJXWo8PDy8qbxq8O1dG0mLtrq8hYeHh7eLN9IsmLVWNeFdeHh4eDfyVixOVZ+QXEJ4eHh45/DGx2B50SORGg8PD+8c3oqwm3y++kOCCb0WPDw8vEm86klGWVVGL2rj4eHh7eJd8Uli7sjYrNfAxcPDw9vFqzYpxuN1vuSKh4eHdzKv2hToXRvJhbTkYsDDw8PbxMvDdF7ueEsXDw8P72RedYSWh/WhGvDw8PA28UaKqK60jq/A4uHh4e3l9Rah8gsgL3rzfA8PDw8v4P3GwcPDw8PDw8PDw8PDw8PDw8PDw3sA7x8NlvZJ36kpkQAAAABJRU5ErkJggg=="
+
+    public static func qrPage(remoteImage: String?) -> String {
+        let remote = remoteImage.map {
+            "<p>Our seed list is on the library's site:</p><p><img id=\"remote\" width=\"222\" height=\"222\" alt=\"Seed list\" src=\"\($0)\"></p>"
+        } ?? ""
+        return """
+            <!DOCTYPE html><html><body style="margin:0;background:#ece8df;font:17px/1.5 -apple-system, sans-serif;color:#2c2c2c">
+            <div style="margin:16px;background:#fff;padding:20px">
+            <h2 style="margin-top:0;color:#2b674d">Spring offers at Lindenmoor</h2>
+            <p>Scan to pay for a pre-order:</p>
+            <img width="222" height="222" alt="Pay" src="data:image/png;base64,\(qrCodeBase64)">
+            \(remote)
+            <p>Thanks for growing with us.</p>
+            </div></body></html>
+            """
+    }
+
+    private static func qrSamples() -> [Message] {
+        let garden = Participant(address: "orders@lindenmoor.example", claimedName: "Lindenmoor Gardens")
+        return [
+            msg("qr-1", from: garden, to: [me], subject: "Spring offers at Lindenmoor",
+                body: "Scan the code to pay for your pre-order.",
+                minutesAgo: 2, seen: false,
+                attachments: [MessageAttachment(filename: "pre-order-qr.png", mimeType: "image/png", partID: qrAttachmentPart)],
+                uid: 211),
+        ]
+    }
 
     private static func warningSamples() -> [Message] {
         let brand = Participant(address: "security@paypal-account-check.example", claimedName: "PayPal Security")

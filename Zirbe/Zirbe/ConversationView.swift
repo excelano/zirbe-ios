@@ -159,6 +159,7 @@ struct ConversationView: View {
         var messageID: String
         var body: WebViewBody
         var showImages: Bool
+        var pageCodes: [String] = []
     }
 
     var body: some View {
@@ -466,6 +467,15 @@ struct ConversationView: View {
             openedDemoPage = true
             activeWeb = ActiveWeb(messageID: row.id, body: WebViewBody(html: DemoData.markedLinksPage), showImages: false)
         }
+        let qrPage = DemoMode.qrPage
+        if qrPage.opens, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
+            openedDemoPage = true
+            activeWeb = ActiveWeb(
+                messageID: row.id,
+                body: WebViewBody(html: DemoData.qrPage(remoteImage: qrPage.remoteImage)),
+                showImages: qrPage.remoteImage != nil
+            )
+        }
         #endif
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
@@ -544,7 +554,9 @@ struct ConversationView: View {
                                 },
                                 onForward: { forwardingMessage = row.message },
                                 onRetry: { await retry(row.message, into: thread) },
-                                onJoin: { follow($0.absoluteString, inMessage: nil) }
+                                onJoin: { follow($0.absoluteString, inMessage: nil) },
+                                qrChip: { trust.linkSource(messageID: row.id, in: thread, accountID: model.account.id).marks.qrChip($0) },
+                                onQRLink: { follow($0, inMessage: row.id) }
                             )
                             .padding(.top, row.needsRunSpacing ? 8 : 0)
                             if let responses = inviteResponses.underMessage[row.id] {
@@ -709,6 +721,10 @@ struct ConversationView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
             Divider()
+            if active.showImages, !active.pageCodes.isEmpty {
+                pageCodeStrip(active)
+                Divider()
+            }
             if let thread, let row = stack.first(where: { $0.id == active.messageID }),
                let header = senderHeader(row, in: thread, named: false) {
                 header
@@ -730,11 +746,35 @@ struct ConversationView: View {
                 onRefused: {
                     activeWeb = nil
                     refusedPage = true
+                },
+                onPageCodes: { links in
+                    if activeWeb?.messageID == active.messageID {
+                        activeWeb?.pageCodes = links
+                    }
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(active.messageID)
         }
+    }
+
+    private func pageCodeStrip(_ active: ActiveWeb) -> some View {
+        let marks = pageMarks(active)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("QR codes on this page")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    QRCodeChips(links: active.pageCodes, chip: marks.qrChip, hint: "A web address read from a QR code in a picture on this page") { link, chip in
+                        follow(link, text: chip.text, inMessage: active.messageID)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func pageMarks(_ active: ActiveWeb) -> LinkMarks {
@@ -1550,6 +1590,8 @@ private struct MessageBubble: View {
     /// whether it succeeded or failed again.
     let onRetry: () async -> Void
     let onJoin: (URL) -> Void
+    let qrChip: (String) -> QRChip?
+    let onQRLink: (String) -> Void
 
     /// True from the moment a retry is tapped until the thread refreshes, so the
     /// failed footer reads "Retrying…" and can't be tapped twice.
@@ -1745,7 +1787,14 @@ private struct MessageBubble: View {
             if !message.attachments.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(imageAttachments.enumerated()), id: \.offset) { _, attachment in
-                        InlineAttachmentImage(model: model, messageID: message.id, attachment: attachment, isOwn: isOwn)
+                        InlineAttachmentImage(
+                            model: model,
+                            messageID: message.id,
+                            attachment: attachment,
+                            isOwn: isOwn,
+                            qrChip: qrChip,
+                            onQRLink: onQRLink
+                        )
                     }
                     ForEach(Array(videoAttachments.enumerated()), id: \.offset) { index, attachment in
                         InlineAttachmentVideo(

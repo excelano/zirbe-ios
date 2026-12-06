@@ -54,6 +54,68 @@ final class PageMarksTests: XCTestCase {
         XCTAssertEqual(page, .refused)
     }
 
+    func testEachCodesChipIsAddedAfterItsImageBeforeTheLinksAreMarked() {
+        var inserted: [[String]] = []
+        var rewritten: String?
+        let codes = [
+            ImageCodes(source: "cid:a", links: ["https://garden.example/one", "https://evil.example/two"]),
+            ImageCodes(source: "data:b", links: ["mailto:x@evil.example", "https://evil.example/three"]),
+        ]
+        let page = PageMarks.page(
+            "<p>page</p>",
+            marks: marks(approving: ["garden.example"]),
+            codes: codes,
+            inserter: { html, source, href, text in
+                inserted.append([source, href, text])
+                return html + "[\(text)]"
+            },
+            rewriter: { html, _ in
+                rewritten = html
+                return html
+            }
+        )
+        XCTAssertEqual(inserted, [
+            ["cid:a", "https://evil.example/two", "evil.example"],
+            ["cid:a", "https://garden.example/one", "garden.example"],
+            ["data:b", "https://evil.example/three", "evil.example"],
+        ])
+        XCTAssertEqual(rewritten, "<p>page</p>[evil.example][garden.example][evil.example]")
+        XCTAssertEqual(page, .page("<p>page</p>[evil.example][garden.example][evil.example]"))
+    }
+
+    func testAChipThatCannotBeAddedRefusesThePage() {
+        let page = PageMarks.page(
+            "<p>page</p>",
+            marks: marks(),
+            codes: [ImageCodes(source: "cid:a", links: ["https://evil.example/"])],
+            inserter: { _, _, _, _ in throw Unreadable() }
+        )
+        XCTAssertEqual(page, .refused)
+    }
+
+    func testKlartextDrawsChipsInOrderAndMarksTheUnapprovedOne() throws {
+        let page = PageMarks.page(
+            "<p>Scan to pay:</p><img src=\"cid:code\"><p>Thanks</p>",
+            marks: marks(approving: ["garden.example"]),
+            codes: [ImageCodes(source: "cid:code", links: ["https://garden.example/a", "https://pay-portal.example/q"])]
+        )
+        guard case .page(let html) = page else { return XCTFail("\(page)") }
+        let garden = try XCTUnwrap(html.range(of: ">garden.example</a>"), html)
+        let portal = try XCTUnwrap(html.range(of: "pay-portal.example</a>"), html)
+        XCTAssertLessThan(garden.lowerBound, portal.lowerBound, html)
+        XCTAssertLessThan(try XCTUnwrap(html.range(of: "cid:code")).lowerBound, garden.lowerBound, html)
+        XCTAssertLessThan(portal.lowerBound, try XCTUnwrap(html.range(of: "Thanks")).lowerBound, html)
+        XCTAssertEqual(html.components(separatedBy: "\u{29C9} ").count, 3, html)
+        XCTAssertFalse(html.contains("(pay-portal.example)"), "a chip's text is its host, so no host follows it")
+        XCTAssertFalse(html.contains("(garden.example)"))
+        func opening(_ text: Range<String.Index>) -> String {
+            let start = html[..<text.lowerBound].range(of: "<a ", options: .backwards)?.lowerBound ?? text.lowerBound
+            return String(html[start..<text.lowerBound])
+        }
+        XCTAssertTrue(opening(portal).contains("font-weight: bold"), opening(portal))
+        XCTAssertFalse(opening(garden).contains("font-weight: bold"), opening(garden))
+    }
+
     func testKlartextMarksAnUnapprovedLinkAndLeavesAnApprovedOne() throws {
         let page = PageMarks.page(
             "<p><a href=\"https://garden.example/a\">Garden</a> <a href=\"https://evil.example/a\">Pay</a></p>",

@@ -13,12 +13,15 @@ import ImageIO
 import QuickLook
 import UIKit
 import ZirbeCore
+import ZirbeTrust
 
 struct InlineAttachmentImage: View {
     let model: InboxModel
     let messageID: String
     let attachment: MessageAttachment
     let isOwn: Bool
+    let qrChip: (String) -> QRChip?
+    let onQRLink: (String) -> Void
 
     /// The downsampled image for display; nil until loaded.
     @State private var thumbnail: UIImage?
@@ -26,6 +29,7 @@ struct InlineAttachmentImage: View {
     @State private var failed = false
     /// The temp file the full image was written to; setting it presents QuickLook.
     @State private var previewURL: URL?
+    @State private var codes: [String] = []
 
     private let maxWidth: CGFloat = 240
     private let maxHeight: CGFloat = 320
@@ -33,15 +37,20 @@ struct InlineAttachmentImage: View {
     var body: some View {
         Group {
             if let thumbnail {
-                Image(uiImage: thumbnail)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: maxWidth, maxHeight: maxHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .onTapGesture(perform: openFull)
-                    .accessibilityLabel("Image, \(attachment.filename)")
-                    .accessibilityAddTraits(.isButton)
+                VStack(alignment: .leading, spacing: 6) {
+                    Image(uiImage: thumbnail)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: maxWidth, maxHeight: maxHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .onTapGesture(perform: openFull)
+                        .accessibilityLabel("Image, \(attachment.filename)")
+                        .accessibilityAddTraits(.isButton)
+                    QRCodeChips(links: codes, chip: qrChip, hint: "A web address read from a QR code in this image") { link, _ in
+                        onQRLink(link)
+                    }
+                }
             } else if failed {
                 AttachmentChip(model: model, messageID: messageID, attachment: attachment, isOwn: isOwn)
             } else {
@@ -73,6 +82,7 @@ struct InlineAttachmentImage: View {
         }.value
         if let image {
             thumbnail = image
+            codes = await QRReader.links(in: data)
         } else {
             failed = true
         }
