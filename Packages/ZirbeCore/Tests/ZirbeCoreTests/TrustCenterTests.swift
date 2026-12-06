@@ -474,4 +474,27 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertNil(source.sender)
         guard case .outside = source.origin else { return XCTFail("\(source.origin)") }
     }
+
+    func testAPagesMarksChangeWhenItsSenderVouchesAndNotOnAnUnrelatedChange() async throws {
+        let marks = { self.center.linkSource(messageID: "mid:<a@x>", in: self.invoiceThread(), accountID: self.work.id).marks }
+        let unjudged = marks()
+        XCTAssertNil(unjudged.sites.vouched)
+
+        try center.lists.lists.know("billing@vendor.example")
+        await set([invoice], work)
+        await judge([work])
+        let vouched = marks()
+        XCTAssertEqual(vouched.sites.vouched, "vendor.example")
+        XCTAssertNotEqual(vouched, unjudged)
+
+        let hello = replyFrom("dee@friend.example", subject: "Hello", daysAgo: 0, row: "mid:<h@x>")
+        await set([invoice, conversation("t2", [hello])], work)
+        await judge([work])
+        XCTAssertNotNil(judged("t2"))
+        XCTAssertEqual(marks(), vouched)
+
+        try center.lists.lists.approve("garden.example")
+        await settle()
+        XCTAssertNotEqual(marks(), vouched)
+    }
 }

@@ -8,7 +8,7 @@ public enum LinkMark: Equatable, Sendable {
     case asAddress(String, red: Bool)
 }
 
-public struct LinkMarks: Sendable {
+public struct LinkMarks: Equatable, Sendable {
     public static let shownPath = 60
 
     public var sites: Sites

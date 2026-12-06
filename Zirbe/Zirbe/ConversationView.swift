@@ -146,6 +146,9 @@ struct ConversationView: View {
     /// them.
     @AppStorage(SettingsKeys.trustedImageSenders) private var trustedImageSenders = ""
     @AppStorage(SettingsKeys.loadRemoteImages) private var loadRemoteImages = false
+    @AppStorage(SettingsKeys.linksAsAddresses) private var linksAsAddresses = false
+    @State private var refusedPage = false
+    @State private var openedDemoPage = false
 
     /// A message switched to its web view: which message, the fetched body (HTML
     /// plus inline images), and whether remote images are shown. Replaces the chat
@@ -306,6 +309,11 @@ struct ConversationView: View {
         } message: {
             Text(model.sendRefusal ?? "")
         }
+        .alert("Shown as Text", isPresented: $refusedPage) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Zirbe couldn’t read this email’s page well enough to mark its links, so it stays in Chat View.")
+        }
         .confirmationDialog(
             "Unsubscribe?",
             isPresented: Binding(get: { pendingUnsubscribe != nil }, set: { if !$0 { pendingUnsubscribe = nil } }),
@@ -453,6 +461,12 @@ struct ConversationView: View {
             followedDemoLink = true
             follow(address, inMessage: row.id)
         }
+        #if DEBUG
+        if DemoMode.opensMarkedLinks, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
+            openedDemoPage = true
+            activeWeb = ActiveWeb(messageID: row.id, body: WebViewBody(html: DemoData.markedLinksPage), showImages: false)
+        }
+        #endif
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
         participantDeltas = newValue.mailingList != nil ? [:] : Dictionary(
@@ -708,24 +722,25 @@ struct ConversationView: View {
                 webAttachmentRow(attached, messageID: active.messageID)
                 Divider()
             }
-            EmailHTMLView(
-                content: EmailContent(
-                    html: active.body.html,
-                    parts: active.body.inlineImages.map {
-                        EmailPart(
-                            mimeType: $0.mimeType,
-                            contentID: $0.contentID,
-                            disposition: .inline,
-                            data: $0.data
-                        )
-                    }
-                ),
-                allowRemoteContent: active.showImages,
-                onLink: { link in follow(link.url.absoluteString, text: link.text, inMessage: active.messageID) }
+            MarkedEmailView(
+                email: active.body,
+                marks: pageMarks(active),
+                showImages: active.showImages,
+                onLink: { link in follow(link.url.absoluteString, text: link.text, inMessage: active.messageID) },
+                onRefused: {
+                    activeWeb = nil
+                    refusedPage = true
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(active.messageID)
         }
+    }
+
+    private func pageMarks(_ active: ActiveWeb) -> LinkMarks {
+        var marks = trust.linkSource(messageID: active.messageID, in: thread, accountID: model.account.id).marks
+        marks.asAddresses = linksAsAddresses
+        return marks
     }
 
     private func follow(_ href: String, text: String = "", inMessage messageID: String?) {

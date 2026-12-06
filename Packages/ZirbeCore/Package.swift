@@ -58,6 +58,8 @@ let package = Package(
                 // The fake transports conform to ZirbeMail's protocols directly.
                 .product(name: "ZirbeMail", package: "ZirbeMail"),
                 .product(name: "ZirbeTrust", package: "ZirbeTrust"),
+                .product(name: "Klartext", package: "klartext"),
+                .product(name: "KlartextUI", package: "klartext"),
             ],
             // Real, redacted invites for the iCalendar parser.
             resources: [.copy("Fixtures")]

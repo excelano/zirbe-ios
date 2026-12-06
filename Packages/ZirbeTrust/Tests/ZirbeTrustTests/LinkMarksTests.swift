@@ -155,4 +155,28 @@ final class QRLinksTests: XCTestCase {
         let decomposed = "https://cafe\u{301}.example/a"
         XCTAssertEqual(qrLinks([composed, decomposed, composed]).map { Array($0.utf8) }, [Array(composed.utf8), Array(decomposed.utf8)])
     }
+
+    func testMarksAreEqualOnlyWhenEveryInputIs() {
+        let base = LinkMarks(
+            sites: Sites(approved: ["garden.example"], vouched: "vendor.example"),
+            claimed: "Vendor",
+            targets: Targets(["vendor.example"]),
+            asAddresses: false
+        )
+        XCTAssertEqual(base, LinkMarks(
+            sites: Sites(approved: ["garden.example"], vouched: "vendor.example"),
+            claimed: "Vendor",
+            targets: Targets(["vendor.example"]),
+            asAddresses: false
+        ))
+        var changed = [LinkMarks](repeating: base, count: 5)
+        changed[0].sites.approved.append("shop.example")
+        changed[1].sites.vouched = nil
+        changed[2].claimed = nil
+        changed[3].targets = Targets(["vendor.example", "garden.example"])
+        changed[4].asAddresses = true
+        for marks in changed {
+            XCTAssertNotEqual(marks, base)
+        }
+    }
 }

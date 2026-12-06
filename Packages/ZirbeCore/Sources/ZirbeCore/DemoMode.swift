@@ -92,6 +92,14 @@ public enum DemoMode {
         #endif
     }
 
+    public static var opensMarkedLinks: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-link-marks")
+        #else
+        return false
+        #endif
+    }
+
     public enum SenderPanelDemo: Sendable {
         case open
         case confirming
@@ -435,6 +443,23 @@ public enum DemoData {
             tracking,
         ]
     }
+
+    public static let markedLinksPage = """
+        <!DOCTYPE html><html><head><style>
+        body { font: 17px -apple-system, Helvetica, sans-serif; color: #222; margin: 0; padding: 16px; }
+        h1 { font-size: 22px; } p { margin: 0 0 16px; } a { color: #0b57d0; }
+        #hidden { color: #fff !important; -webkit-text-fill-color: #fff !important; font-size: 1px !important; }
+        </style></head><body>
+        <h1>Every kind of link</h1>
+        <p id="approved-line">Approved site: <a id="approved" href="https://riverside-library.example/renew">Renew your card</a></p>
+        <p id="unapproved-line">Unapproved site: <a id="unapproved" href="https://quillmoor.example/statement">View your statement</a></p>
+        <p id="named-line">Text naming another site: <a id="named" href="https://quillmoor.example/login">www.cedar-bank.example</a></p>
+        <p id="image-line">Image only:<br><a id="image" href="https://quillmoor.example/pay"><img id="picture" width="160" height="60" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAA8CAMAAADWtUEnAAAAA1BMVEUufTLH7wALAAAAIElEQVRo3u3BMQEAAADCoPVPbQsvoAAAAAAAAAAAAHgbJbwAARAT6JsAAAAASUVORK5CYII="></a></p>
+        <p id="shared-line">Shared host: <a id="shared" href="https://docs.google.com/forms/d/refund">Request a refund</a></p>
+        <p id="hidden-line">Text styled to hide: <a id="hidden" href="https://quillmoor.example/hidden">Hidden</a></p>
+        <p id="end"></p>
+        </body></html>
+        """
 
     private static func warningSamples() -> [Message] {
         let brand = Participant(address: "security@paypal-account-check.example", claimedName: "PayPal Security")

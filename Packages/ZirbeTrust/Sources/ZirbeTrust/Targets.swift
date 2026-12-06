@@ -1,11 +1,11 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
-public struct Targets: Sendable {
+public struct Targets: Equatable, Sendable {
     private var exact: Set<[UInt8]> = []
     private var bySuffix: [[UInt8]: [Target]] = [:]
 
-    private struct Target: Sendable {
+    private struct Target: Equatable, Sendable {
         let domain: String
         let label: [Unicode.Scalar]
         let long: Bool

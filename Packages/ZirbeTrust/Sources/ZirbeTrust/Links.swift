@@ -1,7 +1,7 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
-public struct Sites: Sendable {
+public struct Sites: Equatable, Sendable {
     public var approved: [String]
     public var vouched: String?
 
