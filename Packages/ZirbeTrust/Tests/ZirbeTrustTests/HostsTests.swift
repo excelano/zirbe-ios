@@ -192,12 +192,10 @@ final class BroadTests: XCTestCase {
         XCTAssertEqual(Broad.forwarder.reason, "It forwards to other sites, so approving it would approve them all.")
     }
 
-    func testEachReasonIsTheOneTheDesktopTablesHold() {
-        let table = GeneratedTables.broadReasons.split(separator: "\n").map(String.init)
-        XCTAssertEqual(Broad.allCases.map { "\($0.key)|\($0.reason)" }, table)
-        for broad in Broad.allCases {
-            XCTAssertFalse(broad.reason.isEmpty, broad.key)
-        }
+    func testEachRefusalHasAReasonOfItsOwn() {
+        let reasons = Broad.allCases.map(\.reason)
+        XCTAssertEqual(Set(reasons).count, Broad.allCases.count)
+        XCTAssertFalse(reasons.contains(where: \.isEmpty))
     }
 
     func testAClickTrackerIsKnownWithItsSubdomains() {

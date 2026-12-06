@@ -209,10 +209,11 @@ enum GeneratedTables {
     wg
     """
 
-    static let broadReasons = """
-    PublicSuffix|That would trust everyone at a public suffix.
-    FreeMail|That would trust everyone with a free mail account; add the address instead.
-    SharedHost|Anyone can publish there, so it can't be approved.
-    Forwarder|It forwards to other sites, so approving it would approve them all.
-    """
+    static let publicSuffixReason = "That would trust everyone at a public suffix."
+
+    static let freeMailReason = "That would trust everyone with a free mail account; add the address instead."
+
+    static let sharedHostReason = "Anyone can publish there, so it can't be approved."
+
+    static let forwarderReason = "It forwards to other sites, so approving it would approve them all."
 }

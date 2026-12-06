@@ -7,7 +7,7 @@ public enum Broad: CaseIterable, Error, Sendable {
     case sharedHost
     case forwarder
 
-    public var key: String {
+    var key: String {
         switch self {
         case .publicSuffix: "PublicSuffix"
         case .freeMail: "FreeMail"
@@ -17,16 +17,13 @@ public enum Broad: CaseIterable, Error, Sendable {
     }
 
     public var reason: String {
-        Self.reasons[key] ?? ""
+        switch self {
+        case .publicSuffix: GeneratedTables.publicSuffixReason
+        case .freeMail: GeneratedTables.freeMailReason
+        case .sharedHost: GeneratedTables.sharedHostReason
+        case .forwarder: GeneratedTables.forwarderReason
+        }
     }
-
-    private static let reasons: [String: String] = Dictionary(
-        TrustText.split(GeneratedTables.broadReasons, on: "\n").compactMap { line in
-            let fields = TrustText.split(line, on: "|", limit: 1)
-            return fields.count == 2 ? (fields[0], fields[1]) : nil
-        },
-        uniquingKeysWith: { first, _ in first }
-    )
 
     private static let freeMailDomains = Set(TrustText.split(GeneratedTables.freeMail, on: "\n").map { Array($0.utf8) })
     static let sharedHosts = TrustText.split(GeneratedTables.sharedHosts, on: "\n")
