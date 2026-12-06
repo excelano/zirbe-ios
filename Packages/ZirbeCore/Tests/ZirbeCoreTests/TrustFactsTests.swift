@@ -320,7 +320,7 @@ final class TrustFactsTests: XCTestCase {
         try await store.rethread(accountID: account.id)
 
         let facts = try await store.trustFacts(accountID: account.id).flatMap(\.messages)
-        XCTAssertEqual(Set(facts.compactMap(\.row)), [named.id, unnamed.id])
+        XCTAssertEqual(Set(facts.compactMap(\.rowID)), [named.id, unnamed.id])
         XCTAssertNil(facts.first { $0.subject == "Unnamed" }?.id)
     }
 

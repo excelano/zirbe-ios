@@ -41,7 +41,7 @@ public struct TrustMailingList: Sendable {
 
 public struct TrustMessage: Sendable {
     public var id: String?
-    public var row: String?
+    public var rowID: String?
     public var from: TrustPerson?
     public var to: [TrustPerson]
     public var cc: [TrustPerson]
@@ -60,7 +60,7 @@ public struct TrustMessage: Sendable {
 
     public init(
         id: String? = nil,
-        row: String? = nil,
+        rowID: String? = nil,
         from: TrustPerson?,
         to: [TrustPerson] = [],
         cc: [TrustPerson] = [],
@@ -78,7 +78,7 @@ public struct TrustMessage: Sendable {
         firstFrom: Bool = false
     ) {
         self.id = id
-        self.row = row
+        self.rowID = rowID
         self.from = from
         self.to = to
         self.cc = cc

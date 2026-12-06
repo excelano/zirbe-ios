@@ -24,6 +24,7 @@ let package = Package(
         // A dependency's exact pin applies only when that package is the root, so the root repeats it: see ZirbeMail/Package.swift.
         .package(url: "https://github.com/apple/swift-nio-imap", exact: "0.3.0"),
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.0.0"),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.0.0"),
         // Klartext owns quote seam detection and trailer synthesis; QuotedText is
         // now the Zirbe-domain adapter over it.
         .package(url: "https://github.com/excelano/klartext", from: "1.7.1"),
@@ -34,6 +35,7 @@ let package = Package(
             dependencies: [
                 .product(name: "ZirbeMail", package: "ZirbeMail"),
                 .product(name: "GRDB", package: "GRDB.swift"),
+                .product(name: "Logging", package: "swift-log"),
                 .product(name: "Klartext", package: "klartext"),
                 .product(name: "ZirbeTrust", package: "ZirbeTrust"),
             ]

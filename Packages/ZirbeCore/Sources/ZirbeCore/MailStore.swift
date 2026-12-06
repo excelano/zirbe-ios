@@ -1720,7 +1720,7 @@ public final class MailStore: @unchecked Sendable {
                 let listID: String? = row[9]
                 messages.append(TrustMessage(
                     id: (row[3] as String?)?.isEmpty == false ? id : nil,
-                    row: id,
+                    rowID: id,
                     from: (row[5] as String?).map { Self.trustPerson($0, name: row[6]) },
                     subject: row[4] ?? "",
                     date: date,

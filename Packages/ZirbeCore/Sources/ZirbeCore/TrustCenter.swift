@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import Foundation
+import Logging
 import Observation
 import ZirbeTrust
 
@@ -44,9 +45,11 @@ public final class TrustCenter {
     @ObservationIgnored private var source: (any TrustFactsSource)?
     @ObservationIgnored private var facts: [String: [TrustConversation]] = [:]
     @ObservationIgnored private var needsFacts = false
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var pending: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var again = false
     @ObservationIgnored private var observing = false
+
+    private static let log = Logger(label: "zirbe.trust")
 
     public init(lists: TrustListsStore, book: any AddressBook) {
         self.lists = lists
@@ -64,16 +67,16 @@ public final class TrustCenter {
         request()
     }
 
-    public func judged(_ key: ThreadKey) -> (known: Bool, warned: Bool) {
-        threads[key] ?? (known: false, warned: false)
+    public func judged(_ key: ThreadKey) -> (known: Bool, warned: Bool)? {
+        threads[key]
     }
 
-    public func warnings(messageID: String, accountID: String) -> [SenderWarning] {
-        messages[MessageKey(accountID: accountID, row: messageID)]?.warnings ?? []
+    public func warnings(messageID: String, accountID: String) -> [SenderWarning]? {
+        messages[MessageKey(accountID: accountID, rowID: messageID)]?.warnings
     }
 
-    public func isFirst(messageID: String, accountID: String) -> Bool {
-        messages[MessageKey(accountID: accountID, row: messageID)]?.first ?? false
+    public func isFirst(messageID: String, accountID: String) -> Bool? {
+        messages[MessageKey(accountID: accountID, rowID: messageID)]?.first
     }
 
     public func shownName(_ address: String) -> String? {
@@ -85,8 +88,8 @@ public final class TrustCenter {
     }
 
     func settled() async {
-        while let task = pending.values.first {
-            await task.value
+        while let running {
+            await running.value
         }
     }
 
@@ -105,35 +108,47 @@ public final class TrustCenter {
     }
 
     private func request() {
-        generation += 1
-        let mine = generation
-        pending[mine] = Task { [weak self] in
-            guard let self else { return }
-            defer { pending[mine] = nil }
-            observe()
-            let fetches = needsFacts
-            let input = Input(
-                lists: lists.lists,
-                people: book.people.map { (address: $0.address, name: $0.name) },
-                accounts: accounts,
-                source: fetches ? source : nil,
-                facts: facts
-            )
-            guard let result = try? await Task.detached(operation: { try await input.judged() }).value,
-                  mine == generation else { return }
-            if fetches { needsFacts = false }
-            facts = result.facts
-            trust = result.trust
-            judgment = result.judgment
-            threads = result.threads
-            messages = result.messages
+        guard running == nil else {
+            again = true
+            return
         }
+        running = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                again = false
+                await run()
+            } while again
+            running = nil
+        }
+    }
+
+    private func run() async {
+        observe()
+        let fetches = needsFacts
+        needsFacts = false
+        let input = Input(
+            lists: lists.lists,
+            people: book.people.map { (address: $0.address, name: $0.name) },
+            accounts: accounts,
+            source: fetches ? source : nil,
+            facts: facts
+        )
+        let result = await Task.detached { await input.judged() }.value
+        if let failure = result.failure {
+            Self.log.error("Reading the mail to judge failed: \(String(describing: failure))")
+            needsFacts = true
+        }
+        facts = result.facts
+        trust = result.trust
+        judgment = result.judgment
+        threads = result.threads
+        messages = result.messages
     }
 }
 
 private struct MessageKey: Hashable {
     var accountID: String
-    var row: String
+    var rowID: String
 }
 
 private struct Input: Sendable {
@@ -145,19 +160,25 @@ private struct Input: Sendable {
 
     struct Result: Sendable {
         var facts: [String: [TrustConversation]]
+        var failure: (any Error)?
         var trust: Trust
         var judgment: Judgment
         var threads: [ThreadKey: (known: Bool, warned: Bool)]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)]
     }
 
-    func judged() async throws -> Result {
-        var facts: [String: [TrustConversation]] = [:]
-        for account in accounts {
-            if let source {
-                facts[account.id] = try await source.trustFacts(accountID: account.id)
-            } else {
-                facts[account.id] = self.facts[account.id] ?? []
+    func judged() async -> Result {
+        var facts = self.facts
+        var failure: (any Error)?
+        if let source {
+            do {
+                var read: [String: [TrustConversation]] = [:]
+                for account in accounts {
+                    read[account.id] = try await source.trustFacts(accountID: account.id)
+                }
+                facts = read
+            } catch {
+                failure = error
             }
         }
         let trust = Trust(
@@ -176,8 +197,8 @@ private struct Input: Sendable {
                 warned: own.contains { !$0.warnings.isEmpty }
             )
             for message in own {
-                guard let row = message.row else { continue }
-                let key = MessageKey(accountID: accountID, row: row)
+                guard let rowID = message.rowID else { continue }
+                let key = MessageKey(accountID: accountID, rowID: rowID)
                 var held = messages[key] ?? (warnings: [], first: false)
                 for warning in message.warnings where !held.warnings.contains(warning) {
                     held.warnings.append(warning)
@@ -186,6 +207,6 @@ private struct Input: Sendable {
                 messages[key] = held
             }
         }
-        return Result(facts: facts, trust: trust, judgment: judgment, threads: threads, messages: messages)
+        return Result(facts: facts, failure: failure, trust: trust, judgment: judgment, threads: threads, messages: messages)
     }
 }
