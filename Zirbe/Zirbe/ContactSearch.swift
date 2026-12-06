@@ -13,24 +13,32 @@ import Contacts
 import ZirbeCore
 
 /// Whether the local Contacts store may be read, asking once if it has never been
-/// asked. Shared by the avatar lookup and the recipient type-ahead so the two
-/// agree on what counts as access (limited access, iOS 18+, is enough to read
-/// matches).
+/// asked. Shared by the avatar lookup, the recipient type-ahead and the address
+/// book the trust rules read, so they agree on what counts as access (limited
+/// access is enough to read what the user shared).
 enum ContactsAuthorization {
+    static let didGrant = Notification.Name("ZirbeContactsGranted")
+
+    nonisolated static var access: ContactAccess {
+        switch CNContactStore.authorizationStatus(for: .contacts) {
+        case .authorized: .full
+        case .limited: .limited
+        default: .none
+        }
+    }
+
     static func granted(_ store: CNContactStore) async -> Bool {
         // Demo/screenshot mode never touches Contacts, so no permission alert can
         // land on a capture. Avatars fall back to monograms, which is the intent.
         if DemoMode.isActive { return false }
-        let status = CNContactStore.authorizationStatus(for: .contacts)
-        switch status {
-        case .authorized:
-            return true
-        case .notDetermined:
-            return (try? await store.requestAccess(for: .contacts)) ?? false
-        default:
-            if #available(iOS 18.0, *), status == .limited { return true }
-            return false
+        guard CNContactStore.authorizationStatus(for: .contacts) == .notDetermined else {
+            return access != .none
         }
+        let granted = (try? await store.requestAccess(for: .contacts)) ?? false
+        if granted {
+            NotificationCenter.default.post(name: didGrant, object: nil)
+        }
+        return granted
     }
 }
 

@@ -1,33 +1,33 @@
 // Author: David M. Anderson
 // Built with AI assistance (Claude, Anthropic)
 
+import Combine
 import Contacts
-import Observation
 import ZirbeCore
 import ZirbeTrust
 
-@MainActor
-@Observable
-final class ContactsAddressBook: AddressBook {
-    private(set) var people: [TrustPerson] = []
+nonisolated struct ContactsReader: ContactReader {
+    @MainActor static let changes = NotificationCenter.default.publisher(for: .CNContactStoreDidChange)
+        .merge(with: NotificationCenter.default.publisher(for: ContactsAuthorization.didGrant))
+        .receive(on: RunLoop.main)
 
-    func load() async {
-        guard !DemoMode.isActive else { return }
-        let status = CNContactStore.authorizationStatus(for: .contacts)
-        guard status == .authorized || status == .limited else { return }
-        people = await Task.detached(priority: .utility) { Self.read() }.value
+    var access: ContactAccess {
+        ContactsAuthorization.access
     }
 
-    nonisolated private static func read() -> [TrustPerson] {
+    func read() -> [TrustPerson] {
         let keys = [
             CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
             CNContactEmailAddressesKey as CNKeyDescriptor,
         ]
         var people: [TrustPerson] = []
         try? CNContactStore().enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { contact, _ in
-            let name = CNContactFormatter.string(from: contact, style: .fullName)
+            let name = CNContactFormatter.string(from: contact, style: .fullName)?.trimmingCharacters(in: .whitespacesAndNewlines)
             for email in contact.emailAddresses {
-                people.append(TrustPerson(address: email.value as String, name: name?.isEmpty == false ? name : nil))
+                let address = (email.value as String).trimmingCharacters(in: .whitespacesAndNewlines)
+                if address.contains("@") {
+                    people.append(TrustPerson(address: address, name: name?.isEmpty == false ? name : nil))
+                }
             }
         }
         return people

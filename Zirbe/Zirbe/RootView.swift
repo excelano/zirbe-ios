@@ -17,6 +17,8 @@ struct RootView: View {
     /// On regular width the same path drives the split view's detail column, so a
     /// size change carries the open conversation across.
     @State private var path: [ThreadSummary] = []
+    @State private var book = DeviceAddressBook(reader: ContactsReader())
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ObservedObject private var notifier = NewMailNotifier.shared
 
@@ -74,9 +76,18 @@ struct RootView: View {
         .environment(session.trustLists)
         .task { await session.restore() }
         .task {
-            let book = ContactsAddressBook()
-            session.trust.book = book
-            await book.load()
+            if session.trust.book !== book {
+                session.trust.book = book
+            }
+            book.readIfAccessChanged()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                book.readIfAccessChanged()
+            }
+        }
+        .onReceive(ContactsReader.changes) { _ in
+            book.reread()
         }
     }
 
