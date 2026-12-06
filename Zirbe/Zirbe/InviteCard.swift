@@ -12,6 +12,7 @@ struct InviteCard: View {
     let mainAddress: String
     let isOwn: Bool
     let details: Binding<Bool>?
+    let onJoin: (URL) -> Void
     let onAddToCalendar: () -> Void
 
     @Environment(TrustCenter.self) private var trust
@@ -92,7 +93,7 @@ struct InviteCard: View {
         VStack(spacing: 8) {
             if !cancelling {
                 if let url = invite.joinURL {
-                    Link(destination: url) {
+                    Button { onJoin(url) } label: {
                         Label("Join", systemImage: "video.fill")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
@@ -100,6 +101,7 @@ struct InviteCard: View {
                             .background(Capsule().fill(Color.accentColor))
                             .foregroundStyle(.white)
                     }
+                    .buttonStyle(.plain)
                 }
                 Button(action: onAddToCalendar) {
                     actionLabel("Add to Calendar", systemImage: "calendar.badge.plus")

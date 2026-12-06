@@ -129,7 +129,7 @@ struct ConversationView: View {
     @State private var pendingBlock: Participant?
     /// The unsubscribe request awaiting confirmation, set when "Unsubscribe" is chosen.
     @State private var pendingUnsubscribe: Unsubscribe?
-    @State private var pendingLink: LinkCheck?
+    @State private var pendingLink: LinkPanelRequest?
     @Environment(\.openURL) private var openURL
     /// The message the user chose to forward, presenting the forward composer;
     /// nil when no forward is in progress.
@@ -207,7 +207,7 @@ struct ConversationView: View {
                         try? trustLists.lists.favor(address)
                     }
                 },
-                onUnsubscribe: unsubscribeRequest.map { request in { pendingUnsubscribe = request } }
+                onUnsubscribe: unsubscribeRequest.map { request in { unsubscribe(request) } }
             )
             Divider()
             if let thread {
@@ -287,6 +287,9 @@ struct ConversationView: View {
         .sheet(item: $senderPanel) { request in
             SenderPanel(request: request)
         }
+        .sheet(item: $pendingLink) { request in
+            LinkPanel(request: request)
+        }
         .sheet(isPresented: $isMoving) {
             MailboxesView(
                 model: model,
@@ -308,21 +311,15 @@ struct ConversationView: View {
             titleVisibility: .visible,
             presenting: pendingUnsubscribe
         ) { request in
-            switch request {
-            case let .mail(to, subject, body):
+            if case let .mail(to, subject, body) = request {
                 Button("Send Request") {
                     Task { _ = await model.sendNew(to: [Participant(address: to)], subject: subject, body: body) }
                 }
-            case let .web(url):
-                Button("Open \(url.host ?? "Page")") { openURL(url) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { request in
-            switch request {
-            case let .mail(to, _, _):
+            if case let .mail(to, _, _) = request {
                 Text("Sends an unsubscribe request to \(to) from your account, like any message.")
-            case let .web(url):
-                Text("Opens the list's unsubscribe page at \(url.host ?? url.absoluteString) in your browser.")
             }
         }
         .confirmationDialog(
@@ -451,6 +448,9 @@ struct ConversationView: View {
                 answeredIn: row.id == newValue.context?.id ? newValue.id : nil
             )
         }
+        if let address = DemoMode.linkPanel, pendingLink == nil, let row = stack.first(where: { !$0.isOwn }) {
+            follow(address, from: row)
+        }
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
         participantDeltas = newValue.mailingList != nil ? [:] : Dictionary(
@@ -527,7 +527,8 @@ struct ConversationView: View {
                                     activeWeb = ActiveWeb(messageID: row.id, body: body, showImages: showImages)
                                 },
                                 onForward: { forwardingMessage = row.message },
-                                onRetry: { await retry(row.message, into: thread) }
+                                onRetry: { await retry(row.message, into: thread) },
+                                onJoin: { follow($0.absoluteString, from: nil) }
                             )
                             .padding(.top, row.needsRunSpacing ? 8 : 0)
                             if let responses = inviteResponses.underMessage[row.id] {
@@ -718,37 +719,46 @@ struct ConversationView: View {
                     }
                 ),
                 allowRemoteContent: active.showImages,
-                onLink: follow
+                onLink: { link in follow(link.url.absoluteString, text: link.text, from: stack.first { $0.id == active.messageID }) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .confirmationDialog(
-                pendingLink?.host ?? "Open Link?",
-                isPresented: Binding(get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } }),
-                titleVisibility: .visible,
-                presenting: pendingLink
-            ) { link in
-                Button("Open") { openURL(link.address) }
-                if let cleaned = link.cleaned {
-                    Button("Open Without Tracking") { openURL(cleaned) }
-                }
-                Button("Copy Address") { UIPasteboard.general.string = link.address.absoluteString }
-                Button("Cancel", role: .cancel) {}
-            } message: { link in
-                Text((link.warnings + [link.address.absoluteString]).joined(separator: "\n\n"))
-            }
             .id(active.messageID)
         }
     }
 
-    private func follow(_ link: EmailLink) {
-        guard let checked = LinkCheck(url: link.url, text: link.text) else {
-            openURL(link.url)
+    private func follow(_ href: String, text: String = "", from row: StackedMessage?) {
+        let trimmed = href.trimmingCharacters(in: .whitespaces)
+        if trimmed.lowercased().hasPrefix("mailto:") {
+            if let url = URL(string: trimmed) { openURL(url) }
             return
         }
-        if checked.warnings.isEmpty {
-            openURL(checked.address)
+        let origin: LinkOrigin
+        var sites = trust.trust.sites(for: nil)
+        if let row {
+            let warnings = row.id == thread?.context?.id
+                ? thread.flatMap { trust.postWarnings(threadID: $0.id, accountID: model.account.id) }
+                : trust.warnings(messageID: row.id, accountID: model.account.id)
+            origin = .message(warnings: warnings)
+            if let from = row.message.from, let warnings {
+                sites = trust.trust.sites(for: TrustMessage(from: TrustPerson(address: from.address), warnings: warnings))
+            }
         } else {
-            pendingLink = checked
+            origin = .outside
+        }
+        let marks = LinkMarks(sites: sites, claimed: row?.message.from?.claimedName, targets: trust.trust.targets, asAddresses: false)
+        guard let link = marks.judge(href: href, text: text) else { return }
+        if LinkPanelButtons.opensAtOnce(link, from: origin) {
+            if let url = URL(string: link.address) { openURL(url) }
+            return
+        }
+        pendingLink = LinkPanelRequest(link: link, origin: origin, sender: row?.message.from?.address)
+    }
+
+    private func unsubscribe(_ request: Unsubscribe) {
+        if case let .web(url) = request {
+            follow(url.absoluteString, from: nil)
+        } else {
+            pendingUnsubscribe = request
         }
     }
 
@@ -1535,6 +1545,7 @@ private struct MessageBubble: View {
     /// Awaited so the footer can drop its in-flight state once the retry resolves,
     /// whether it succeeded or failed again.
     let onRetry: () async -> Void
+    let onJoin: (URL) -> Void
 
     /// True from the moment a retry is tapped until the thread refreshes, so the
     /// failed footer reads "Retrying…" and can't be tapped twice.
@@ -1704,7 +1715,8 @@ private struct MessageBubble: View {
                     relayedBy: relayedOrganizer == nil ? nil : message.from.map { Hosts.shownAddress($0.address) },
                     mainAddress: selfAddress,
                     isOwn: isOwn,
-                    details: hasDetails ? $showsDetails : nil
+                    details: hasDetails ? $showsDetails : nil,
+                    onJoin: onJoin
                 ) { addingToCalendar = InviteToAdd(invite: invite, title: InviteCard.title(of: card)) }
             }
             if showsBody && message.hasHTML { webViewControls }
