@@ -20,6 +20,22 @@ final class DemoDataTests: XCTestCase {
         XCTAssertTrue(lists.approvedSites.contains { Broad.site($0) != nil })
     }
 
+    func testTheLinksEmailHoldsEveryKindOfLinkAndTheApprovedSiteIsSeeded() {
+        XCTAssertTrue(DemoData.trustLists.approvedSites.contains("fernweh.example"))
+        XCTAssertFalse(DemoData.trustLists.approvedSites.contains("harrowgate-masonry.example"))
+        for href in [
+            "https://fernweh.example/winter",
+            "https://lindenmoor-offers.example/spring",
+            "https://claims-desk.example/refund",
+            "https://allotment-notes.example/wp-content/uploads/calendar.html",
+            "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fseedswap.example%2Fspring",
+            "https://docs.google.com/forms/d/e/demo/viewform",
+            "https://pay-portal.example/q",
+        ] {
+            XCTAssertTrue(DemoData.linksPage.contains("href=\"\(href)"), href)
+        }
+    }
+
     func testTheDemoBlocksSendersOnBothAccounts() async throws {
         let store = try MailStore()
         try await DemoData.seed(into: store)

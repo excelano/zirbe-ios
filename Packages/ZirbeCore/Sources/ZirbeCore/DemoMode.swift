@@ -508,6 +508,7 @@ public enum DemoData {
             """
     }
 
+    static let qrReplyUID: UInt32 = 212
     static let linksMessageUID: UInt32 = 213
 
     private static func linksSample() -> Message {
@@ -529,6 +530,7 @@ public enum DemoData {
         <h2 style="margin-top:0;color:#2b674d">Spring offers at Lindenmoor</h2>
         <p>Our winter trail friends at <a href="https://fernweh.example/winter">Fernweh Outfitters</a> have a route guide, and our own seed list is at <a href="https://lindenmoor-offers.example/spring">the spring offers page</a>.</p>
         <p>Questions about an order? See <a href="https://claims-desk.example/refund">lindenmoor.example/orders</a>.</p>
+        <p>Last year's planting calendar is still <a href="https://allotment-notes.example/wp-content/uploads/calendar.html">on the old club site</a>.</p>
         <p>Swap seeds with other growers at <a href="https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fseedswap.example%2Fspring&data=05%7C02%7C">the seed swap</a>.</p>
         <p>Tell us what you grow in <a href="https://docs.google.com/forms/d/e/demo/viewform">our short survey</a>.</p>
         <a href="https://pay-portal.example/q"><img src="data:image/png;base64,\(buttonImageBase64)" width="96" height="28"></a>
@@ -546,7 +548,7 @@ public enum DemoData {
                 body: "Is this your code? It came on a flyer.",
                 minutesAgo: 3, inReplyTo: "links-1", references: ["links-1"],
                 attachments: [MessageAttachment(filename: "flyer-qr.png", mimeType: "image/png", partID: longQRAttachmentPart)],
-                uid: 212),
+                uid: qrReplyUID),
         ]
     }
 
