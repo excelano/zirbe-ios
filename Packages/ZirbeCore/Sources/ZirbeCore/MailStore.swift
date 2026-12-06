@@ -193,6 +193,7 @@ private struct HeldRow: Decodable, FetchableRecord {
     var sentUID: Int64?
     var date: Date?
     var inviteMissing: Bool
+    var listMissing: Bool
 }
 
 /// The reads behind `trustFacts`: a row per message, a row per person on a
@@ -698,7 +699,8 @@ public final class MailStore: @unchecked Sendable {
     ///
     /// Copies of one message share one row, whose content is the Sent copy's
     /// when there is one (zirbe-desktop's CONVERSATIONS.md); another folder's
-    /// copy only files the row.
+    /// copy only files the row. The row keeps the mailing list of any copy,
+    /// since the Sent copy of a post has no `List-Id`.
     public func save(_ messages: [Message], accountID: String, mailboxName: String) async throws {
         try await database.write { db in
             // Read the schema once, not once per message.
@@ -709,7 +711,7 @@ public final class MailStore: @unchecked Sendable {
                 var row = MessageRow(message, accountID: accountID, mailboxName: mailboxName)
                 guard let held = try HeldRow.fetchOne(
                     db,
-                    sql: "SELECT mailboxName, uid, sentUID, date, invite IS NULL AS inviteMissing FROM message WHERE accountID = ? AND id = ?",
+                    sql: "SELECT mailboxName, uid, sentUID, date, invite IS NULL AS inviteMissing, mailingList IS NULL AS listMissing FROM message WHERE accountID = ? AND id = ?",
                     arguments: [accountID, row.id]
                 ) else {
                     row.date = row.date ?? Date()
@@ -724,7 +726,8 @@ public final class MailStore: @unchecked Sendable {
                     let takesOver = held.sentUID == nil || row.bodyText != nil
                     let content = takesOver ? Array(MessageRow.bodyColumns) + ["media", "invite"] : []
                     let fillsInvite = !takesOver && held.inviteMissing && row.invite != nil
-                    let columns = headerColumns.filter { !MessageRow.filingColumns.contains($0) }
+                    let keepsList = row.mailingList == nil && !held.listMissing
+                    let columns = headerColumns.filter { !MessageRow.filingColumns.contains($0) && !(keepsList && $0 == "mailingList") }
                         + ["sentUID"] + content + (fillsInvite ? ["invite"] : [])
                     try row.update(db, columns: columns)
                     if takesOver {
@@ -736,7 +739,8 @@ public final class MailStore: @unchecked Sendable {
                     }
                 } else if !toSent, heldSent || held.sentUID != nil {
                     row.sentUID = heldSent ? held.uid ?? 0 : held.sentUID
-                    try row.update(db, columns: MessageRow.filingColumns + ["sentUID"])
+                    let fillsList = held.listMissing && row.mailingList != nil
+                    try row.update(db, columns: MessageRow.filingColumns + ["sentUID"] + (fillsList ? ["mailingList"] : []))
                 } else if row.bodyText == nil {
                     // A synced envelope carries headers and no body. When the row is
                     // already cached, write just the header columns: the body, its

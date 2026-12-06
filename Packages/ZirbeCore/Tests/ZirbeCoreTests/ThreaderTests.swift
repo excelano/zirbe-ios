@@ -371,6 +371,7 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads.first?.messages.first?.mailboxName, "Sent")
         XCTAssertEqual(threads.first?.subject, "Hiking Club")
+        XCTAssertEqual(threads.first?.mailingList?.post, "hiking@example.org")
     }
 
     func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {
