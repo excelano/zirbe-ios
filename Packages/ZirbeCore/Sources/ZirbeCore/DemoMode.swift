@@ -158,11 +158,11 @@ public enum DemoData {
         return store
     }
 
-    private static let me = account.selfParticipant
-    private static let priya = Participant(address: "priya.menon@hey.com", displayName: "Priya Menon")
-    private static let daniel = Participant(address: "daniel.okafor@gmail.com", displayName: "Daniel Okafor")
-    private static let leo = Participant(address: "leo.brandt@gmail.com", displayName: "Leo Brandt")
-    private static let maya = Participant(address: "maya.singh@gmail.com", displayName: "Maya Singh")
+    private static let me = account.me
+    private static let priya = Participant(address: "priya.menon@hey.com", claimedName: "Priya Menon")
+    private static let daniel = Participant(address: "daniel.okafor@gmail.com", claimedName: "Daniel Okafor")
+    private static let leo = Participant(address: "leo.brandt@gmail.com", claimedName: "Leo Brandt")
+    private static let maya = Participant(address: "maya.singh@gmail.com", claimedName: "Maya Singh")
 
     /// Seed a fresh in-memory store with the sample account, an INBOX, and the
     /// conversations, then rethread so the inbox list and previews are ready to

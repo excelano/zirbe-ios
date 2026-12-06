@@ -5,6 +5,7 @@
 // product's core abstraction, the thing Spike got wrong by keying on person.
 
 import Foundation
+import ZirbeTrust
 
 /// A conversation. Its identity is the thread root, its title is the subject,
 /// its members are everyone on From/To/Cc across the messages, and its body is
@@ -77,8 +78,8 @@ public struct Thread: Sendable, Hashable, Identifiable {
         MeetingCards.mark(messages, account: account, draftsFolder: draftsFolder)
     }
 
-    public func inviteResponses(cards: [String: MeetingCard], account: Account) -> [InviteResponse] {
-        InviteResponse.responses(in: messages, cards: cards, account: account)
+    public func inviteResponses(cards: [String: MeetingCard], account: Account, names: Trust) -> [InviteResponse] {
+        InviteResponse.responses(in: messages, cards: cards, account: account, names: names)
     }
 
     /// The reactions on each message, keyed by the target message's `Message-ID`

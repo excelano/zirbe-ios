@@ -10,16 +10,16 @@ import Foundation
 /// Derives a sender's monogram: one or two initials and a stable palette slot,
 /// both keyed off the address so the same correspondent always reads the same.
 public enum Monogram {
-    /// Up to two uppercase initials for the avatar. Prefers the display name's
-    /// first and last word (so "Pat Lee" reads "PL"), falls back to the email's
-    /// local part ("pat.lee@x.com" reads "PL"), and returns "" when no letter or
-    /// digit can be found, which the view renders as a person glyph instead.
-    public static func initials(displayName: String?, address: String) -> String {
-        if let name = displayName, let letters = initials(from: name, separators: .whitespaces) {
+    /// Up to two uppercase initials for the avatar. Takes the shown name's first
+    /// and last word (so "Pat Lee" reads "PL"); a person with no shown name gets
+    /// the first letter or digit of the address, never anything from the name its
+    /// header claims. Returns "" when no letter or digit can be found, which the
+    /// view renders as a person glyph instead.
+    public static func initials(shownName: String?, address: String) -> String {
+        if let name = shownName, let letters = initials(from: name, separators: .whitespaces) {
             return letters
         }
-        let localPart = String(address.prefix { $0 != "@" })
-        return initials(from: localPart, separators: CharacterSet(charactersIn: "._-+")) ?? ""
+        return address.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? ""
     }
 
     /// A deterministic palette slot in `0..<count`, stable across launches.

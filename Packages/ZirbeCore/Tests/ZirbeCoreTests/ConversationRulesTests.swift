@@ -11,8 +11,8 @@ import XCTest
 final class ConversationRulesTests: XCTestCase {
     private let account = Account(emailAddress: "Me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
     private let me = Participant(address: "me@x.com")
-    private let pat = Participant(address: "pat@x.com", displayName: "Pat")
-    private let sam = Participant(address: "sam@x.com", displayName: "Sam")
+    private let pat = Participant(address: "pat@x.com", claimedName: "Pat")
+    private let sam = Participant(address: "sam@x.com", claimedName: "Sam")
 
     private func message(_ id: String, from: Participant, to: [Participant], minutes: Int, hasHTML: Bool = false) -> Message {
         Message(

@@ -22,6 +22,7 @@ struct InviteToAdd: Identifiable {
 struct CalendarEventEditor: UIViewControllerRepresentable {
     let invite: Invite
     let title: String
+    let organizer: String?
     @Environment(\.dismiss) private var dismiss
 
     func makeUIViewController(context: Context) -> EKEventEditViewController {
@@ -39,7 +40,7 @@ struct CalendarEventEditor: UIViewControllerRepresentable {
         event.location = invite.location
         event.url = invite.joinURL
         var notes: [String] = []
-        if let organizer = invite.organizer { notes.append("Organizer: \(organizer.label)") }
+        if let organizer { notes.append("Organizer: \(organizer)") }
         if let recurrence = invite.recurrence { notes.append("Repeats: \(recurrence) (add each occurrence as needed)") }
         if let join = invite.joinURL { notes.append("Join: \(join.absoluteString)") }
         if let description = invite.description, !description.isEmpty { notes.append(description) }

@@ -86,11 +86,11 @@ final class InviteParserTests: XCTestCase {
         XCTAssertEqual(invite.timeZoneID, "America/New_York")
         XCTAssertFalse(invite.isAllDay)
         XCTAssertFalse(invite.isCancelled)
-        XCTAssertEqual(invite.organizer?.name, "Pat Organizer")
+        XCTAssertEqual(invite.organizer?.claimedName, "Pat Organizer")
         XCTAssertEqual(invite.organizer?.address, "pat@x.com")
         XCTAssertEqual(invite.attendees.map(\.address), ["me@x.com", "sam@x.com"], "a folded attendee line is rejoined")
         XCTAssertEqual(invite.attendees.map(\.status), [.needsAction, .accepted])
-        XCTAssertEqual(invite.attendees.first?.name, "Me")
+        XCTAssertEqual(invite.attendees.first?.claimedName, "Me")
         XCTAssertEqual(invite.joinURL?.absoluteString, "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%22Tid%22%3a%22t%22%7d", "the explicit Teams property wins over the description link")
         XCTAssertEqual(invite.description?.hasPrefix("Quarterly review, part one.\nAgenda attached."), true)
         XCTAssertNil(invite.recurrence)
@@ -142,7 +142,7 @@ final class InviteParserTests: XCTestCase {
         let answer = invite.answer(from: "sam@x.com")
         XCTAssertEqual(answer?.address, "sam@x.com")
         XCTAssertEqual(answer?.status, .tentative)
-        XCTAssertEqual(answer?.label, "Sam Smith")
+        XCTAssertEqual(answer?.claimedName, "Sam Smith")
     }
 
     // MARK: Google
@@ -183,7 +183,7 @@ final class InviteParserTests: XCTestCase {
         XCTAssertEqual(invite.timeZoneID, "Europe/Berlin")
         XCTAssertEqual(invite.summary, "Plan sync")
         XCTAssertNil(invite.location, "an empty LOCATION is nil, not an empty string")
-        XCTAssertEqual(invite.organizer?.name, "pat@x.com", "the CN is kept as written")
+        XCTAssertEqual(invite.organizer?.claimedName, "pat@x.com", "the CN is kept as written")
         XCTAssertEqual(invite.organizer?.address, "pat@x.com")
         XCTAssertEqual(invite.attendees.map(\.address), ["me@x.com"])
         XCTAssertEqual(invite.joinURL?.absoluteString, "https://meet.google.com/abc-defg-hij")
@@ -410,7 +410,7 @@ extension InviteParserTests {
         let invite = try XCTUnwrap(read(Self.troop))
         XCTAssertEqual(invite.method, .request)
         XCTAssertEqual(invite.summary, "Troop committee, November")
-        XCTAssertEqual(invite.organizer?.name, "Harris, J.R.")
+        XCTAssertEqual(invite.organizer?.claimedName, "Harris, J.R.")
         XCTAssertEqual(invite.organizer?.address, "jr@example.com")
         XCTAssertEqual(invite.location, "Room 4")
         XCTAssertEqual(invite.joinURL?.absoluteString, "https://teams.microsoft.com/l/meetup-join/abc123")
@@ -432,10 +432,10 @@ extension InviteParserTests {
         XCTAssertEqual(invite.uid, "troop-1")
         XCTAssertEqual(invite.attendees.count, 2)
         XCTAssertEqual(invite.attendees[0].address, "ana@example.com")
-        XCTAssertEqual(invite.attendees[0].name, "Ana Lopez")
+        XCTAssertEqual(invite.attendees[0].claimedName, "Ana Lopez")
         XCTAssertEqual(invite.attendees[0].status, .needsAction)
         XCTAssertEqual(invite.attendees[1].address, "bo@example.com")
-        XCTAssertNil(invite.attendees[1].name)
+        XCTAssertNil(invite.attendees[1].claimedName)
         XCTAssertNil(invite.attendees[1].status, "no PARTSTAT is no status")
         XCTAssertNil(invite.answer(from: nil), "an invitation is no answer")
     }
@@ -443,7 +443,7 @@ extension InviteParserTests {
     func testAnEmailParameterIsTheAddressOverMailto() throws {
         let invite = try XCTUnwrap(read(event("BEGIN:VEVENT\nUID:a\nORGANIZER;CN=Ana;EMAIL=Ana@Example.com:mailto:2_RELAY@imip.example.net\nATTENDEE;EMAIL=\"Bo@Example.com\";PARTSTAT=ACCEPTED:mailto:3_RELAY@imip.example.net\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:Cy@Example.com\nATTENDEE;email=Di@Example.com:mailto:4_RELAY@imip.example.net\nEND:VEVENT\n")))
         XCTAssertEqual(invite.organizer?.address, "ana@example.com")
-        XCTAssertEqual(invite.organizer?.name, "Ana")
+        XCTAssertEqual(invite.organizer?.claimedName, "Ana")
         XCTAssertEqual(invite.attendees.map(\.address), ["bo@example.com", "cy@example.com", "di@example.com"])
     }
 
@@ -504,7 +504,7 @@ extension InviteParserTests {
         let invite = try XCTUnwrap(read(reply))
         XCTAssertEqual(invite.uid, "")
         let answer = try XCTUnwrap(invite.answer(from: nil))
-        XCTAssertEqual(answer.name, "Ana Lopez")
+        XCTAssertEqual(answer.claimedName, "Ana Lopez")
         XCTAssertEqual(answer.status, .accepted)
         XCTAssertTrue(try XCTUnwrap(read(reply.replacingOccurrences(of: "METHOD:REPLY", with: "METHOD:CANCEL"))).isCancelled)
     }

@@ -1,4 +1,5 @@
 import XCTest
+import ZirbeTrust
 @testable import ZirbeCore
 
 final class ReplyTests: XCTestCase {
@@ -7,7 +8,7 @@ final class ReplyTests: XCTestCase {
     }
 
     private func participant(_ address: String, _ name: String? = nil) -> Participant {
-        Participant(address: address, displayName: name)
+        Participant(address: address, claimedName: name)
     }
 
     private func message(
@@ -41,7 +42,7 @@ final class ReplyTests: XCTestCase {
         // Latest message: from p, to me + q, cc r. Reply-all should drop me,
         // keep p and q on To, keep r on Cc.
         let m = message(id: "<a@x>", from: "p@x.com", to: ["me@x.com", "q@x.com"], cc: ["r@x.com"], minutes: 0)
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["p@x.com", "q@x.com"])
         XCTAssertEqual(cc.map(\.address), ["r@x.com"])
     }
@@ -49,7 +50,7 @@ final class ReplyTests: XCTestCase {
     func testReplyAllGoesToReplyToInPlaceOfTheSender() {
         var m = message(id: "<a@x>", from: "forms@site.example", to: ["me@x.com"], minutes: 0)
         m.replyTo = [participant("visitor@x.com", "Visitor")]
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["visitor@x.com"])
         XCTAssertEqual(cc, [])
     }
@@ -57,14 +58,14 @@ final class ReplyTests: XCTestCase {
     func testReplyAllIgnoresAReplyToNamingOnlyTheAccount() {
         var m = message(id: "<a@x>", from: "p@x.com", to: ["me@x.com"], minutes: 0)
         m.replyTo = [participant("ME@x.com")]
-        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["p@x.com"])
     }
 
     func testReplyAllDedupesAcrossToAndCcWithToWinning() {
         // q is on both To and Cc; it should appear once, on To.
         let m = message(id: "<a@x>", from: "p@x.com", to: ["q@x.com"], cc: ["q@x.com", "r@x.com"], minutes: 0)
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["p@x.com", "q@x.com"])
         XCTAssertEqual(cc.map(\.address), ["r@x.com"])
     }
@@ -74,7 +75,7 @@ final class ReplyTests: XCTestCase {
         // one, so reply-all falls back to addressing the account, the way email
         // lets you reply to a note to self.
         let m = message(id: "<a@x>", from: "me@x.com", to: ["me@x.com"], minutes: 0)
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account())
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["me@x.com"])
         XCTAssertTrue(cc.isEmpty)
     }
@@ -84,7 +85,7 @@ final class ReplyTests: XCTestCase {
         // reply should follow the latest, not re-add the dropped person.
         let first = message(id: "<a@x>", from: "p@x.com", to: ["me@x.com", "q@x.com"], cc: ["r@x.com"], minutes: 0)
         let latest = message(id: "<b@x>", from: "p@x.com", to: ["me@x.com"], references: ["<a@x>"], minutes: 1)
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([first, latest]), as: account())
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread([first, latest]), as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["p@x.com"])
         XCTAssertTrue(cc.isEmpty)
     }

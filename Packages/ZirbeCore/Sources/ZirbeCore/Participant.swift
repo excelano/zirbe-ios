@@ -6,32 +6,36 @@
 
 import Foundation
 
-/// One participant in a conversation: an email address and an optional display
-/// name. Identity is the lowercased address, so the same person is one member
-/// no matter how their name is capitalized or formatted across messages.
+/// One participant in a conversation: an email address and the name its header
+/// gave, if any. Identity is the lowercased address, so the same person is one
+/// member no matter how their name is capitalized or formatted across messages.
+/// The header's name is what the sender claims and is never shown as who the
+/// person is; `shown(in:)` names a person.
 public struct Participant: Sendable, Hashable, Codable, Identifiable {
     /// The address, lowercased for stable identity. Email addresses are treated
     /// case-insensitively in practice, which is what users expect.
     public var address: String
-    /// The human name, if the header carried one. Never lowercased.
-    public var displayName: String?
+    /// The name the header gave, never lowercased: what the sender claims for a
+    /// received message, and what Zirbe writes for an outgoing one.
+    public var claimedName: String?
 
-    public init(address: String, displayName: String? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case address
+        case claimedName = "displayName"
+    }
+
+    public init(address: String, claimedName: String? = nil) {
         self.address = address.lowercased()
-        let trimmed = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.displayName = (trimmed?.isEmpty == false) ? trimmed : nil
+        let trimmed = claimedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.claimedName = (trimmed?.isEmpty == false) ? trimmed : nil
     }
 
     public var id: String { address }
 
-    /// What to show in the UI: the display name when we have one, else the
-    /// bare address.
-    public var label: String { displayName ?? address }
-
-    /// The RFC 5322 address rendering: `Name <addr>` when a display name is
-    /// present, else the bare address. Used in quote attributions and the
-    /// compose recipient fields.
+    /// The RFC 5322 address rendering: `Name <addr>` when a name is present, else
+    /// the bare address. Used in quote attributions and the compose recipient
+    /// fields, on participants already named by `named(by:)` or by the user.
     public var addressLabel: String {
-        displayName.map { "\($0) <\(address)>" } ?? address
+        claimedName.map { "\($0) <\(address)>" } ?? address
     }
 }

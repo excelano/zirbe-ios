@@ -190,6 +190,7 @@ public final class AppSession {
         model.onListReloaded = { [weak self] in
             self?.rejudge()
         }
+        model.trust = trust
         return model
     }
 
@@ -284,6 +285,7 @@ public final class AppSession {
             }
             for model in demoModels {
                 model.onListReloaded = { [weak self] in self?.rejudge() }
+                model.trust = trust
             }
             store = demoStore
             models = demoModels

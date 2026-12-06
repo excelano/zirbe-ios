@@ -321,7 +321,7 @@ public enum InviteParser {
         var address = email.isEmpty ? line.value.trimmingCharacters(in: .whitespaces) : email
         if address.prefix(7).lowercased() == "mailto:" { address = String(address.dropFirst(7)) }
         return Invite.Attendee(
-            name: line.params["CN"],
+            claimedName: line.params["CN"],
             address: address.trimmingCharacters(in: .whitespaces),
             status: line.params["PARTSTAT"].map(Invite.ParticipationStatus.init(raw:))
         )

@@ -18,14 +18,30 @@ public enum ReplyBuilder {
     /// own addresses, those addresses take the sender's place. The account's own address is removed from both (you don't
     /// reply to yourself), and no address appears twice, with To winning over Cc.
     /// In a mailing list's conversation the reply goes to the list's posting
-    /// address instead. Returns empty lists for an empty thread.
+    /// address instead. Returns empty lists for an empty thread. Each recipient is
+    /// written with the name `names` shows for it, or the account's name for the
+    /// account's own addresses, never the name its header claimed.
     public static func replyAllRecipients(
+        to thread: Thread,
+        as account: Account,
+        names: Trust
+    ) -> (to: [Participant], cc: [Participant]) {
+        let (to, cc) = recipients(to: thread, as: account)
+        let named = { (person: Participant) in
+            account.owns(person.address)
+                ? Participant(address: person.address, claimedName: account.displayName)
+                : person.named(by: names)
+        }
+        return (to.map(named), cc.map(named))
+    }
+
+    static func recipients(
         to thread: Thread,
         as account: Account
     ) -> (to: [Participant], cc: [Participant]) {
         guard let latest = thread.messages.last else { return ([], []) }
         if let list = thread.mailingList, let post = list.post {
-            return ([Participant(address: post, displayName: list.name)], [])
+            return ([Participant(address: post)], [])
         }
         var placed = account.ownAddresses
 
@@ -44,7 +60,7 @@ public enum ReplyBuilder {
         // so dropping yourself left nobody. Email lets you write to yourself, so
         // address the reply back to you rather than to no one.
         if to.isEmpty && cc.isEmpty {
-            return ([account.selfParticipant], [])
+            return ([account.me], [])
         }
         return (to, cc)
     }

@@ -33,7 +33,7 @@ final class InviteFixtureTests: XCTestCase {
         XCTAssertEqual(invite.start, .at(instant(2026, 9, 8, 11, 30)), "Central Standard Time resolves to America/Chicago")
         XCTAssertEqual(invite.end, .at(instant(2026, 9, 8, 12, 45)))
         XCTAssertEqual(invite.timeZoneID, "America/Chicago")
-        XCTAssertEqual(invite.organizer?.label, "Person 1")
+        XCTAssertEqual(invite.organizer?.claimedName, "Person 1")
         XCTAssertEqual(invite.attendees.count, 1)
         XCTAssertEqual(invite.attendees.first?.status, .needsAction)
         XCTAssertNil(invite.joinURL, "an empty X-MICROSOFT-SKYPETEAMSMEETINGURL is no link")

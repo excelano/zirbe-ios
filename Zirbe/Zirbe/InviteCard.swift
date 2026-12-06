@@ -13,6 +13,7 @@ struct InviteCard: View {
     let details: Binding<Bool>?
     let onAddToCalendar: () -> Void
 
+    @Environment(TrustCenter.self) private var trust
     @State private var openingFile = false
 
     var body: some View {
@@ -52,7 +53,8 @@ struct InviteCard: View {
                     .foregroundStyle(muted)
             }
             if let organizer = invite.organizer {
-                Text(relayedBy.map { "From \(organizer.label) via \($0)" } ?? "From \(organizer.label)")
+                let name = organizer.shown(in: trust)
+                Text(relayedBy.map { "From \(name) via \($0)" } ?? "From \(name)")
                     .font(.subheadline)
                     .foregroundStyle(muted)
             }

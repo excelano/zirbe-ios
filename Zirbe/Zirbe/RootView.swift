@@ -74,6 +74,7 @@ struct RootView: View {
             }
         }
         .environment(session.trustLists)
+        .environment(session.trust)
         .task { await session.restore() }
         .task {
             if session.trust.book !== book {

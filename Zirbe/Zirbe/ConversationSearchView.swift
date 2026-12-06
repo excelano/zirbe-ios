@@ -119,13 +119,14 @@ struct ConversationSearchPanel: View {
 /// one-line snippet with the matched span emphasized.
 private struct ConversationSearchResultRow: View {
     let hit: ConversationSearch.Hit
+    @Environment(TrustCenter.self) private var trust
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             SenderAvatar(participant: hit.sender, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(hit.sender.label)
+                    Text(hit.sender.address.isEmpty ? "Unknown" : hit.sender.shown(in: trust))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     Spacer()

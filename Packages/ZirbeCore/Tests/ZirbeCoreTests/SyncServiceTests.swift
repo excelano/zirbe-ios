@@ -9,6 +9,7 @@
 // the store holds afterward.
 
 import XCTest
+import ZirbeTrust
 import ZirbeMail
 @testable import ZirbeCore
 
@@ -333,7 +334,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(summaries.map(\.subject), ["Note to self"])
         let thread = try await sync.loadConversation(id: try XCTUnwrap(summaries.first?.id), login: login)
         XCTAssertEqual(thread?.messages.map(\.subject), ["Note to self"])
-        XCTAssertEqual(thread?.messages.map(\.from?.displayName), ["Me"])
+        XCTAssertEqual(thread?.messages.map(\.from?.claimedName), ["Me"])
         XCTAssertEqual(thread?.messages.map(\.bodyText), ["Remember the milk"])
         let facts = try await store.trustFacts(accountID: account.id)
         XCTAssertEqual(facts.flatMap(\.messages).map(\.inSent), [true])
@@ -495,7 +496,7 @@ final class SyncServiceTests: XCTestCase {
         let uid = await server.add(incoming("Lunch", id: "<ask@x>"))
         try await sync.syncInbox(login: login)
         let reply = OutgoingDraft(
-            from: account.selfParticipant,
+            from: account.me,
             to: [Participant(address: "pat@x.com")],
             subject: "Re: Lunch",
             body: "Noon works.",
@@ -689,7 +690,7 @@ final class SyncServiceTests: XCTestCase {
         let loaded = try await sync.loadConversation(id: id, login: login)
         let thread = try XCTUnwrap(loaded)
 
-        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread, as: account)
+        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread, as: account, names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["visitor@x.com"])
     }
 

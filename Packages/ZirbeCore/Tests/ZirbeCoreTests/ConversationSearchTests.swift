@@ -8,7 +8,7 @@ final class ConversationSearchTests: XCTestCase {
     private func message(_ id: String, from name: String, body: String, at seconds: TimeInterval = 0) -> Message {
         Message(
             messageID: id,
-            from: Participant(address: "\(name.lowercased())@x.com", displayName: name),
+            from: Participant(address: "\(name.lowercased())@x.com", claimedName: name),
             date: Date(timeIntervalSince1970: seconds),
             bodyText: body
         )
@@ -48,7 +48,7 @@ final class ConversationSearchTests: XCTestCase {
     func testResultCarriesSenderAndDate() {
         let messages = [message("<1@x>", from: "Pat", body: "the budget", at: 100)]
         let hit = ConversationSearch.hits(for: "budget", in: MessageStack.rows(messages, ownedBy: ["me@x.com"]))[0]
-        XCTAssertEqual(hit.sender.label, "Pat")
+        XCTAssertEqual(hit.sender.claimedName, "Pat")
         XCTAssertEqual(hit.date, Date(timeIntervalSince1970: 100))
     }
 

@@ -80,7 +80,7 @@ struct ContactPicker: UIViewControllerRepresentable {
         }
 
         private static func token(name: String?, email: String) -> String {
-            AddressParser.written(Participant(address: email, displayName: name))
+            AddressParser.written(Participant(address: email, claimedName: name))
         }
     }
 }

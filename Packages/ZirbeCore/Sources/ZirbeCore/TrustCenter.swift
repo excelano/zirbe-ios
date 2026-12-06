@@ -91,6 +91,18 @@ public final class TrustCenter {
         trust.shown(address)
     }
 
+    public var shownNames: [(address: String, name: String)] {
+        let named = lists.lists.knownSenders.filter { $0.name != nil }.map(\.entry)
+            + book.people.map(\.address)
+            + accounts.flatMap { [$0.emailAddress] + $0.aliases }
+        var seen: Set<String> = []
+        return named.compactMap { address in
+            let address = address.trimmingCharacters(in: .whitespaces).lowercased()
+            guard seen.insert(address).inserted, let name = trust.shown(address) else { return nil }
+            return (address: address, name: name)
+        }
+    }
+
     public func warningsFor(entry: String) -> [SenderWarning] {
         judgment.warnings(forEntry: entry)
     }

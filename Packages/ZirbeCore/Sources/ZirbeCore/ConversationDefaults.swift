@@ -9,6 +9,7 @@
 // way Messages titles a chat by who it's with rather than by an empty subject.
 
 import Foundation
+import ZirbeTrust
 
 public enum ConversationDefaults {
     /// The Subject sent for a conversation the user didn't name. Neutral on
@@ -23,7 +24,8 @@ public enum ConversationDefaults {
     public static func displayTitle(
         subject: String,
         participants: [Participant],
-        ownAddresses: Set<String>
+        ownAddresses: Set<String>,
+        names: Trust
     ) -> String {
         let trimmed = subject.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty && trimmed != unnamedSubject { return trimmed }
@@ -31,7 +33,7 @@ public enum ConversationDefaults {
         let others = participants
             .filter { !ownAddresses.contains($0.address) }
             .prefix(3)
-            .map(\.label)
+            .map { $0.shown(by: names) }
         guard !others.isEmpty else { return unnamedSubject }
         return "\(unnamedSubject) with \(others.joined(separator: ", "))"
     }

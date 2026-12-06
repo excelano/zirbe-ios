@@ -119,7 +119,7 @@ final class QuotedTextTests: XCTestCase {
 
     func testQuoteTrailerHasAttributionAndPrefixedBody() {
         let m = message(
-            from: Participant(address: "david@x.com", displayName: "David Anderson"),
+            from: Participant(address: "david@x.com", claimedName: "David Anderson"),
             date: Date(timeIntervalSince1970: 0),
             body: "first\n\nthird"
         )
@@ -141,7 +141,7 @@ final class QuotedTextTests: XCTestCase {
 
     func testReplyBodyPlacesUserTextAboveTrailer() {
         let m = message(
-            from: Participant(address: "p@x.com", displayName: "Pat"),
+            from: Participant(address: "p@x.com", claimedName: "Pat"),
             date: Date(timeIntervalSince1970: 0),
             body: "question?"
         )

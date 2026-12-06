@@ -8,6 +8,7 @@
 // mark in MailStore), this shapes them, the notifier delivers them.
 
 import Foundation
+import ZirbeTrust
 
 /// One newly arrived inbox message, in the minimal shape a notification needs:
 /// who it's from, what it's about, and which conversation to open on a tap. Built
@@ -18,9 +19,9 @@ public struct NewMailItem: Sendable, Equatable {
     /// The conversation to open when the notification is tapped. Nil only for the
     /// rare message that never landed in a thread.
     public let threadID: String?
-    /// The sender's display name, when the header carried one.
+    /// The name the sender's header claims, shown only when there is no address.
     public let senderName: String?
-    /// The sender's address, the fallback label when there's no display name.
+    /// The sender's address, which the banner names the sender by.
     public let senderAddress: String?
     public let subject: String?
     /// What the message is, for the notification rules.
@@ -80,23 +81,24 @@ public enum NewMailNotification {
     /// Decide what to post for the `arrivals` that pass `rules`. None yields
     /// `.none`; up to `cap` of them each get their own banner; more collapse to a
     /// `.summary`.
-    public static func plan(for arrivals: [NewMailItem], rules: NotificationRules = NotificationRules(), cap: Int = defaultCap) -> Plan {
+    public static func plan(for arrivals: [NewMailItem], rules: NotificationRules = NotificationRules(), cap: Int = defaultCap, names: Trust) -> Plan {
         let items = arrivals.filter(rules.notifies)
         guard !items.isEmpty else { return .none }
         guard items.count <= cap else { return .summary(count: items.count) }
         return .items(items.map { item in
-            Pending(accountID: item.accountID, threadID: item.threadID, title: senderLabel(item), body: bodyLine(item))
+            Pending(accountID: item.accountID, threadID: item.threadID, title: senderLabel(item, names: names), body: bodyLine(item))
         })
     }
 
-    /// The banner title: the sender's name, then their address, then a neutral
+    /// The banner title: the name shown for the sender's address, else the
+    /// address; with no address, the name the message gives, then a neutral
     /// stand-in for the rare message with no usable sender.
-    private static func senderLabel(_ item: NewMailItem) -> String {
+    private static func senderLabel(_ item: NewMailItem, names: Trust) -> String {
+        if let address = item.senderAddress, !address.isEmpty {
+            return Participant(address: address).shown(by: names)
+        }
         if let name = item.senderName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name
-        }
-        if let address = item.senderAddress, !address.isEmpty {
-            return address
         }
         return "New message"
     }

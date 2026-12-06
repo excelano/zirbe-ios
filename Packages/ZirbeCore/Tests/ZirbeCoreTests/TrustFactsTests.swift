@@ -51,7 +51,7 @@ final class TrustFactsTests: XCTestCase {
     private func forgedThenReplied(inSent: Bool) async throws -> [TrustConversation] {
         let forged = message(
             "<forged@x>", uid: 1,
-            from: Participant(address: "me@example.com", displayName: "DocuSign"),
+            from: Participant(address: "me@example.com", claimedName: "DocuSign"),
             to: ["cy@stranger.example"], subject: "Please sign", minutes: 2
         )
         try await store.save([forged], accountID: account.id, mailboxName: "INBOX")
@@ -87,11 +87,11 @@ final class TrustFactsTests: XCTestCase {
 
     private func sentAndForged() -> (sent: Message, forged: Message) {
         let sent = message(
-            "<mine@x>", uid: 7, from: Participant(address: "me@example.com", displayName: "Me"),
+            "<mine@x>", uid: 7, from: Participant(address: "me@example.com", claimedName: "Me"),
             to: ["ana@friends.example"], subject: "Lunch", minutes: 1
         )
         let forged = message(
-            "<mine@x>", uid: 3, from: Participant(address: "me@example.com", displayName: "DocuSign"),
+            "<mine@x>", uid: 3, from: Participant(address: "me@example.com", claimedName: "DocuSign"),
             to: ["me@example.com"], subject: "Please sign", minutes: 1
         )
         return (sent, forged)
@@ -169,7 +169,7 @@ final class TrustFactsTests: XCTestCase {
 
     func testFactsHoldWhatTheRulesJudge() async throws {
         var listed = message(
-            "<post@x>", uid: 1, from: Participant(address: "ana@lists.example", displayName: "Ana"),
+            "<post@x>", uid: 1, from: Participant(address: "ana@lists.example", claimedName: "Ana"),
             to: ["hiking@lists.example"], subject: "Trail day", minutes: 1
         )
         listed.mailingList = MailingList(id: "hiking.lists.example", name: "Hiking Club", post: "hiking@lists.example")
@@ -180,13 +180,13 @@ final class TrustFactsTests: XCTestCase {
         )
         newsletter.isListMail = true
         var answer = message(
-            "<c@x>", uid: 3, from: Participant(address: "bo@friends.example", displayName: "Bo"),
+            "<c@x>", uid: 3, from: Participant(address: "bo@friends.example", claimedName: "Bo"),
             to: ["me@example.com"], cc: ["cy@friends.example"], subject: "Re: Plan", minutes: 3
         )
         answer.replyTo = [Participant(address: "bo@elsewhere.example")]
         answer.invite = Invite(
             uid: "meet-1", method: .request,
-            organizer: Invite.Attendee(name: "Bo", address: "bo@friends.example"),
+            organizer: Invite.Attendee(claimedName: "Bo", address: "bo@friends.example"),
             attendees: [Invite.Attendee(address: "me@example.com")]
         )
         var reaction = message(
@@ -302,15 +302,15 @@ final class TrustFactsTests: XCTestCase {
 
     func testANameThatOnlyRepeatsTheAddressIsNoName() async throws {
         let repeated = message(
-            "<p@x>", uid: 1, from: Participant(address: "paypal@gmail.com", displayName: "PayPal@Gmail.com"),
+            "<p@x>", uid: 1, from: Participant(address: "paypal@gmail.com", claimedName: "PayPal@Gmail.com"),
             to: ["me@example.com"], subject: "Receipt", minutes: 1
         )
         try await store.save([repeated], accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
         let facts = try await store.trustFacts(accountID: account.id)
         XCTAssertNil(facts.first?.messages.first?.from?.name)
-        XCTAssertNil(AddressParser.parseOne("\"PayPal@Gmail.com\" <paypal@gmail.com>")?.displayName)
-        XCTAssertEqual(AddressParser.parseOne("PayPal <paypal@gmail.com>")?.displayName, "PayPal")
+        XCTAssertNil(AddressParser.parseOne("\"PayPal@Gmail.com\" <paypal@gmail.com>")?.claimedName)
+        XCTAssertEqual(AddressParser.parseOne("PayPal <paypal@gmail.com>")?.claimedName, "PayPal")
     }
 
     func testEveryMessageIsNamedByTheRowTheWindowReadsItFrom() async throws {
@@ -350,7 +350,7 @@ final class TrustFactsTests: XCTestCase {
             let root = index - index % 5
             var held = message(
                 "<m\(index)@x>", uid: UInt32(index + 1),
-                from: Participant(address: people[index % people.count], displayName: "Person \(index % 400)"),
+                from: Participant(address: people[index % people.count], claimedName: "Person \(index % 400)"),
                 to: ["me@example.com", people[(index + 7) % people.count]],
                 cc: [people[(index + 13) % people.count]],
                 subject: index == root ? "Topic \(root)" : "Re: Topic \(root)",

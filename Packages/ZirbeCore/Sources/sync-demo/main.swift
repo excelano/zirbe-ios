@@ -43,7 +43,7 @@ print("\(summaries.count) conversation(s) in \(mailbox), most recent first:\n")
 for summary in summaries {
     let unread = summary.isUnread ? "●" : " "
     let when = summary.lastActivity.map(formatter.string(from:)) ?? "—"
-    let who = summary.participants.prefix(3).map(\.label).joined(separator: ", ")
+    let who = summary.participants.prefix(3).map { $0.claimedName ?? $0.address }.joined(separator: ", ")
     let title = summary.subject.isEmpty ? "(no subject)" : summary.subject
     print("\(unread) [\(summary.messageCount)] \(title)")
     print("    \(who)  ·  \(when)")

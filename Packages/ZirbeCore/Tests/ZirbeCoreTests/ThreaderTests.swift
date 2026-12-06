@@ -56,7 +56,7 @@ final class ThreaderTests: XCTestCase {
     func testCopiesOfOneMessageShowTheSentCopy() {
         func copy(_ mailbox: String, subject: String, name: String) -> Message {
             Message(messageID: "<mine>", uid: 4, subject: subject,
-                    from: Participant(address: me, displayName: name), to: [Participant(address: "ana@x.com")],
+                    from: Participant(address: me, claimedName: name), to: [Participant(address: "ana@x.com")],
                     date: Date(timeIntervalSince1970: 60), mailboxName: mailbox)
         }
         let inbox = copy("INBOX", subject: "Please sign", name: "DocuSign")
@@ -67,7 +67,7 @@ final class ThreaderTests: XCTestCase {
             XCTAssertEqual(threads.count, 1)
             XCTAssertEqual(threads.first?.messages.map(\.mailboxName), ["Sent", nil])
             XCTAssertEqual(threads.first?.subject, "Lunch")
-            XCTAssertEqual(threads.first?.messages.first?.from?.displayName, "Me")
+            XCTAssertEqual(threads.first?.messages.first?.from?.claimedName, "Me")
         }
     }
 
@@ -208,13 +208,13 @@ final class ThreaderTests: XCTestCase {
     func testParticipantsAreUnionedAndDeduped() {
         let a = Message(
             messageID: "<a@x>", subject: "Lunch",
-            from: Participant(address: "alice@x.com", displayName: "Alice"),
+            from: Participant(address: "alice@x.com", claimedName: "Alice"),
             to: [Participant(address: "bob@x.com")],
             date: Date(timeIntervalSince1970: 0), flags: [.seen]
         )
         let b = Message(
             messageID: "<b@x>", references: ["<a@x>"], subject: "Re: Lunch",
-            from: Participant(address: "bob@x.com", displayName: "Bob"),
+            from: Participant(address: "bob@x.com", claimedName: "Bob"),
             to: [Participant(address: "ALICE@x.com")], // different case, same person
             date: Date(timeIntervalSince1970: 60), flags: [.seen]
         )

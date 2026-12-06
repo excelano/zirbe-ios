@@ -735,22 +735,22 @@ final class MailStoreTests: XCTestCase {
 
         let budget = Message(
             messageID: "<budget@x>", subject: "Q3 Budget",
-            from: Participant(address: "fin@x.com", displayName: "Dana Finance"),
+            from: Participant(address: "fin@x.com", claimedName: "Dana Finance"),
             to: [Participant(address: "me@x.com")],
             date: Date(timeIntervalSince1970: 300), flags: [.seen],
             bodyText: "The forecast spreadsheet is attached for review."
         )
         let lunch = Message(
             messageID: "<lunch@x>", subject: "Lunch Thursday",
-            from: Participant(address: "pat@x.com", displayName: "Pat"),
+            from: Participant(address: "pat@x.com", claimedName: "Pat"),
             to: [Participant(address: "me@x.com")],
-            cc: [Participant(address: "sam@x.com", displayName: "Sam Rivera")],
+            cc: [Participant(address: "sam@x.com", claimedName: "Sam Rivera")],
             date: Date(timeIntervalSince1970: 200), flags: [.seen],
             bodyText: "Want to grab tacos?"
         )
         let invoice = Message(
             messageID: "<invoice@x>", subject: "Invoice 50% off",
-            from: Participant(address: "sales@x.com", displayName: "Acme"),
+            from: Participant(address: "sales@x.com", claimedName: "Acme"),
             to: [Participant(address: "me@x.com")],
             date: Date(timeIntervalSince1970: 100), flags: [.seen],
             bodyText: "Pay within 30 days."

@@ -2,12 +2,18 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import XCTest
+import ZirbeTrust
 import ZirbeMail
 @testable import ZirbeCore
 
 final class InviteThreadingTests: XCTestCase {
-    private let pat = Participant(address: "pat@x.com", displayName: "Pat")
-    private let sam = Participant(address: "sam@x.com", displayName: "Sam")
+    private let names = Trust(
+        lists: TrustLists(knownSenders: [KnownSender(entry: "sam@x.com", name: "Sam"), KnownSender(entry: "ana@y.net", name: "Ana")]),
+        book: [],
+        accounts: []
+    )
+    private let pat = Participant(address: "pat@x.com", claimedName: "Pat")
+    private let sam = Participant(address: "sam@x.com", claimedName: "Sam")
     private let me = Participant(address: "me@x.com")
 
     private static let noonMonday = Date(timeIntervalSince1970: 1_794_852_000)
@@ -32,7 +38,7 @@ final class InviteThreadingTests: XCTestCase {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
         let update = message("<b@x>", from: pat, minutes: 10, subject: "Updated: Lunch", invite: invite("M1", sequence: 1))
         let reply = message("<c@x>", from: sam, minutes: 20, subject: "Accepted: Lunch",
-                            invite: invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .accepted)))
+                            invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .accepted)))
         let other = message("<d@x>", from: pat, minutes: 30, subject: "Dinner", invite: invite("M2", summary: "Dinner"))
 
         let threads = Threader.thread([first, update, reply, other], ownAddresses: [me.address])
@@ -294,7 +300,7 @@ final class InviteThreadingTests: XCTestCase {
         let chat = message("<b@x>", from: me, minutes: 5, inReplyTo: "<a@x>", body: "Can we do 1pm?")
         let update = message("<c@x>", from: pat, minutes: 10, invite: invite("M1", sequence: 1, summary: "Lunch at 1"))
         let reply = message("<d@x>", from: sam, minutes: 20,
-                            invite: invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .accepted)))
+                            invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .accepted)))
         let later = message("<e@x>", from: pat, minutes: 30, inReplyTo: "<a@x>", body: "See you there")
         return Threader.thread([first, chat, update, reply, later], ownAddresses: [me.address]).first!
     }
@@ -313,7 +319,7 @@ final class InviteThreadingTests: XCTestCase {
         XCTAssertEqual(cards["mid:<c@x>"]?.updated, true)
         XCTAssertEqual(cards["mid:<d@x>"]?.title, "Lunch at 1")
 
-        let responses = thread.inviteResponses(cards: cards, account: account)
+        let responses = thread.inviteResponses(cards: cards, account: account, names: names)
         XCTAssertEqual(responses.map(\.text), ["Sam accepted Lunch at 1"])
         let grouped = InviteResponse.byPrecedingMessage(responses, visible: thread.conversationMessages)
         XCTAssertEqual(grouped.underMessage["mid:<c@x>"]?.map(\.text), ["Sam accepted Lunch at 1"], "the line hangs under the latest bubble before it")
@@ -321,13 +327,13 @@ final class InviteThreadingTests: XCTestCase {
 
     func testALoneAnswerThatStaysApartIsDrawnOnItsOwn() {
         let invitation = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
-        let ana = Participant(address: "ana@y.net", displayName: "Ana")
+        let ana = Participant(address: "ana@y.net", claimedName: "Ana")
         let answer = message("<b@x>", from: ana, minutes: 10, subject: "Accepted: Lunch",
-                             invite: invite("M1", method: .reply, replyFrom: .init(name: "Ana", address: "ana@y.net", status: .accepted)))
+                             invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Ana", address: "ana@y.net", status: .accepted)))
         let thread = Threader.thread([invitation, answer], ownAddresses: [me.address]).first { $0.id == "mid:<b@x>" }!
         XCTAssertTrue(thread.conversationMessages.isEmpty)
 
-        let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account)
+        let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account, names: names)
         let placed = InviteResponse.byPrecedingMessage(responses, visible: thread.conversationMessages)
         XCTAssertEqual(placed.alone.map(\.text), ["Ana accepted Lunch"])
         XCTAssertTrue(placed.underMessage.isEmpty)
@@ -348,20 +354,20 @@ final class InviteThreadingTests: XCTestCase {
         let mine = message("<b@x>", from: me, minutes: 10,
                            invite: invite("M1", method: .reply, summary: "Accepted: Lunch", replyFrom: .init(address: "me@x.com", status: .accepted)))
         let maybe = message("<c@x>", from: sam, minutes: 20,
-                            invite: invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .tentative)))
+                            invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .tentative)))
         let counter = message("<d@x>", from: sam, minutes: 30,
-                              invite: invite("M1", method: .counter, replyFrom: .init(name: "Sam", address: "sam@x.com", status: .tentative)))
+                              invite: invite("M1", method: .counter, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .tentative)))
         let thread = Threader.thread([first, mine, maybe, counter], ownAddresses: [me.address]).first!
-        let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account)
+        let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account, names: names)
         XCTAssertEqual(responses.map(\.text), ["You accepted Lunch", "Sam said maybe to Lunch", "Sam proposed a new time for Lunch"])
     }
 
     func testAnAnswerWithoutAStatusHasNoLineAndNoPreview() async throws {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
         let bare = message("<b@x>", from: sam, minutes: 10,
-                           invite: invite("M1", method: .reply, replyFrom: .init(name: "Sam", address: "sam@x.com")), body: "")
+                           invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com")), body: "")
         let thread = Threader.thread([first, bare], ownAddresses: [me.address]).first!
-        XCTAssertTrue(thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account).isEmpty)
+        XCTAssertTrue(thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account, names: names).isEmpty)
 
         let store = try MailStore()
         try await store.upsert(account)

@@ -22,19 +22,22 @@ public struct Invite: Sendable, Hashable, Codable {
     }
 
     public struct Attendee: Sendable, Hashable, Codable {
-        public var name: String?
+        /// The `CN` the invitation gives, which its sender claims.
+        public var claimedName: String?
         /// Lowercased, with the `mailto:` scheme stripped.
         public var address: String
         public var status: ParticipationStatus?
 
-        public init(name: String? = nil, address: String, status: ParticipationStatus? = nil) {
-            self.name = name
+        private enum CodingKeys: String, CodingKey {
+            case claimedName = "name"
+            case address, status
+        }
+
+        public init(claimedName: String? = nil, address: String, status: ParticipationStatus? = nil) {
+            self.claimedName = claimedName
             self.address = address.lowercased()
             self.status = status
         }
-
-        /// The name when there is one, else the address.
-        public var label: String { name ?? address }
     }
 
     /// `UID`: the meeting's identity across the invite, its updates, its
@@ -121,6 +124,6 @@ public struct Invite: Sendable, Hashable, Codable {
 
     /// The words search should find this invitation by.
     public var searchText: String {
-        [summary, location, organizer?.label, description].compactMap { $0 }.joined(separator: "\n")
+        [summary, location, organizer.map { $0.claimedName ?? $0.address }, description].compactMap { $0 }.joined(separator: "\n")
     }
 }

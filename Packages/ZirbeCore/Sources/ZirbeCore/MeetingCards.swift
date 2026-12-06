@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import Foundation
+import ZirbeTrust
 
 public struct MeetingCard: Sendable, Hashable {
     public enum State: Sendable, Hashable {
@@ -55,16 +56,16 @@ public enum MeetingCards {
         return cards
     }
 
-    public static func relayedSender(of message: Message) -> String? {
+    public static func relayedOrganizer(of message: Message) -> Invite.Attendee? {
         guard let invite = message.invite, !invite.isAnswer,
               let organizer = invite.organizer, let from = message.from
         else { return nil }
         let known = same(organizer.address, from.address)
             || invite.attendees.contains { same($0.address, from.address) }
-        return known ? nil : organizer.label
+        return known ? nil : organizer
     }
 
-    public static func line(for message: Message, title: String, mine: Bool) -> String? {
+    public static func line(for message: Message, title: String, mine: Bool, names: Trust) -> String? {
         guard let invite = message.invite else { return nil }
         if invite.isAnswer {
             guard let attendee = invite.answer(from: message.from?.address) else { return nil }
@@ -76,7 +77,7 @@ public enum MeetingCards {
             case .tentative: said = "said maybe to"
             default: said = "answered"
             }
-            return "\(mine ? "You" : attendee.label) \(said) \(title)"
+            return "\(mine ? "You" : attendee.shown(by: names)) \(said) \(title)"
         }
         return invite.isCancelled || invite.method == .cancel ? "Cancelled: \(title)" : title
     }

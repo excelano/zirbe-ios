@@ -1,4 +1,5 @@
 import XCTest
+import ZirbeTrust
 import ZirbeMail
 @testable import ZirbeCore
 
@@ -11,7 +12,7 @@ final class ReactionTests: XCTestCase {
     }
 
     private func participant(_ address: String, _ name: String? = nil) -> Participant {
-        Participant(address: address, displayName: name)
+        Participant(address: address, claimedName: name)
     }
 
     /// A one-message thread whose lone message is from Pat, addressed to me and
@@ -50,7 +51,7 @@ final class ReactionTests: XCTestCase {
 
     func testReactionThreadsOntoTheTargetMessage() {
         let t = thread()
-        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "👍")
+        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "👍", names: .unnamed)
         // In-Reply-To points at the reacted-to message specifically, and References
         // extends its chain, so the reaction slots beneath it in the thread.
         XCTAssertEqual(draft.inReplyTo, "<a@x>")
@@ -62,7 +63,7 @@ final class ReactionTests: XCTestCase {
 
     func testReactionRecipientsAreReplyAllLessSelf() {
         let t = thread()
-        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "❤️")
+        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "❤️", names: .unnamed)
         // Everyone on the thread but me, so a group sees the reaction.
         XCTAssertEqual(draft.to.map(\.address), ["pat@x.com"])
         XCTAssertEqual(draft.cc.map(\.address), ["cc@x.com"])
@@ -70,7 +71,7 @@ final class ReactionTests: XCTestCase {
 
     func testReactionCarriesHeaderOnWireAndEmojiOnLocalCopy() {
         let t = thread()
-        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "😂")
+        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "😂", names: .unnamed)
         // The emoji rides out as the X-Zirbe-Reaction header for a receiving Zirbe.
         XCTAssertEqual(draft.outgoingMessage.headers[MailHeader.zirbeReaction], "😂")
         // And is stamped on the optimistic local copy so the badge shows at once.
@@ -80,7 +81,7 @@ final class ReactionTests: XCTestCase {
 
     func testReactionIsAStandardReactionWithTheEmojiAsItsBody() {
         let t = thread(bodyText: "the question")
-        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "👍")
+        let draft = OutgoingDraft.reaction(to: t.messages[0], in: t, as: account(), emoji: "👍", names: .unnamed)
         // RFC 9078: the body is the emoji alone, marked as a reaction.
         XCTAssertEqual(draft.body, "👍")
         XCTAssertEqual(draft.outgoingMessage.headers[MailHeader.contentDisposition], "reaction")
@@ -184,12 +185,12 @@ final class ReactionTests: XCTestCase {
         let list = ZirbeCore.Thread(id: "list:hiking.example.org", subject: "Hiking Club", messages: [post],
                                     participants: [], lastActivity: post.date)
 
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: list, as: account())
+        let (to, cc) = ReplyBuilder.replyAllRecipients(to: list, as: account(), names: .unnamed)
         XCTAssertEqual(to.map(\.address), ["hiking@example.org"])
         XCTAssertTrue(cc.isEmpty)
         XCTAssertEqual(ReplyBuilder.replySubject(for: list), "Re: Ridge walk Saturday")
 
-        let reaction = OutgoingDraft.reaction(to: post, in: list, as: account(), emoji: "👍")
+        let reaction = OutgoingDraft.reaction(to: post, in: list, as: account(), emoji: "👍", names: .unnamed)
         XCTAssertEqual(reaction.to.map(\.address), ["pat@x.com"])
         XCTAssertTrue(reaction.cc.isEmpty)
     }

@@ -672,6 +672,7 @@ private struct ThreadRow: View {
     var account: Account?
     /// How many preview lines to show under the subject (0 hides the preview).
     @AppStorage(SettingsKeys.previewLineCount) private var previewLineCount = 2
+    @Environment(TrustCenter.self) private var trust
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -769,12 +770,13 @@ private struct ThreadRow: View {
         ConversationDefaults.displayTitle(
             subject: summary.subject,
             participants: summary.participants,
-            ownAddresses: owner?.ownAddresses ?? []
+            ownAddresses: owner?.ownAddresses ?? [],
+            names: trust.trust
         )
     }
 
     private var participantText: String {
-        let names = summary.participants.prefix(3).map(\.label)
+        let names = summary.participants.prefix(3).map { $0.shown(in: trust) }
         let base = names.isEmpty ? "—" : names.joined(separator: ", ")
         return summary.messageCount > 1 ? "\(base) · \(summary.messageCount)" : base
     }

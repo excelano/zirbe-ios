@@ -10,12 +10,14 @@
 
 import SwiftUI
 import ZirbeCore
+import ZirbeTrust
 
 struct RecipientsView: View {
     let to: [Participant]
     let cc: [Participant]
     @Binding var removedAddresses: Set<String>
     @Environment(\.dismiss) private var dismiss
+    @Environment(TrustCenter.self) private var trust
 
     var body: some View {
         NavigationStack {
@@ -45,11 +47,11 @@ struct RecipientsView: View {
         let isRemoved = removedAddresses.contains(participant.address)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(participant.label)
+                Text(participant.shown(in: trust))
                     .strikethrough(isRemoved)
                     .foregroundStyle(isRemoved ? .secondary : .primary)
-                if participant.displayName != nil {
-                    Text(participant.address)
+                if participant.shownName(in: trust) != nil {
+                    Text(Hosts.shownAddress(participant.address))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .strikethrough(isRemoved)

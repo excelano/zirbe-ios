@@ -261,7 +261,7 @@ final class MessageSnippetMigrationTests: XCTestCase {
 extension MailStoreSnippetTests {
     private func meetingMessage(from: String, invite: Invite) -> Message {
         Message(
-            messageID: "<m@x>", uid: 1, subject: "Lunch", from: Participant(address: from, displayName: from == "me@x.com" ? nil : "Ana"),
+            messageID: "<m@x>", uid: 1, subject: "Lunch", from: Participant(address: from, claimedName: from == "me@x.com" ? nil : "Ana"),
             date: Date(timeIntervalSince1970: 60), flags: [.seen], bodyText: "", invite: invite
         )
     }
@@ -276,16 +276,16 @@ extension MailStoreSnippetTests {
     }
 
     private func answer(_ method: Invite.Method, _ status: Invite.ParticipationStatus, _ address: String) -> Invite {
-        Invite(uid: "lunch@x", method: method, summary: "Lunch", attendees: [.init(name: "Ana", address: address, status: status)])
+        Invite(uid: "lunch@x", method: method, summary: "Lunch", attendees: [.init(claimedName: "Ana", address: address, status: status)])
     }
 
     func testATextLessMeetingMessagePreviewsAsItsLine() async throws {
         let own = try await preview(meetingMessage(from: "me@x.com", invite: answer(.reply, .accepted, "me@x.com")))
         XCTAssertEqual(own, "You accepted Lunch")
         let theirs = try await preview(meetingMessage(from: "ana@x.com", invite: answer(.reply, .declined, "ana@x.com")))
-        XCTAssertEqual(theirs, "Ana declined Lunch")
+        XCTAssertEqual(theirs, "ana@x.com declined Lunch")
         let counter = try await preview(meetingMessage(from: "ana@x.com", invite: answer(.counter, .tentative, "ana@x.com")))
-        XCTAssertEqual(counter, "Ana proposed a new time for Lunch")
+        XCTAssertEqual(counter, "ana@x.com proposed a new time for Lunch")
         let request = Invite(uid: "lunch@x", summary: "Lunch")
         let invited = try await preview(meetingMessage(from: "ana@x.com", invite: request))
         XCTAssertEqual(invited, "Lunch")
@@ -304,15 +304,15 @@ extension MailStoreSnippetTests {
             date: Date(timeIntervalSince1970: 60), bodyText: "", invite: Invite(uid: "lunch@x", summary: "Lunch", organizer: .init(address: "ana@x.com"), attendees: [.init(address: "ben@x.com")])
         )
         let reply = Message(
-            messageID: "<b@x>", uid: 2, subject: "Declined: Lunch", from: Participant(address: "ben@x.com", displayName: "Ben"),
+            messageID: "<b@x>", uid: 2, subject: "Declined: Lunch", from: Participant(address: "ben@x.com", claimedName: "Ben"),
             date: Date(timeIntervalSince1970: 120), bodyText: "",
             invite: Invite(uid: "lunch@x", method: .reply, summary: "Declined: Lunch", organizer: .init(address: "ana@x.com"),
-                           attendees: [.init(name: "Ben", address: "ben@x.com", status: .declined)])
+                           attendees: [.init(claimedName: "Ben", address: "ben@x.com", status: .declined)])
         )
         try await store.save([request, reply], accountID: acct.id, mailboxName: "INBOX")
         try await store.rethread(accountID: acct.id)
         let summaries = try await store.threadSummaries(accountID: acct.id)
-        XCTAssertEqual(summaries.map(\.preview), ["Ben declined Lunch"])
+        XCTAssertEqual(summaries.map(\.preview), ["ben@x.com declined Lunch"])
     }
 
     func testAHeaderResaveThatBringsAnInviteRefreshesThePreviewAndTheSearch() async throws {

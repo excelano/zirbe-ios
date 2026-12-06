@@ -57,7 +57,7 @@ struct ContactSuggestion: Identifiable, Hashable {
         AddressParser.written(participant)
     }
 
-    var participant: Participant { Participant(address: email, displayName: name.isEmpty ? nil : name) }
+    var participant: Participant { Participant(address: email, claimedName: name.isEmpty ? nil : name) }
 }
 
 /// Searches the local Contacts store by name or email for the recipient

@@ -17,6 +17,7 @@ struct ForwardView: View {
     let message: Message
     let thread: ZirbeCore.Thread
     @Environment(\.dismiss) private var dismiss
+    @Environment(TrustCenter.self) private var trust
 
     @State private var toText = ""
     @State private var ccText = ""
@@ -88,7 +89,7 @@ struct ForwardView: View {
             HStack(spacing: 6) {
                 Image(systemName: "arrowshape.turn.up.right")
                     .foregroundStyle(.secondary)
-                Text("Forwarding \(message.from?.label ?? "a message")")
+                Text("Forwarding \(message.from?.shown(in: trust) ?? "a message")")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
             }

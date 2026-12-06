@@ -15,6 +15,7 @@
 import Combine
 import UserNotifications
 import ZirbeCore
+import ZirbeTrust
 
 @MainActor
 final class NewMailNotifier: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
@@ -62,9 +63,24 @@ final class NewMailNotifier: NSObject, ObservableObject, UNUserNotificationCente
         let center = UNUserNotificationCenter.current()
         guard await center.notificationSettings().authorizationStatus == .authorized else { return }
 
-        for request in requests(for: NewMailNotification.plan(for: arrivals, rules: rules)) {
+        let plan = NewMailNotification.plan(for: arrivals, rules: rules, names: await names())
+        for request in requests(for: plan) {
             try? await center.add(request)
         }
+    }
+
+    /// The names senders are shown by: the saved lists' accepted names, then the
+    /// address book's.
+    private func names() async -> Trust {
+        let reader = ContactsReader()
+        let book = DemoMode.isActive || reader.access == .none
+            ? []
+            : await Task.detached(priority: .utility) { reader.read() }.value
+        return Trust(
+            lists: TrustListsStore(defaults: .standard).lists,
+            book: book.map { (address: $0.address, name: $0.name) },
+            accounts: []
+        )
     }
 
     /// Set the app icon badge to the `unread` inbox messages the notification

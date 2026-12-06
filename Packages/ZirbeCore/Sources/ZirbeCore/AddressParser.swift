@@ -30,7 +30,7 @@ public enum AddressParser {
             let addr = s[s.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
             let name = unquote(String(s[..<open]).trimmingCharacters(in: .whitespaces))
             if isPlausibleAddress(addr) {
-                return Participant(address: addr, displayName: isEmptyName(name, address: addr) ? nil : name)
+                return Participant(address: addr, claimedName: isEmptyName(name, address: addr) ? nil : name)
             }
         }
 
@@ -48,7 +48,7 @@ public enum AddressParser {
                 let address = s[s.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
                 let name = unquote(String(s[..<open]).trimmingCharacters(in: .whitespaces))
                 guard address.contains("@") else { return nil }
-                return Participant(address: address, displayName: name.isEmpty ? nil : name)
+                return Participant(address: address, claimedName: name.isEmpty ? nil : name)
             }
             return s.contains("@") ? Participant(address: s) : nil
         }
@@ -64,7 +64,7 @@ public enum AddressParser {
     /// A participant as typed in a recipient field: the name quoted when it
     /// holds a character that would otherwise end or change it.
     public static func written(_ participant: Participant) -> String {
-        guard let name = participant.displayName, !name.isEmpty else { return participant.address }
+        guard let name = participant.claimedName, !name.isEmpty else { return participant.address }
         if name.contains(where: { ",;\"<>()@:".contains($0) }) {
             let bare = name.filter { $0 != "\"" && $0 != "\\" }
             return "\"\(bare)\" <\(participant.address)>"

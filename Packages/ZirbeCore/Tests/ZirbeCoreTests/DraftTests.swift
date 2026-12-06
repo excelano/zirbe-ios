@@ -15,7 +15,7 @@ final class DraftTests: XCTestCase {
     }
 
     private func participant(_ address: String, _ name: String? = nil) -> Participant {
-        Participant(address: address, displayName: name)
+        Participant(address: address, claimedName: name)
     }
 
     // MARK: - The draft builder

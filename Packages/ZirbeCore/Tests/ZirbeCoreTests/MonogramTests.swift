@@ -5,42 +5,39 @@ final class MonogramTests: XCTestCase {
     // MARK: - Initials
 
     func testInitialsFromTwoWordName() {
-        XCTAssertEqual(Monogram.initials(displayName: "Pat Lee", address: "x@y.com"), "PL")
+        XCTAssertEqual(Monogram.initials(shownName: "Pat Lee", address: "x@y.com"), "PL")
     }
 
     func testInitialsUsesFirstAndLastWordOfLongName() {
-        XCTAssertEqual(Monogram.initials(displayName: "Pat Quincy Lee", address: "x@y.com"), "PL")
+        XCTAssertEqual(Monogram.initials(shownName: "Pat Quincy Lee", address: "x@y.com"), "PL")
     }
 
     func testInitialsFromSingleWordName() {
-        XCTAssertEqual(Monogram.initials(displayName: "Madonna", address: "x@y.com"), "M")
+        XCTAssertEqual(Monogram.initials(shownName: "Madonna", address: "x@y.com"), "M")
     }
 
     func testInitialsAreUppercased() {
-        XCTAssertEqual(Monogram.initials(displayName: "pat lee", address: "x@y.com"), "PL")
+        XCTAssertEqual(Monogram.initials(shownName: "pat lee", address: "x@y.com"), "PL")
     }
 
-    func testInitialsFallBackToLocalPartWhenNoName() {
-        // No display name: derive from the address, splitting the local part on
-        // its separators so "pat.lee" reads "PL".
-        XCTAssertEqual(Monogram.initials(displayName: nil, address: "pat.lee@example.com"), "PL")
+    func testAnAddressWithoutAShownNameGivesOneInitial() {
+        XCTAssertEqual(Monogram.initials(shownName: nil, address: "pat.lee@example.com"), "P")
     }
 
     func testInitialsFromSingleTokenLocalPart() {
-        XCTAssertEqual(Monogram.initials(displayName: nil, address: "pat@example.com"), "P")
+        XCTAssertEqual(Monogram.initials(shownName: nil, address: "pat@example.com"), "P")
     }
 
     func testInitialsFromUnderscoreSeparators() {
-        XCTAssertEqual(Monogram.initials(displayName: nil, address: "jay_kay@example.com"), "JK")
+        XCTAssertEqual(Monogram.initials(shownName: nil, address: "jay_kay@example.com"), "J")
     }
 
     func testInitialsEmptyWhenNoLetterOrDigit() {
-        // A name of only punctuation yields nothing, so the view shows a glyph.
-        XCTAssertEqual(Monogram.initials(displayName: "!!!", address: "...@example.com"), "")
+        XCTAssertEqual(Monogram.initials(shownName: "!!!", address: "...@..."), "")
     }
 
     func testInitialsFromDigitLocalPart() {
-        XCTAssertEqual(Monogram.initials(displayName: nil, address: "4ever@example.com"), "4")
+        XCTAssertEqual(Monogram.initials(shownName: nil, address: "4ever@example.com"), "4")
     }
 
     // MARK: - Palette index

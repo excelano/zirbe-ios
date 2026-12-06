@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import Foundation
+import ZirbeTrust
 
 public struct InviteResponse: Sendable, Hashable, Identifiable {
     /// The id of the answer message.
@@ -19,12 +20,12 @@ public struct InviteResponse: Sendable, Hashable, Identifiable {
 
     public var id: String { messageID }
 
-    public static func responses(in messages: [Message], cards: [String: MeetingCard], account: Account) -> [InviteResponse] {
+    public static func responses(in messages: [Message], cards: [String: MeetingCard], account: Account, names: Trust) -> [InviteResponse] {
         messages.compactMap { message in
             guard let invite = message.invite, let attendee = invite.answer(from: message.from?.address) else { return nil }
             let title = cards[message.id]?.title ?? invite.summary ?? ""
             let mine = message.from.map { account.owns($0.address) } ?? true
-            guard let text = MeetingCards.line(for: message, title: title, mine: mine) else { return nil }
+            guard let text = MeetingCards.line(for: message, title: title, mine: mine, names: names) else { return nil }
             return InviteResponse(messageID: message.id, attendee: attendee, date: message.date, text: text)
         }
         .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }

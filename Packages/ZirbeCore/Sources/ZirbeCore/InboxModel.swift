@@ -9,6 +9,7 @@
 import Foundation
 import Observation
 import ZirbeMail
+import ZirbeTrust
 
 /// Drives the read-only conversation UI for one account. Holds the inbox
 /// summaries the list shows and loads full conversations on demand.
@@ -54,6 +55,7 @@ public final class InboxModel {
     /// stored credential is forgotten and nothing logs in with it again.
     public var onCredentialRejected: (() -> Void)?
     public var onListReloaded: (() -> Void)?
+    @ObservationIgnored public weak var trust: TrustCenter?
 
     /// Replies whose SMTP send failed, kept so the user can retry them verbatim —
     /// same recipients, body, attachments, and Message-ID — by tapping the failed
@@ -434,7 +436,7 @@ public final class InboxModel {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         do {
-            return try await store.searchThreads(accountID: account.id, query: trimmed)
+            return try await store.searchThreads(accountID: account.id, query: trimmed, names: trust?.shownNames ?? [])
         } catch {
             errorMessage = ErrorText.readable(error)
             return []
@@ -503,7 +505,7 @@ public final class InboxModel {
             return nil
         }
 
-        var (to, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: account)
+        var (to, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: account, names: names)
         let removed = Set(removedAddresses.map { $0.lowercased() })
         to = to.filter { !removed.contains($0.address) }
         cc = cc.filter { !removed.contains($0.address) }
@@ -517,8 +519,12 @@ public final class InboxModel {
         let target = replyingToMessageID.flatMap { id in
             thread.messages.first { $0.messageID == id }
         }
-        let draft = OutgoingDraft.reply(to: thread, as: account, to: to, cc: cc, body: trimmed, attachments: attachments.map(\.outgoing), replyingTo: target, sentAt: Date())
+        let draft = OutgoingDraft.reply(to: thread, as: account, to: to, cc: cc, body: trimmed, attachments: attachments.map(\.outgoing), replyingTo: (target ?? thread.messages.last)?.named(by: names), sentAt: Date())
         return await deliverReply(draft, into: thread.id, login: login)
+    }
+
+    private var names: Trust {
+        trust?.trust ?? Trust(lists: TrustLists(), book: [], accounts: [])
     }
 
     /// Whether a failed bubble can be retried in place, i.e. its draft is still
@@ -600,7 +606,7 @@ public final class InboxModel {
             return nil
         }
         guard let target = thread.messages.first(where: { $0.messageID == targetMessageID }) else { return nil }
-        let draft = OutgoingDraft.reaction(to: target, in: thread, as: account, emoji: emoji)
+        let draft = OutgoingDraft.reaction(to: target, in: thread, as: account, emoji: emoji, names: names)
         do {
             try await sync.transmit(draft, login: login)
         } catch {
@@ -978,7 +984,7 @@ public final class InboxModel {
                 ))
             }
             let draft = OutgoingDraft.forward(
-                message: message,
+                message: message.named(by: names),
                 subject: ReplyBuilder.forwardSubject(for: thread),
                 as: account,
                 to: recipients,

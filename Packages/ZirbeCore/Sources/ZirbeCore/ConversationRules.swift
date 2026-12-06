@@ -14,7 +14,7 @@ extension Thread {
     /// header reads "Note to self" and isn't editable. True when reply-all lands
     /// on the account alone.
     public func isNoteToSelf(as account: Account) -> Bool {
-        let (to, cc) = ReplyBuilder.replyAllRecipients(to: self, as: account)
+        let (to, cc) = ReplyBuilder.recipients(to: self, as: account)
         return cc.isEmpty && to.count == 1 && to.first.map { account.owns($0.address) } == true
     }
 

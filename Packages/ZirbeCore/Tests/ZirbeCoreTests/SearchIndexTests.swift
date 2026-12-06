@@ -37,7 +37,7 @@ final class SearchIndexTests: XCTestCase {
             messageID: id,
             uid: UInt32(minutes),
             subject: subject,
-            from: Participant(address: from, displayName: fromName),
+            from: Participant(address: from, claimedName: fromName),
             to: to,
             date: Date(timeIntervalSince1970: TimeInterval(minutes * 60)),
             flags: [.seen],
@@ -147,7 +147,7 @@ final class SearchIndexTests: XCTestCase {
         try await store.save([
             msg(
                 id: "<a@x>", subject: "Lunch", from: "p@x.com",
-                to: [Participant(address: "sam@x.com", displayName: "Sam Rivera")], minutes: 1
+                to: [Participant(address: "sam@x.com", claimedName: "Sam Rivera")], minutes: 1
             ),
         ], accountID: acct.id, mailboxName: "INBOX")
         try await store.rethread(accountID: acct.id)

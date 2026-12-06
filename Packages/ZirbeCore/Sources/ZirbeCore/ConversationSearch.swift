@@ -63,7 +63,7 @@ public enum ConversationSearch {
         let (snippet, start, length) = snippet(of: text, around: range, radius: contextRadius)
         return Hit(
             messageID: message.id,
-            sender: message.from ?? Participant(address: "", displayName: "Unknown"),
+            sender: message.from ?? Participant(address: ""),
             date: message.date,
             snippet: snippet,
             highlightStart: start,

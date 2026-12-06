@@ -67,10 +67,10 @@ public struct Account: Sendable, Hashable, Identifiable, Codable {
         return trimmed.isEmpty ? emailAddress : trimmed
     }
 
-    /// This account as a conversation participant, the sender of anything Zirbe
-    /// sends from it. The display name carries through to the `From` header.
-    public var selfParticipant: Participant {
-        Participant(address: emailAddress, displayName: displayName)
+    /// This account as a conversation participant, named by the name configured
+    /// for the account: the sender of anything Zirbe sends from it.
+    public var me: Participant {
+        Participant(address: emailAddress, claimedName: displayName)
     }
 }
 

@@ -81,6 +81,7 @@ struct ConversationView: View {
     /// The conversation's notification override, seeded from the summary like `isFlagged`.
     @State private var alert = ConversationAlert.default
     @Environment(TrustListsStore.self) private var trustLists
+    @Environment(TrustCenter.self) private var trust
     @State private var isLoading = true
     @State private var isFetchingBodies = false
     /// Whether the find-in-conversation panel is up. The panel overlays the
@@ -186,14 +187,14 @@ struct ConversationView: View {
                 // Find works over the chat of bubbles, so leave any open Web View
                 // first; the tapped result lands on a bubble.
                 onFind: { activeWeb = nil; isSearching = true },
-                blockSenderLabel: blockableSender?.label,
+                blockSenderLabel: blockableSender?.shown(in: trust),
                 onBlock: { pendingBlock = blockableSender },
                 alert: alert,
                 onSetAlert: { newAlert in
                     alert = newAlert
                     Task { await model.setAlert(threadID: summary.id, alert: newAlert) }
                 },
-                notifyLabel: blockableSender?.label,
+                notifyLabel: blockableSender?.shown(in: trust),
                 notifiesAboutSender: blockableSender.map { trustLists.lists.isFavoriteEntry($0.address) } ?? false,
                 onToggleNotifyAboutSender: {
                     guard let address = blockableSender?.address else { return }
@@ -271,7 +272,7 @@ struct ConversationView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showRecipients) {
             if let thread {
-                let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: model.account)
+                let (to, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: model.account, names: trust.trust)
                 RecipientsView(to: to, cc: cc, removedAddresses: $removedAddresses)
             }
         }
@@ -319,7 +320,7 @@ struct ConversationView: View {
             }
         }
         .confirmationDialog(
-            pendingBlock.map { "Block \($0.label)?" } ?? "Block Sender?",
+            pendingBlock.map { "Block \($0.shown(in: trust))?" } ?? "Block Sender?",
             isPresented: Binding(get: { pendingBlock != nil }, set: { if !$0 { pendingBlock = nil } }),
             titleVisibility: .visible,
             presenting: pendingBlock
@@ -393,7 +394,8 @@ struct ConversationView: View {
         ConversationDefaults.displayTitle(
             subject: summary.subject,
             participants: summary.participants,
-            ownAddresses: model.account.ownAddresses
+            ownAddresses: model.account.ownAddresses,
+            names: trust.trust
         )
     }
 
@@ -452,7 +454,7 @@ struct ConversationView: View {
             return visible.isEmpty ? nil : (message.id, visible)
         })
         inviteResponses = InviteResponse.byPrecedingMessage(
-            newValue.inviteResponses(cards: cards, account: model.account),
+            newValue.inviteResponses(cards: cards, account: model.account, names: trust.trust),
             visible: messages
         )
     }
@@ -741,12 +743,12 @@ struct ConversationView: View {
 
     /// The reply-all recipients with the user's removals applied, for the header.
     private func activeTo(in thread: ZirbeCore.Thread) -> [Participant] {
-        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread, as: model.account)
+        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread, as: model.account, names: trust.trust)
         return to.filter { !removedAddresses.contains($0.address) }
     }
 
     private func activeCc(in thread: ZirbeCore.Thread) -> [Participant] {
-        let (_, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: model.account)
+        let (_, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: model.account, names: trust.trust)
         return cc.filter { !removedAddresses.contains($0.address) }
     }
 
@@ -1076,6 +1078,7 @@ private struct RecipientHeader: View {
     let cc: [Participant]
     let isNoteToSelf: Bool
     let onTap: () -> Void
+    @Environment(TrustCenter.self) private var trust
 
     var body: some View {
         if isNoteToSelf {
@@ -1113,7 +1116,7 @@ private struct RecipientHeader: View {
         if isNoteToSelf { return "Note to self" }
         let everyone = to + cc
         guard !everyone.isEmpty else { return "No recipients" }
-        let names = everyone.prefix(2).map(\.label).joined(separator: ", ")
+        let names = everyone.prefix(2).map { $0.shown(in: trust) }.joined(separator: ", ")
         let extra = everyone.count - min(2, everyone.count)
         return extra > 0 ? "To: \(names) +\(extra)" : "To: \(names)"
     }
@@ -1136,6 +1139,7 @@ private struct DaySeparatorView: View {
 
 private struct ParticipantChangeLine: View {
     let delta: ParticipantChange.Delta
+    @Environment(TrustCenter.self) private var trust
 
     var body: some View {
         Text(text)
@@ -1157,7 +1161,7 @@ private struct ParticipantChangeLine: View {
     }
 
     private func names(_ people: [Participant]) -> String {
-        people.map(\.label).joined(separator: ", ")
+        people.map { $0.shown(in: trust) }.joined(separator: ", ")
     }
 }
 
@@ -1360,6 +1364,7 @@ private struct ReplyArea: View {
 private struct ReplyTargetChip: View {
     let message: Message
     let onClear: () -> Void
+    @Environment(TrustCenter.self) private var trust
 
     var body: some View {
         HStack(spacing: 8) {
@@ -1367,7 +1372,7 @@ private struct ReplyTargetChip: View {
                 .font(.caption)
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Replying to \(message.from?.label ?? "the sender")")
+                Text("Replying to \(message.from?.shown(in: trust) ?? "the sender")")
                     .font(.caption.weight(.semibold))
                 if !snippet.isEmpty {
                     Text(snippet)
@@ -1399,6 +1404,7 @@ private struct ReplyTargetChip: View {
 /// history is folded behind a "Show quoted text" control so the reply reads
 /// first, with the original one tap away.
 private struct MessageBubble: View {
+    @Environment(TrustCenter.self) private var trust
     let model: InboxModel
     let message: Message
     let card: MeetingCard?
@@ -1613,7 +1619,7 @@ private struct MessageBubble: View {
                 InviteCard(
                     invite: invite,
                     card: card,
-                    relayedBy: relayedOrganizer == nil ? nil : message.from?.address,
+                    relayedBy: relayedOrganizer == nil ? nil : message.from.map { Hosts.shownAddress($0.address) },
                     mainAddress: selfAddress,
                     isOwn: isOwn,
                     details: hasDetails ? $showsDetails : nil
@@ -1749,7 +1755,7 @@ private struct MessageBubble: View {
             .presentationCompactAdaptation(.popover)
         }
         .sheet(item: $addingToCalendar) { item in
-            CalendarEventEditor(invite: item.invite, title: item.title)
+            CalendarEventEditor(invite: item.invite, title: item.title, organizer: item.invite.organizer?.shown(in: trust))
                 .ignoresSafeArea()
         }
         // Swipe the bubble right to reply to it: it slides under the finger,
@@ -1843,11 +1849,11 @@ private struct MessageBubble: View {
         !(folded?.visible.isEmpty ?? true)
     }
 
-    private var relayedOrganizer: String? { MeetingCards.relayedSender(of: message) }
+    private var relayedOrganizer: Invite.Attendee? { MeetingCards.relayedOrganizer(of: message) }
 
     private var senderName: String? {
         guard let from = message.from else { return nil }
-        return relayedOrganizer.map { "\($0) via \(from.address)" } ?? from.label
+        return relayedOrganizer.map { "\($0.shown(in: trust)) via \(Hosts.shownAddress(from.address))" } ?? from.shown(in: trust)
     }
 
     private var hasDetails: Bool { folded != nil || message.hasHTML }

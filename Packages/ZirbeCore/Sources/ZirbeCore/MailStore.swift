@@ -74,7 +74,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.referenceIDs = message.references
         self.subject = message.subject
         self.fromAddress = message.from?.address
-        self.fromName = message.from?.displayName
+        self.fromName = message.from?.claimedName
         self.toParticipants = message.to
         self.ccParticipants = message.cc
         self.date = message.date
@@ -137,7 +137,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             inReplyTo: inReplyTo,
             references: referenceIDs,
             subject: subject,
-            from: fromAddress.map { Participant(address: $0, displayName: fromName) },
+            from: fromAddress.map { Participant(address: $0, claimedName: fromName) },
             replyTo: replyTo ?? [],
             to: toParticipants,
             cc: ccParticipants,
@@ -277,7 +277,7 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
             inReplyTo: inReplyTo,
             references: referenceIDs,
             subject: subject,
-            from: fromAddress.map { Participant(address: $0, displayName: fromName) },
+            from: fromAddress.map { Participant(address: $0, claimedName: fromName) },
             to: toParticipants,
             cc: ccParticipants,
             date: date,
@@ -411,7 +411,7 @@ enum SearchIndex {
     /// keys they are stored under.
     static func participantText(to: [Participant], cc: [Participant]) -> String {
         (to + cc)
-            .flatMap { [$0.displayName, $0.address].compactMap { $0 } }
+            .flatMap { [$0.claimedName, $0.address].compactMap { $0 } }
             .joined(separator: " ")
     }
 
@@ -506,20 +506,53 @@ enum SearchIndex {
     /// Each word is quoted, so punctuation in an address or a subject can't be read
     /// as query syntax, and prefix-matched, so results narrow as they keep typing
     /// rather than appearing only once a word is finished. Words are ANDed: more
-    /// typing means fewer hits, which is what a search box should do.
+    /// typing means fewer hits, which is what a search box should do. A word that
+    /// starts a word of a name in `names` also matches mail from or to that
+    /// name's address, so a person is found by the name shown for them as well as
+    /// by the name their mail claims, which the index holds.
     ///
     /// This is where search stops being a substring match. `LIKE '%udge%'` found
     /// "budget"; a term index matches whole words and the starts of words, so
     /// "budge" finds it and "udget" no longer does. Terms with nothing alphanumeric
     /// in them are dropped, since they tokenize to nothing and FTS5 rejects an
     /// empty prefix. Returns nil when nothing searchable is left.
-    static func matchExpression(for query: String) -> String? {
+    static func matchExpression(for query: String, names: [(address: String, name: String)] = []) -> String? {
         let terms = query
             .split(whereSeparator: \.isWhitespace)
             .filter { $0.contains(where: { $0.isLetter || $0.isNumber }) }
-            .map { $0.replacingOccurrences(of: "\"", with: "\"\"") }
+            .map(String.init)
         guard !terms.isEmpty else { return nil }
-        return terms.map { "\"\($0)\"*" }.joined(separator: " AND ")
+        return terms.map { term in
+            let typed = "\(quoted(term))*"
+            var addresses: [String] = []
+            for named in names where startsAWord(of: named.name, with: term) && !addresses.contains(named.address) {
+                addresses.append(named.address)
+            }
+            guard !addresses.isEmpty else { return typed }
+            let people = addresses.map { "{sender participants} : \(quoted($0))" }
+            return "(" + ([typed] + people).joined(separator: " OR ") + ")"
+        }
+        .joined(separator: " AND ")
+    }
+
+    private static func quoted(_ text: String) -> String {
+        "\"\(text.replacingOccurrences(of: "\"", with: "\"\""))\""
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    static func startsAWord(of name: String, with term: String) -> Bool {
+        let typed = words(term)
+        let held = words(name)
+        guard let last = typed.last, held.count >= typed.count else { return false }
+        return (0...(held.count - typed.count)).contains { start in
+            zip(typed.dropLast(), held[start...]).allSatisfy { $0 == $1 }
+                && held[start + typed.count - 1].hasPrefix(last)
+        }
     }
 }
 
@@ -1314,7 +1347,8 @@ public final class MailStore: @unchecked Sendable {
                     snippetByMessage[source.id] ?? MeetingCards.line(
                         for: source,
                         title: MeetingCards.title(of: source, in: thread.messages),
-                        mine: source.from.map { account?.owns($0.address) ?? false } ?? true
+                        mine: source.from.map { account?.owns($0.address) ?? false } ?? true,
+                        names: Trust(lists: TrustLists(), book: [], accounts: [])
                     )
                 }
                 try ThreadRow(thread, accountID: accountID, snippet: snippet).insert(db)
@@ -1620,16 +1654,17 @@ public final class MailStore: @unchecked Sendable {
     /// Local-only over the store, so it is instant and works offline.
     ///
     /// A thread matches when any of its messages matches every word of `query` —
-    /// in its subject, its sender (name or address), its recipients, or its cached
-    /// body text. Matching is case- and diacritic-insensitive, and each word
-    /// matches from the start, so "budge" finds "budget" while a search resumed
-    /// mid-word does not. Subject and participants are always searchable; body text
+    /// in its subject, its sender (the name it claims, the name `names` shows
+    /// for its address, or the address), its recipients, or its cached body
+    /// text. Matching is case- and diacritic-insensitive, and each word matches
+    /// from the start, so "budge" finds "budget" while a search resumed mid-word
+    /// does not. Subject and participants are always searchable; body text
     /// only once it has been fetched (it caches when a conversation is opened, and
     /// each thread's newest message is backfilled for the inbox preview), so body
     /// matches are best-effort over what has been downloaded. A query with no
     /// letters or digits in it returns nothing.
-    public func searchThreads(accountID: String, query: String) async throws -> [ThreadSummary] {
-        guard let match = SearchIndex.matchExpression(for: query) else { return [] }
+    public func searchThreads(accountID: String, query: String, names: [(address: String, name: String)] = []) async throws -> [ThreadSummary] {
+        guard let match = SearchIndex.matchExpression(for: query, names: names) else { return [] }
         return try await database.read { db in
             // The index finds the matching messages; the join carries them to their
             // threads and scopes the result to this account. Results stay ordered by

@@ -2,9 +2,10 @@
 // Built with AI assistance (Claude, Anthropic)
 //
 // The avatar beside an incoming bubble: the sender's photo from the on-device
-// address book when there is one, otherwise a colored circle with their
-// initials. The lookup is local and display-only, nothing leaves the device,
-// and a denied Contacts permission degrades silently to the monogram.
+// address book when there is one, otherwise a colored circle with the initials
+// of the name shown for them. The lookup is local and display-only, nothing
+// leaves the device, and a denied Contacts permission degrades silently to the
+// monogram.
 
 import SwiftUI
 import Contacts
@@ -18,6 +19,7 @@ struct SenderAvatar: View {
     let participant: Participant
     var size: CGFloat = 30
 
+    @Environment(TrustCenter.self) private var trust
     @State private var photo: UIImage?
 
     init(participant: Participant, size: CGFloat = 30) {
@@ -51,7 +53,7 @@ struct SenderAvatar: View {
 
     @ViewBuilder
     private var monogram: some View {
-        let initials = Monogram.initials(displayName: participant.displayName, address: participant.address)
+        let initials = Monogram.initials(shownName: participant.shownName(in: trust), address: participant.address)
         if initials.isEmpty {
             Image(systemName: "person.fill")
                 .font(.system(size: size * 0.5))

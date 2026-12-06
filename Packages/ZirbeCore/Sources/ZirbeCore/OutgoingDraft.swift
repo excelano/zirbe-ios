@@ -12,6 +12,7 @@
 // can't double it.
 
 import Foundation
+import ZirbeTrust
 import ZirbeMail
 
 /// A message the user has composed and is about to send. Build it with `reply`
@@ -81,10 +82,10 @@ public struct OutgoingDraft: Sendable, Hashable, Codable {
     /// The wire form handed to the mail engine for SMTP send and Sent-append.
     public var outgoingMessage: OutgoingMessage {
         OutgoingMessage(
-            from: OutgoingAddress(address: from.address, name: from.displayName),
-            to: to.map { OutgoingAddress(address: $0.address, name: $0.displayName) },
-            cc: cc.map { OutgoingAddress(address: $0.address, name: $0.displayName) },
-            bcc: bcc.map { OutgoingAddress(address: $0.address, name: $0.displayName) },
+            from: OutgoingAddress(address: from.address, name: from.claimedName),
+            to: to.map { OutgoingAddress(address: $0.address, name: $0.claimedName) },
+            cc: cc.map { OutgoingAddress(address: $0.address, name: $0.claimedName) },
+            bcc: bcc.map { OutgoingAddress(address: $0.address, name: $0.claimedName) },
             subject: subject,
             textBody: body,
             inReplyTo: inReplyTo,
@@ -172,7 +173,7 @@ extension OutgoingDraft {
             QuotedText.replyBody(userText, quoting: $0, locale: locale, timeZone: timeZone)
         } ?? userText.trimmingCharacters(in: .whitespacesAndNewlines)
         return OutgoingDraft(
-            from: account.selfParticipant,
+            from: account.me,
             to: recipients,
             cc: cc,
             subject: ReplyBuilder.replySubject(for: thread),
@@ -200,9 +201,10 @@ extension OutgoingDraft {
         in thread: Thread,
         as account: Account,
         emoji: String,
+        names: Trust,
         sentAt date: Date = Date()
     ) -> OutgoingDraft {
-        var (to, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: account)
+        var (to, cc) = ReplyBuilder.replyAllRecipients(to: thread, as: account, names: names)
         // In a mailing list a reaction goes to the author alone, not to everyone
         // on the list.
         if thread.mailingList != nil, let author = target.from, !account.owns(author.address) {
@@ -212,7 +214,7 @@ extension OutgoingDraft {
         var references = target.references.filter { !$0.isEmpty }
         if !targetID.isEmpty, references.last != targetID { references.append(targetID) }
         return OutgoingDraft(
-            from: account.selfParticipant,
+            from: account.me,
             to: to,
             cc: cc,
             subject: ReplyBuilder.replySubject(for: thread),
@@ -244,7 +246,7 @@ extension OutgoingDraft {
         timeZone: TimeZone = .current
     ) -> OutgoingDraft {
         OutgoingDraft(
-            from: account.selfParticipant,
+            from: account.me,
             to: recipients,
             cc: cc,
             subject: subject,
@@ -274,7 +276,7 @@ extension OutgoingDraft {
         savedAt date: Date
     ) -> OutgoingDraft {
         OutgoingDraft(
-            from: account.selfParticipant,
+            from: account.me,
             to: recipients,
             cc: cc,
             subject: subject,
@@ -299,7 +301,7 @@ extension OutgoingDraft {
         sentAt date: Date
     ) -> OutgoingDraft {
         OutgoingDraft(
-            from: account.selfParticipant,
+            from: account.me,
             to: recipients,
             cc: cc,
             bcc: bcc,

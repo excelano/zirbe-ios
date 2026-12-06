@@ -5,19 +5,19 @@ final class AddressParserTests: XCTestCase {
     func testNameAndAngleAddress() {
         let p = AddressParser.parseOne("Dave Anderson <dave@anderix.com>")
         XCTAssertEqual(p?.address, "dave@anderix.com")
-        XCTAssertEqual(p?.displayName, "Dave Anderson")
+        XCTAssertEqual(p?.claimedName, "Dave Anderson")
     }
 
     func testBareAddressHasNoName() {
         let p = AddressParser.parseOne("dave@anderix.com")
         XCTAssertEqual(p?.address, "dave@anderix.com")
-        XCTAssertNil(p?.displayName)
+        XCTAssertNil(p?.claimedName)
     }
 
     func testQuotedNameWithCommaStaysOneAddress() {
         let list = AddressParser.parseList("\"Anderson, Dave\" <dave@anderix.com>")
         XCTAssertEqual(list.count, 1)
-        XCTAssertEqual(list.first?.displayName, "Anderson, Dave")
+        XCTAssertEqual(list.first?.claimedName, "Anderson, Dave")
     }
 
     func testListSplitsOnTopLevelCommas() {
@@ -36,16 +36,16 @@ final class AddressParserTests: XCTestCase {
 
     func testANameWithACommaSurvivesTheRecipientField() {
         let people = [
-            Participant(address: "ana@example.com", displayName: "Lopez, Ana"),
-            Participant(address: "ben@example.com", displayName: "Ben; Sales"),
+            Participant(address: "ana@example.com", claimedName: "Lopez, Ana"),
+            Participant(address: "ben@example.com", claimedName: "Ben; Sales"),
             Participant(address: "cy@example.com"),
         ]
         let field = people.map(AddressParser.written).joined(separator: ", ")
         let parsed = AddressParser.parseField(field)
         XCTAssertEqual(parsed.map(\.address), people.map(\.address))
-        XCTAssertEqual(parsed.map(\.displayName), people.map(\.displayName))
+        XCTAssertEqual(parsed.map(\.claimedName), people.map(\.claimedName))
         let typed = AddressParser.parseField("Ana <ana@example.com>; \"Doe, Jo\" <jo@example.com>")
-        XCTAssertEqual(typed.map(\.displayName), ["Ana", "Doe, Jo"])
+        XCTAssertEqual(typed.map(\.claimedName), ["Ana", "Doe, Jo"])
     }
 
     func testTheFragmentBeingTypedIsAfterTheLastSeparatorOutsideQuotes() {

@@ -12,7 +12,7 @@ final class OutgoingDraftTests: XCTestCase {
     }
 
     private func participant(_ address: String, _ name: String? = nil) -> Participant {
-        Participant(address: address, displayName: name)
+        Participant(address: address, claimedName: name)
     }
 
     private func thread() -> ZirbeCore.Thread {
@@ -54,7 +54,7 @@ final class OutgoingDraftTests: XCTestCase {
             body: "ok", sentAt: sentAt
         )
         XCTAssertEqual(draft.from.address, "me@x.com")
-        XCTAssertEqual(draft.from.displayName, "Me")
+        XCTAssertEqual(draft.from.claimedName, "Me")
     }
 
     func testReplyCarriesAttachmentBytesToWire() {

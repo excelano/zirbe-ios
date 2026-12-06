@@ -52,9 +52,9 @@ for path in paths {
     print("   when:       \(when)")
     if let recurrence = invite.recurrence { print("   repeats:    \(recurrence)") }
     if let location = invite.location { print("   location:   \(location)") }
-    if let organizer = invite.organizer { print("   organizer:  \(organizer.label) <\(organizer.address)>") }
+    if let organizer = invite.organizer { print("   organizer:  \(organizer.claimedName ?? "(no name)") <\(organizer.address)>") }
     for attendee in invite.attendees {
-        print("   attendee:   \(attendee.label) <\(attendee.address)>  \(attendee.status.map { "\($0)" } ?? "no status")")
+        print("   attendee:   \(attendee.claimedName ?? "(no name)") <\(attendee.address)>  \(attendee.status.map { "\($0)" } ?? "no status")")
     }
     if let url = invite.joinURL { print("   join:       \(url.absoluteString)") }
     if let description = invite.description {

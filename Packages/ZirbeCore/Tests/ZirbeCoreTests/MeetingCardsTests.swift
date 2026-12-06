@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import XCTest
+import ZirbeTrust
 @testable import ZirbeCore
 
 final class MeetingCardsTests: XCTestCase {
@@ -275,23 +276,24 @@ final class MeetingCardsTests: XCTestCase {
     func testARelayedInvitationNamesItsOrganizer() {
         var relayed = invitation("a", minute: 1, sequence: 0)
         relayed.from = Participant(address: "noreply@example.net")
-        relayed.invite?.organizer = .init(name: "Ana", address: "ana@example.com")
-        XCTAssertEqual(MeetingCards.relayedSender(of: relayed), "Ana")
-        XCTAssertNil(MeetingCards.relayedSender(of: invitation("b", minute: 1, sequence: 0)))
+        relayed.invite?.organizer = .init(claimedName: "Ana", address: "ana@example.com")
+        XCTAssertEqual(MeetingCards.relayedOrganizer(of: relayed)?.address, "ana@example.com")
+        XCTAssertNil(MeetingCards.relayedOrganizer(of: invitation("b", minute: 1, sequence: 0)))
         var fromAttendee = relayed
         fromAttendee.invite?.attendees = [.init(address: "noreply@example.net")]
-        XCTAssertNil(MeetingCards.relayedSender(of: fromAttendee))
+        XCTAssertNil(MeetingCards.relayedOrganizer(of: fromAttendee))
         var reply = answer("c", from: "ben@example.com", minute: 2, sequence: 0, status: .accepted)
         reply.invite?.attendees = []
-        XCTAssertNil(MeetingCards.relayedSender(of: reply))
+        XCTAssertNil(MeetingCards.relayedOrganizer(of: reply))
     }
 
     func testMeetingLines() {
         func line(_ method: Invite.Method, _ status: Invite.ParticipationStatus?, mine: Bool = false) -> String? {
             var message = mail("a", from: "ana@example.com", minute: 1, method: method, sequence: 0)
-            message.invite?.attendees = [.init(name: "Ana", address: "ana@example.com", status: status)]
-            return MeetingCards.line(for: message, title: "Lunch", mine: mine)
+            message.invite?.attendees = [.init(claimedName: "Ana from Accounts", address: "ana@example.com", status: status)]
+            return MeetingCards.line(for: message, title: "Lunch", mine: mine, names: names)
         }
+        let names = Trust(lists: TrustLists(knownSenders: [KnownSender(entry: "ana@example.com", name: "Ana")]), book: [], accounts: [])
         XCTAssertEqual(line(.reply, .accepted), "Ana accepted Lunch")
         XCTAssertEqual(line(.reply, .declined), "Ana declined Lunch")
         XCTAssertEqual(line(.reply, .tentative), "Ana said maybe to Lunch")
@@ -304,7 +306,10 @@ final class MeetingCardsTests: XCTestCase {
         XCTAssertEqual(line(.cancel, nil), "Cancelled: Lunch")
         var cancelled = invitation("b", minute: 1, sequence: 0)
         cancelled.invite?.isCancelled = true
-        XCTAssertEqual(MeetingCards.line(for: cancelled, title: "Lunch", mine: false), "Cancelled: Lunch")
+        XCTAssertEqual(MeetingCards.line(for: cancelled, title: "Lunch", mine: false, names: names), "Cancelled: Lunch")
+        var unknown = mail("c", from: "pay@gmail.com", minute: 1, method: .reply, sequence: 0)
+        unknown.invite?.attendees = [.init(claimedName: "PayPal", address: "pay@gmail.com", status: .accepted)]
+        XCTAssertEqual(MeetingCards.line(for: unknown, title: "Lunch", mine: false, names: names), "pay@gmail.com accepted Lunch")
     }
 }
 
