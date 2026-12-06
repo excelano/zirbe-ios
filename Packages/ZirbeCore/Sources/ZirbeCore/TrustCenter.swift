@@ -7,6 +7,7 @@ import Observation
 import ZirbeTrust
 
 public protocol TrustFactsSource: Sendable {
+    func threadSignatures(accountID: String) async throws -> [String: ThreadSignature]
     func trustFacts(accountID: String) async throws -> [TrustConversation]
 }
 
@@ -38,12 +39,13 @@ public final class TrustCenter {
 
     public private(set) var trust: Trust
     private var judgment: Judgment
-    private var threads: [ThreadKey: (known: Bool, warned: Bool)] = [:]
+    private var threads: [ThreadKey: JudgedThread] = [:]
     private var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
 
+    @ObservationIgnored private let readLimit: Duration
     @ObservationIgnored private var accounts: [Account] = []
     @ObservationIgnored private var source: (any TrustFactsSource)?
-    @ObservationIgnored private var facts: [String: [TrustConversation]] = [:]
+    @ObservationIgnored private var facts: [String: AccountFacts] = [:]
     @ObservationIgnored private var needsFacts = false
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var again = false
@@ -51,9 +53,10 @@ public final class TrustCenter {
 
     private static let log = Logger(label: "zirbe.trust")
 
-    public init(lists: TrustListsStore, book: any AddressBook) {
+    public init(lists: TrustListsStore, book: any AddressBook, readLimit: Duration = .seconds(30)) {
         self.lists = lists
         self.book = book
+        self.readLimit = readLimit
         let trust = Trust(lists: lists.lists, book: [], accounts: [])
         self.trust = trust
         judgment = trust.judge([])
@@ -67,8 +70,13 @@ public final class TrustCenter {
         request()
     }
 
-    public func judged(_ key: ThreadKey) -> (known: Bool, warned: Bool)? {
-        threads[key]
+    public func judged(_ summary: ThreadSummary) -> (known: Bool, warned: Bool)? {
+        judged(summary.key, holding: summary.signature)
+    }
+
+    public func judged(_ key: ThreadKey, holding signature: ThreadSignature?) -> (known: Bool, warned: Bool)? {
+        guard let thread = threads[key], let signature, thread.signature == signature else { return nil }
+        return (known: thread.known, warned: thread.warned)
     }
 
     public func warnings(messageID: String, accountID: String) -> [SenderWarning]? {
@@ -87,10 +95,8 @@ public final class TrustCenter {
         judgment.warnings(forEntry: entry)
     }
 
-    func settled() async {
-        while let running {
-            await running.value
-        }
+    var isSettled: Bool {
+        running == nil
     }
 
     private func observe() {
@@ -131,7 +137,8 @@ public final class TrustCenter {
             people: book.people.map { (address: $0.address, name: $0.name) },
             accounts: accounts,
             source: fetches ? source : nil,
-            facts: facts
+            facts: facts,
+            readLimit: readLimit
         )
         let result = await Task.detached { await input.judged() }.value
         if let failure = result.failure {
@@ -146,9 +153,72 @@ public final class TrustCenter {
     }
 }
 
+private struct JudgedThread: Sendable {
+    var known: Bool
+    var warned: Bool
+    var signature: ThreadSignature?
+}
+
+private struct AccountFacts: Sendable {
+    var signatures: [String: ThreadSignature]
+    var conversations: [TrustConversation]
+}
+
 private struct MessageKey: Hashable {
     var accountID: String
     var rowID: String
+}
+
+private struct ReadTimedOut: Error {}
+
+private final class Answer<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, any Error>?
+    private var timer: Task<Void, Never>?
+
+    init(_ continuation: CheckedContinuation<Value, any Error>) {
+        self.continuation = continuation
+    }
+
+    func time(with timer: Task<Void, Never>) {
+        lock.lock()
+        let answered = continuation == nil
+        if !answered { self.timer = timer }
+        lock.unlock()
+        if answered { timer.cancel() }
+    }
+
+    func resume(with result: Result<Value, any Error>) {
+        lock.lock()
+        let waiting = continuation
+        let timer = self.timer
+        continuation = nil
+        self.timer = nil
+        lock.unlock()
+        timer?.cancel()
+        waiting?.resume(with: result)
+    }
+}
+
+private func bounded<Value: Sendable>(
+    by limit: Duration,
+    _ work: @escaping @Sendable () async throws -> Value
+) async throws -> Value {
+    try await withCheckedThrowingContinuation { continuation in
+        let answer = Answer(continuation)
+        let worker = Task {
+            do {
+                answer.resume(with: .success(try await work()))
+            } catch {
+                answer.resume(with: .failure(error))
+            }
+        }
+        answer.time(with: Task {
+            guard (try? await Task.sleep(for: limit)) != nil else { return }
+            worker.cancel()
+            answer.resume(with: .failure(ReadTimedOut()))
+        })
+    }
 }
 
 private struct Input: Sendable {
@@ -156,14 +226,15 @@ private struct Input: Sendable {
     var people: [(address: String, name: String?)]
     var accounts: [Account]
     var source: (any TrustFactsSource)?
-    var facts: [String: [TrustConversation]]
+    var facts: [String: AccountFacts]
+    var readLimit: Duration
 
     struct Result: Sendable {
-        var facts: [String: [TrustConversation]]
+        var facts: [String: AccountFacts]
         var failure: (any Error)?
         var trust: Trust
         var judgment: Judgment
-        var threads: [ThreadKey: (known: Bool, warned: Bool)]
+        var threads: [ThreadKey: JudgedThread]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)]
     }
 
@@ -172,9 +243,11 @@ private struct Input: Sendable {
         var failure: (any Error)?
         if let source {
             do {
-                var read: [String: [TrustConversation]] = [:]
+                var read: [String: AccountFacts] = [:]
                 for account in accounts {
-                    read[account.id] = try await source.trustFacts(accountID: account.id)
+                    let signatures = try await bounded(by: readLimit) { try await source.threadSignatures(accountID: account.id) }
+                    let conversations = try await bounded(by: readLimit) { try await source.trustFacts(accountID: account.id) }
+                    read[account.id] = AccountFacts(signatures: signatures, conversations: conversations)
                 }
                 facts = read
             } catch {
@@ -186,15 +259,16 @@ private struct Input: Sendable {
             book: people,
             accounts: accounts.map { TrustAccount(address: $0.emailAddress, name: $0.displayName ?? "", aliases: $0.aliases) }
         )
-        let owners = accounts.flatMap { account in (facts[account.id] ?? []).map { _ in account.id } }
-        let judgment = trust.judge(accounts.flatMap { facts[$0.id] ?? [] })
-        var threads: [ThreadKey: (known: Bool, warned: Bool)] = [:]
+        let owners = accounts.flatMap { account in (facts[account.id]?.conversations ?? []).map { _ in account.id } }
+        let judgment = trust.judge(accounts.flatMap { facts[$0.id]?.conversations ?? [] })
+        var threads: [ThreadKey: JudgedThread] = [:]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
         for (accountID, conversation) in zip(owners, judgment.conversations) {
             let own = conversation.ownMessages
-            threads[ThreadKey(accountID: accountID, threadID: conversation.id)] = (
+            threads[ThreadKey(accountID: accountID, threadID: conversation.id)] = JudgedThread(
                 known: conversation.known,
-                warned: own.contains { !$0.warnings.isEmpty }
+                warned: own.contains { !$0.warnings.isEmpty },
+                signature: facts[accountID]?.signatures[conversation.id]
             )
             for message in own {
                 guard let rowID = message.rowID else { continue }

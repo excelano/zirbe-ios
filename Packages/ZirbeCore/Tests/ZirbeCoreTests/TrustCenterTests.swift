@@ -38,6 +38,20 @@ actor FakeTrustFacts: TrustFactsSource {
         waiting[accountID]?.isEmpty == false
     }
 
+    static func signature(of conversation: TrustConversation) -> ThreadSignature {
+        let own = conversation.ownMessages
+        return ThreadSignature(count: own.count, newestRow: Int64(own.count), newestID: own.last?.rowID ?? "")
+    }
+
+    func threadSignatures(accountID: String) async throws -> [String: ThreadSignature] {
+        if failing { throw ReadFailed() }
+        var signatures: [String: ThreadSignature] = [:]
+        for conversation in facts[accountID] ?? [] {
+            signatures[conversation.id] = Self.signature(of: conversation)
+        }
+        return signatures
+    }
+
     func trustFacts(accountID: String) async throws -> [TrustConversation] {
         reads += 1
         if failing { throw ReadFailed() }
@@ -64,6 +78,7 @@ final class TrustCenterTests: XCTestCase {
     private var store: FakeTrustFacts!
     private var book: FakeAddressBook!
     private var center: TrustCenter!
+    private var held: [ThreadKey: ThreadSignature] = [:]
 
     override func setUp() async throws {
         suite = "TrustCenterTests-\(UUID().uuidString)"
@@ -106,15 +121,32 @@ final class TrustCenterTests: XCTestCase {
 
     private func judge(_ accounts: [Account]) async {
         center.judge(accounts, in: store)
-        await center.settled()
+        await settle()
     }
 
     private func key(_ thread: String, _ account: Account? = nil) -> ThreadKey {
         ThreadKey(accountID: (account ?? work).id, threadID: thread)
     }
 
+    private func set(_ conversations: [TrustConversation], _ account: Account) async {
+        await store.set(conversations, accountID: account.id)
+        held = held.filter { $0.key.accountID != account.id }
+        for conversation in conversations {
+            held[key(conversation.id, account)] = FakeTrustFacts.signature(of: conversation)
+        }
+    }
+
+    private func judged(_ thread: String, _ account: Account? = nil) -> (known: Bool, warned: Bool)? {
+        center.judged(key(thread, account), holding: held[key(thread, account)])
+    }
+
+    private func settle() async {
+        let settled = await until { self.center.isSettled }
+        XCTAssertTrue(settled, "the trust center did not settle")
+    }
+
     private func until(_ condition: () async -> Bool) async -> Bool {
-        for _ in 0..<2000 {
+        for _ in 0..<5000 {
             if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(1))
         }
@@ -126,19 +158,19 @@ final class TrustCenterTests: XCTestCase {
     }
 
     func testAChangeToTheListsChangesTheWarningsWithoutASync() async throws {
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await judge([work])
         XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [.fakeReply])
-        XCTAssertEqual(center.judged(key("t1"))?.known, false)
-        XCTAssertEqual(center.judged(key("t1"))?.warned, true)
+        XCTAssertEqual(judged("t1")?.known, false)
+        XCTAssertEqual(judged("t1")?.warned, true)
         let reads = await store.reads
 
         try center.lists.lists.know("billing@vendor.example")
-        await center.settled()
+        await settle()
 
         XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [])
-        XCTAssertEqual(center.judged(key("t1"))?.known, true)
-        XCTAssertEqual(center.judged(key("t1"))?.warned, false)
+        XCTAssertEqual(judged("t1")?.known, true)
+        XCTAssertEqual(judged("t1")?.warned, false)
         let after = await store.reads
         XCTAssertEqual(after, reads)
     }
@@ -149,56 +181,56 @@ final class TrustCenterTests: XCTestCase {
             id: "mid:<b@x>", rowID: "mid:<b@x>", from: person("ana@vendor.example"), to: [person("me@example.com")],
             subject: "New quote", date: 1_000_000, account: "me@example.com"
         )
-        await store.set([conversation("t1", [quote]), conversation("t2", [next])], accountID: work.id)
+        await set([conversation("t1", [quote]), conversation("t2", [next])], work)
         await judge([work])
-        XCTAssertEqual(center.judged(key("t1"))?.known, false)
+        XCTAssertEqual(judged("t1")?.known, false)
 
         let reply = sent(to: "ana@vendor.example", subject: "Re: Quote", daysAgo: 2, row: "mid:<r@x>")
-        await store.set([conversation("t1", [quote, reply]), conversation("t2", [next])], accountID: work.id)
+        await set([conversation("t1", [quote, reply]), conversation("t2", [next])], work)
         await judge([work])
 
-        XCTAssertEqual(center.judged(key("t1"))?.known, true)
+        XCTAssertEqual(judged("t1")?.known, true)
         XCTAssertEqual(center.warnings(messageID: "mid:<b@x>", accountID: work.id), [])
         XCTAssertEqual(center.isFirst(messageID: "mid:<b@x>", accountID: work.id), false)
-        XCTAssertEqual(center.judged(key("t2"))?.known, false)
-        XCTAssertEqual(center.judged(key("t2"))?.warned, false)
+        XCTAssertEqual(judged("t2")?.known, false)
+        XCTAssertEqual(judged("t2")?.warned, false)
     }
 
     func testAnAddressBookChangeJudgesAgain() async {
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await judge([work])
         XCTAssertNil(center.shownName("billing@vendor.example"))
 
         book.people = [person("billing@vendor.example", "Vendor Billing")]
-        await center.settled()
+        await settle()
 
         XCTAssertEqual(center.shownName("billing@vendor.example"), "Vendor Billing")
-        XCTAssertEqual(center.judged(key("t1"))?.known, true)
+        XCTAssertEqual(judged("t1")?.known, true)
         XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [])
     }
 
     func testReplacingTheListsStoreJudgesWithTheNewLists() async throws {
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await judge([work])
         let other = TrustListsStore(defaults: defaults)
         try other.lists.know("billing@vendor.example")
 
         center.lists = other
-        await center.settled()
-        XCTAssertEqual(center.judged(key("t1"))?.known, true)
+        await settle()
+        XCTAssertEqual(judged("t1")?.known, true)
 
         other.lists.forget("billing@vendor.example")
-        await center.settled()
-        XCTAssertEqual(center.judged(key("t1"))?.known, false)
+        await settle()
+        XCTAssertEqual(judged("t1")?.known, false)
     }
 
     func testAccountsAreJudgedTogether() async {
-        await store.set([conversation("h1", [sent(to: "bob@vendor.example", subject: "Plans", daysAgo: 4, row: "mid:<h@x>", from: "me@home.example")])], accountID: home.id)
-        await store.set([conversation("w1", [replyFrom("bob@vendor.example", subject: "Re: Plans", daysAgo: 1, row: "mid:<w@x>")])], accountID: work.id)
+        await set([conversation("h1", [sent(to: "bob@vendor.example", subject: "Plans", daysAgo: 4, row: "mid:<h@x>", from: "me@home.example")])], home)
+        await set([conversation("w1", [replyFrom("bob@vendor.example", subject: "Re: Plans", daysAgo: 1, row: "mid:<w@x>")])], work)
         await judge([work, home])
 
         XCTAssertEqual(center.warnings(messageID: "mid:<w@x>", accountID: work.id), [])
-        XCTAssertEqual(center.judged(key("h1", home))?.known, true)
+        XCTAssertEqual(judged("h1", home)?.known, true)
         XCTAssertNil(center.warnings(messageID: "mid:<w@x>", accountID: home.id))
     }
 
@@ -208,7 +240,7 @@ final class TrustCenterTests: XCTestCase {
         var clean = TrustMessage(from: person("cy@other.example"), subject: "Hello", date: 1_000_000, account: "me@example.com")
         clean.rowID = "uid:8"
         let unkeyed = TrustMessage(from: person("dee@other.example"), subject: "Hi", date: 1_000_000, account: "me@example.com")
-        await store.set([conversation("t1", [warned]), conversation("t2", [clean]), conversation("t3", [unkeyed])], accountID: work.id)
+        await set([conversation("t1", [warned]), conversation("t2", [clean]), conversation("t3", [unkeyed])], work)
         await judge([work])
 
         XCTAssertEqual(center.warnings(messageID: "uid:7", accountID: work.id), [.fakeReply])
@@ -221,7 +253,7 @@ final class TrustCenterTests: XCTestCase {
     func testOnlyTheEarliestMessageFromAnAddressIsItsFirst() async {
         let early = TrustMessage(id: "mid:<1@x>", rowID: "mid:<1@x>", from: person("cy@other.example"), subject: "One", date: 100, account: "me@example.com")
         let late = TrustMessage(id: "mid:<2@x>", rowID: "mid:<2@x>", from: person("cy@other.example"), subject: "Two", date: 200, account: "me@example.com")
-        await store.set([conversation("t1", [early]), conversation("t2", [late])], accountID: work.id)
+        await set([conversation("t1", [early]), conversation("t2", [late])], work)
         await judge([work])
 
         XCTAssertEqual(center.isFirst(messageID: "mid:<1@x>", accountID: work.id), true)
@@ -229,7 +261,7 @@ final class TrustCenterTests: XCTestCase {
     }
 
     func testTheAccountKeepsItsOwnNameAndWarningsAreKeptForTheSenderAndItsDomain() async {
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await judge([work])
 
         XCTAssertEqual(center.shownName("ME@example.com"), "Me Myself")
@@ -239,49 +271,49 @@ final class TrustCenterTests: XCTestCase {
     }
 
     func testNothingReadsAsJudgedUntilAJudgmentCoversIt() async {
-        XCTAssertNil(center.judged(key("t1")))
+        XCTAssertNil(judged("t1"))
         XCTAssertNil(center.warnings(messageID: "mid:<a@x>", accountID: work.id))
         XCTAssertNil(center.isFirst(messageID: "mid:<a@x>", accountID: work.id))
 
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await judge([work])
         let arrival = conversation("t2", [replyFrom("cy@forged.example", subject: "Re: Sign", daysAgo: 0, row: "mid:<n@x>")])
-        await store.set([invoice, arrival], accountID: work.id)
+        await set([invoice, arrival], work)
 
-        XCTAssertNil(center.judged(key("t2")))
+        XCTAssertNil(judged("t2"))
         XCTAssertNil(center.warnings(messageID: "mid:<n@x>", accountID: work.id))
         XCTAssertNil(center.isFirst(messageID: "mid:<n@x>", accountID: work.id))
 
         await judge([work])
-        XCTAssertEqual(center.judged(key("t2"))?.warned, true)
+        XCTAssertEqual(judged("t2")?.warned, true)
         XCTAssertEqual(center.warnings(messageID: "mid:<n@x>", accountID: work.id), [.fakeReply])
         XCTAssertEqual(center.isFirst(messageID: "mid:<n@x>", accountID: work.id), true)
     }
 
     func testAFailedReadLeavesNewMailUnjudgedAppliesTheListsAndIsTriedAgain() async throws {
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await judge([work])
         let arrival = conversation("t2", [replyFrom("cy@forged.example", subject: "Re: Sign", daysAgo: 0, row: "mid:<n@x>")])
-        await store.set([invoice, arrival], accountID: work.id)
+        await set([invoice, arrival], work)
         await store.fail(true)
 
         try center.lists.lists.know("billing@vendor.example")
         await judge([work])
 
         XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [])
-        XCTAssertEqual(center.judged(key("t1"))?.known, true)
-        XCTAssertNil(center.judged(key("t2")))
+        XCTAssertEqual(judged("t1")?.known, true)
+        XCTAssertNil(judged("t2"))
         XCTAssertNil(center.warnings(messageID: "mid:<n@x>", accountID: work.id))
 
         await store.fail(false)
         try center.lists.lists.favor("pat@friend.example")
-        await center.settled()
+        await settle()
 
         XCTAssertEqual(center.warnings(messageID: "mid:<n@x>", accountID: work.id), [.fakeReply])
     }
 
     func testABurstOfRequestsCostsAtMostTwoRuns() async throws {
-        await store.set([invoice], accountID: work.id)
+        await set([invoice], work)
         await store.hold(work.id)
         center.judge([work], in: store)
         let held = await until { await self.store.isWaiting(self.work.id) }
@@ -292,16 +324,16 @@ final class TrustCenterTests: XCTestCase {
         }
         try center.lists.lists.know("billing@vendor.example")
         await store.release(work.id)
-        await center.settled()
+        await settle()
 
         let reads = await store.reads
         XCTAssertEqual(reads, 2)
-        XCTAssertEqual(center.judged(key("t1"))?.known, true)
+        XCTAssertEqual(judged("t1")?.known, true)
     }
 
     func testTheNewestRequestIsTheOneLeftApplied() async {
-        await store.set([invoice], accountID: work.id)
-        await store.set([conversation("h1", [sent(to: "bob@vendor.example", subject: "Plans", daysAgo: 4, row: "mid:<h@x>", from: "me@home.example")])], accountID: home.id)
+        await set([invoice], work)
+        await set([conversation("h1", [sent(to: "bob@vendor.example", subject: "Plans", daysAgo: 4, row: "mid:<h@x>", from: "me@home.example")])], home)
         await store.hold(work.id)
 
         center.judge([work], in: store)
@@ -309,10 +341,46 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertTrue(held)
         center.judge([home], in: store)
         await store.release(work.id)
-        await center.settled()
+        await settle()
 
-        XCTAssertEqual(center.judged(key("h1", home))?.known, true)
-        XCTAssertNil(center.judged(key("t1")))
+        XCTAssertEqual(judged("h1", home)?.known, true)
+        XCTAssertNil(judged("t1"))
         XCTAssertNil(center.warnings(messageID: "mid:<a@x>", accountID: work.id))
+    }
+
+    func testAConversationThatGainedAMessageReadsUnjudgedUntilJudgedAgain() async {
+        let hello = TrustMessage(id: "mid:<c@x>", rowID: "mid:<c@x>", from: person("cy@other.example"), to: [person("me@example.com")], subject: "Hello", date: 900_000, account: "me@example.com")
+        await set([invoice, conversation("t2", [hello])], work)
+        await judge([work])
+        XCTAssertEqual(judged("t1")?.known, false)
+        XCTAssertEqual(judged("t2")?.warned, false)
+
+        let reply = sent(to: "billing@vendor.example", subject: "Re: Invoice", daysAgo: 0, row: "mid:<r@x>")
+        let forged = replyFrom("dee@forged.example", subject: "Re: Hello", daysAgo: 0, row: "mid:<f@x>")
+        await set([conversation("t1", invoice.messages + [reply]), conversation("t2", [hello, forged])], work)
+
+        XCTAssertNil(judged("t1"))
+        XCTAssertNil(judged("t2"))
+
+        await judge([work])
+        XCTAssertEqual(judged("t1")?.known, true)
+        XCTAssertEqual(judged("t2")?.warned, true)
+    }
+
+    func testAStuckReadGivesUpAndIsTriedAgain() async throws {
+        center = TrustCenter(lists: TrustListsStore(defaults: defaults), book: book, readLimit: .milliseconds(200))
+        await set([invoice], work)
+        await store.hold(work.id)
+
+        await judge([work])
+        XCTAssertNil(judged("t1"))
+        XCTAssertNil(center.warnings(messageID: "mid:<a@x>", accountID: work.id))
+
+        await store.release(work.id)
+        try center.lists.lists.favor("pat@friend.example")
+        await settle()
+
+        XCTAssertEqual(judged("t1")?.warned, true)
+        XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [.fakeReply])
     }
 }

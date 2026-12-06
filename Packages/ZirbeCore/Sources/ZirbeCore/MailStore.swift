@@ -1493,12 +1493,30 @@ public final class MailStore: @unchecked Sendable {
             arguments: [accountID]
         )
         let alerts = try Self.alerts(in: db, accountID: accountID)
+        let signatures = try Self.threadSignatures(in: db, accountID: accountID)
         return rows.map { row in
             var summary = row.summary
             summary.isPinned = pinned.contains(row.id)
             summary.alert = alerts[row.id] ?? .default
+            summary.signature = signatures[row.id]
             return summary
         }
+    }
+
+    public func threadSignatures(accountID: String) async throws -> [String: ThreadSignature] {
+        try await database.read { db in try Self.threadSignatures(in: db, accountID: accountID) }
+    }
+
+    private static func threadSignatures(in db: Database, accountID: String) throws -> [String: ThreadSignature] {
+        var signatures: [String: ThreadSignature] = [:]
+        let rows = try Row.fetchCursor(db, sql: """
+            SELECT threadID, COUNT(*), MAX(rowid), id FROM message
+            WHERE accountID = ? AND threadID IS NOT NULL GROUP BY threadID
+            """, arguments: [accountID])
+        while let row = try rows.next() {
+            signatures[row[0]] = ThreadSignature(count: row[1], newestRow: row[2], newestID: row[3])
+        }
+        return signatures
     }
 
     /// The account's conversation overrides by thread id. A stored value this

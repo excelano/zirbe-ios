@@ -95,11 +95,15 @@ final class AppSessionTests: XCTestCase {
         )
 
         try await session.connect(account: work, password: "work-pw")
-        await session.trust.settled()
+        let workSettled = await eventually { session.trust.isSettled }
+        XCTAssertTrue(workSettled)
         XCTAssertEqual(session.trust.warnings(messageID: "mid:<w@x>", accountID: work.id), [.fakeReply])
+        let summary = try XCTUnwrap(session.models.first { $0.account.id == work.id }?.summaries.first)
+        XCTAssertEqual(session.trust.judged(summary)?.warned, true)
 
         try await session.connect(account: home, password: "home-pw")
-        await session.trust.settled()
+        let homeSettled = await eventually { session.trust.isSettled }
+        XCTAssertTrue(homeSettled)
         XCTAssertEqual(session.trust.warnings(messageID: "mid:<w@x>", accountID: work.id), [])
     }
 

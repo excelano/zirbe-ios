@@ -139,6 +139,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
     /// worth showing.
     public var preview: String?
     public var media: MessageMedia
+    public var signature: ThreadSignature?
 
     public init(
         id: String,
@@ -152,7 +153,8 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         alert: ConversationAlert = .default,
         messageCount: Int,
         preview: String? = nil,
-        media: MessageMedia = []
+        media: MessageMedia = [],
+        signature: ThreadSignature? = nil
     ) {
         self.id = id
         self.accountID = accountID
@@ -166,9 +168,22 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         self.messageCount = messageCount
         self.preview = preview
         self.media = media
+        self.signature = signature
     }
 
     public var key: ThreadKey { ThreadKey(accountID: accountID, threadID: id) }
+}
+
+public struct ThreadSignature: Sendable, Hashable {
+    public var count: Int
+    public var newestRow: Int64
+    public var newestID: String
+
+    public init(count: Int, newestRow: Int64, newestID: String) {
+        self.count = count
+        self.newestRow = newestRow
+        self.newestID = newestID
+    }
 }
 
 public struct ThreadKey: Sendable, Hashable {
