@@ -239,7 +239,7 @@ private struct AddField: View {
     }
 }
 
-private struct RefusalText: View {
+struct RefusalText: View {
     let refusal: Broad?
 
     var body: some View {

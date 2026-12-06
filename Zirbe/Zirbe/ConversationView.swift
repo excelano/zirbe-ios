@@ -137,6 +137,7 @@ struct ConversationView: View {
     /// The message currently shown as its HTML web view, taking over the whole
     /// conversation tray; nil when the tray shows the normal chat of bubbles.
     @State private var activeWeb: ActiveWeb?
+    @State private var senderPanel: SenderPanelRequest?
     /// When set, an HTML email opens straight in its Web View instead of the text
     /// bubble (the user opted out of the text-first default in Settings).
     @AppStorage(SettingsKeys.openHTMLInWebView) private var openHTMLInWebView = false
@@ -280,6 +281,9 @@ struct ConversationView: View {
             if let thread {
                 ForwardView(model: model, message: message, thread: thread)
             }
+        }
+        .sheet(item: $senderPanel) { request in
+            SenderPanel(request: request)
         }
         .sheet(isPresented: $isMoving) {
             MailboxesView(
@@ -436,6 +440,9 @@ struct ConversationView: View {
         }
         let messages = [newValue.context].compactMap { $0 } + newValue.conversationMessages
         stack = MessageStack.rows(messages, ownedBy: model.account.ownAddresses)
+        if DemoMode.senderPanel != nil, senderPanel == nil, let row = stack.first(where: { !$0.isOwn }), let from = row.message.from {
+            senderPanel = SenderPanelRequest(messageID: row.id, accountID: model.account.id, from: from, own: row.isOwn)
+        }
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
         participantDeltas = newValue.mailingList != nil ? [:] : Dictionary(
@@ -615,7 +622,10 @@ struct ConversationView: View {
             banner: row.id == thread.context?.id ? [] : judged ?? [],
             called: named ? called(row.message) : nil,
             address: row.shownAddress,
-            notes: judged == nil ? [] : row.notes.notes(first: trust.isFirst(messageID: row.id, accountID: accountID) ?? false)
+            notes: judged == nil ? [] : row.notes.notes(first: trust.isFirst(messageID: row.id, accountID: accountID) ?? false),
+            open: row.message.from.map { from in
+                { senderPanel = SenderPanelRequest(messageID: row.id, accountID: accountID, from: from, own: row.isOwn) }
+            }
         )
     }
 
@@ -2004,6 +2014,7 @@ private struct SenderHeader: View {
     let called: String?
     let address: String?
     let notes: [String]
+    let open: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -2011,12 +2022,12 @@ private struct SenderHeader: View {
                 WarningBanner(warnings: banner)
                     .padding(.bottom, 3)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if let called {
-                    Text(called)
-                }
-                Text(address ?? "Unknown")
-                    .textSelection(.enabled)
+            if let open {
+                Button(action: open) { line }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows the name it gives and its warnings")
+            } else {
+                line
             }
             ForEach(notes, id: \.self) { note in
                 Text(note)
@@ -2024,6 +2035,15 @@ private struct SenderHeader: View {
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+    }
+
+    private var line: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if let called {
+                Text(called)
+            }
+            Text(address ?? "Unknown")
+        }
     }
 }
 

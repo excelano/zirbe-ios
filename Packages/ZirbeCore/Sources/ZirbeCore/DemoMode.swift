@@ -71,6 +71,21 @@ public enum DemoMode {
         #endif
     }
 
+    public static var senderPanel: SenderPanelDemo? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--demo-sender-panel=confirm") { return .confirming }
+        return arguments.contains("--demo-sender-panel") ? .open : nil
+        #else
+        return nil
+        #endif
+    }
+
+    public enum SenderPanelDemo: Sendable {
+        case open
+        case confirming
+    }
+
     /// Whether to open Settings on launch, from `--demo-settings`, or People and
     /// Sites inside it, from `--demo-people`. Release always returns false.
     public static var opensSettings: Bool {

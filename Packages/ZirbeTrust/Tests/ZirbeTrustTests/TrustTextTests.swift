@@ -52,6 +52,8 @@ final class TrustTextTests: XCTestCase {
     func testVisibleSpellsOutEachFormatCharacter() {
         XCTAssertEqual(TrustText.visible("A\u{200B}B"), "A<U+200B>B")
         XCTAssertEqual(TrustText.visible("\u{FEFF}x\u{E0041}"), "<U+FEFF>x<U+E0041>")
+        XCTAssertEqual(TrustText.visible("Pay\u{202E}laP \u{2066}x\u{2069}"), "Pay<U+202E>laP <U+2066>x<U+2069>")
+        XCTAssertEqual(TrustText.visible("Ana L\u{F3}pez"), "Ana L\u{F3}pez")
         XCTAssertTrue(TrustText.isFormat("\u{00AD}"))
         XCTAssertFalse(TrustText.isFormat("a"))
         XCTAssertTrue(TrustText.invisible("pay\u{2060}pal"))
