@@ -125,6 +125,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
     public var participants: [Participant]
     public var lastActivity: Date?
     public var isUnread: Bool
+    public var unreadCount: Int
     /// Whether the thread is flagged, for the triage marker on the inbox row.
     public var isFlagged: Bool
     /// Whether the user pinned the thread to the top of the inbox. Local-only app
@@ -149,6 +150,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         participants: [Participant],
         lastActivity: Date?,
         isUnread: Bool,
+        unreadCount: Int = 0,
         isFlagged: Bool = false,
         isPinned: Bool = false,
         alert: ConversationAlert = .default,
@@ -163,6 +165,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         self.participants = participants
         self.lastActivity = lastActivity
         self.isUnread = isUnread
+        self.unreadCount = unreadCount
         self.isFlagged = isFlagged
         self.isPinned = isPinned
         self.alert = alert

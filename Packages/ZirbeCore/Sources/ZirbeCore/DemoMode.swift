@@ -115,6 +115,23 @@ public enum DemoMode {
         #endif
     }
 
+    public static var opensUnknown: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-unknown")
+        #else
+        return false
+        #endif
+    }
+
+    public static var knowSubject: String? {
+        #if DEBUG
+        let prefix = "--demo-know="
+        return ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        #else
+        return nil
+        #endif
+    }
+
     /// A search query to pre-fill on launch, for capturing the search-results
     /// screen without typing. Set by `--demo-search <query>` alongside `--demo`;
     /// defaults to a name that matches several sample conversations when no query

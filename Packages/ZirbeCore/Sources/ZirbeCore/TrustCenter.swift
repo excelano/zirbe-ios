@@ -76,8 +76,20 @@ public final class TrustCenter {
     }
 
     public func judged(_ key: ThreadKey, holding signature: ThreadSignature?) -> (known: Bool, warned: Bool)? {
+        current(key, holding: signature).map { (known: $0.known, warned: $0.warned) }
+    }
+
+    public func stranger(_ summary: ThreadSummary) -> String? {
+        stranger(summary.key, holding: summary.signature)
+    }
+
+    public func stranger(_ key: ThreadKey, holding signature: ThreadSignature?) -> String? {
+        current(key, holding: signature)?.stranger
+    }
+
+    private func current(_ key: ThreadKey, holding signature: ThreadSignature?) -> JudgedThread? {
         guard let thread = threads[key], let signature, thread.signature == signature else { return nil }
-        return (known: thread.known, warned: thread.warned)
+        return thread
     }
 
     public func warnings(messageID: String, accountID: String) -> [SenderWarning]? {
@@ -174,6 +186,7 @@ public final class TrustCenter {
 private struct JudgedThread: Sendable {
     var known: Bool
     var warned: Bool
+    var stranger: String?
     var signature: ThreadSignature?
 }
 
@@ -283,8 +296,10 @@ private struct Input: Sendable {
         var threads: [ThreadKey: JudgedThread] = [:]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
         var posts: [ThreadKey: [SenderWarning]] = [:]
+        let byID = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for (accountID, conversation) in zip(owners, judgment.conversations) {
             let own = conversation.ownMessages
+            let account = byID[accountID]
             let thread = ThreadKey(accountID: accountID, threadID: conversation.id)
             if conversation.startsWithContext, let post = conversation.messages.first {
                 posts[thread] = post.warnings
@@ -292,6 +307,7 @@ private struct Input: Sendable {
             threads[thread] = JudgedThread(
                 known: conversation.known,
                 warned: own.contains { !$0.warnings.isEmpty },
+                stranger: own.reversed().lazy.compactMap(\.from).first { account?.owns($0.address) != true }?.address,
                 signature: facts[accountID]?.signatures[conversation.id]
             )
             for message in own {

@@ -306,6 +306,32 @@ final class MailStoreTests: XCTestCase {
         XCTAssertEqual(summaries.first?.isUnread, false)
     }
 
+    func testASummaryCountsItsUnreadMessagesAndNotReactions() async throws {
+        let store = try MailStore()
+        let acct = account()
+        try await store.upsert(acct)
+
+        let first = msg(id: "<a@x>", subject: "Ping", from: "p@x.com", to: ["me@x.com"], minutes: 0, seen: false)
+        let read = msg(id: "<b@x>", references: ["<a@x>"], subject: "Re: Ping", from: "me@x.com", to: ["p@x.com"], minutes: 1)
+        let second = msg(id: "<c@x>", references: ["<a@x>", "<b@x>"], subject: "Re: Ping", from: "p@x.com", to: ["me@x.com"], minutes: 2, seen: false)
+        var reaction = msg(id: "<d@x>", references: ["<a@x>"], subject: "Re: Ping", from: "p@x.com", to: ["me@x.com"], minutes: 3, seen: false)
+        reaction.inReplyTo = "<a@x>"
+        reaction.reaction = "👍"
+        try await store.save([first, read, second, reaction], accountID: acct.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: acct.id)
+
+        var summaries = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertEqual(summaries.count, 1)
+        XCTAssertEqual(summaries.first?.unreadCount, 2)
+
+        let id = try XCTUnwrap(summaries.first?.id)
+        try await store.setSeen(true, threadIDs: [id], accountID: acct.id)
+        try await store.rethread(accountID: acct.id)
+        summaries = try await store.threadSummaries(accountID: acct.id)
+        XCTAssertEqual(summaries.first?.unreadCount, 0)
+        XCTAssertEqual(summaries.first?.isUnread, false)
+    }
+
     func testPersistsAcrossReopen() async throws {
         let path = FileManager.default.temporaryDirectory
             .appendingPathComponent("zirbe-test-\(UUID().uuidString).sqlite").path

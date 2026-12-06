@@ -17,6 +17,7 @@ struct RootView: View {
     /// On regular width the same path drives the split view's detail column, so a
     /// size change carries the open conversation across.
     @State private var path: [ThreadSummary] = []
+    @State private var senderView = SenderView.known
     @State private var book = DeviceAddressBook(reader: ContactsReader())
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -98,7 +99,7 @@ struct RootView: View {
     private func navigation(scope: InboxScope) -> some View {
         if horizontalSizeClass == .regular {
             NavigationSplitView {
-                InboxView(scope: scope, session: session, onRemoveAccount: removeAccount, openedThread: openedThread)
+                InboxView(scope: scope, session: session, onRemoveAccount: removeAccount, openedThread: openedThread, senderView: $senderView)
                     .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 480)
             } detail: {
                 if let summary = path.last, let model = scope.model(for: summary) {
@@ -111,7 +112,7 @@ struct RootView: View {
             .onChange(of: session.model?.currentMailbox) { path.removeAll() }
         } else {
             NavigationStack(path: $path) {
-                InboxView(scope: scope, session: session, onRemoveAccount: removeAccount)
+                InboxView(scope: scope, session: session, onRemoveAccount: removeAccount, senderView: $senderView)
                     .navigationDestination(for: ThreadSummary.self) { summary in
                         if let model = scope.model(for: summary) {
                             ConversationView(model: model, summary: summary, showsBack: true, onClose: closeConversation)

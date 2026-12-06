@@ -7,6 +7,7 @@
 
 import SwiftUI
 import ZirbeCore
+import ZirbeTrust
 
 struct InboxView: View {
     let scope: InboxScope
@@ -15,11 +16,20 @@ struct InboxView: View {
     /// The conversation open beside the list in the split view. Nil on compact
     /// width, where a row pushes its conversation instead.
     var openedThread: Binding<ThreadSummary?>? = nil
+    @Binding var senderView: SenderView
     /// Drives live refresh: the inbox watches the server (IMAP IDLE) only while
     /// the app is in the foreground, and pauses when it backgrounds.
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(TrustCenter.self) private var trust
+    @Environment(TrustListsStore.self) private var trustLists
+    @AppStorage(SettingsKeys.showAllSenders) private var showAllSenders = false
     @State private var isComposing = false
-    /// A saved draft loaded for editing, presented as the prefilled composer.
+    private struct BlockRequest {
+    let summary: ThreadSummary
+    let sender: Participant
+}
+
+/// A saved draft loaded for editing, presented as the prefilled composer.
     /// Held as an Identifiable request so `.sheet(item:)` drives it.
     @State private var draftEditRequest: DraftEditRequest?
     /// True while a tapped draft's contents are being fetched, before its
@@ -47,6 +57,8 @@ struct InboxView: View {
     @State private var serverSearchQuery: String?
     @State private var isSearchingServer = false
     @State private var serverSearchFailed = false
+    @State private var knowing: ThreadSummary?
+    @State private var blocking: BlockRequest?
 
     private var isSelecting: Bool { editMode == .active }
 
@@ -77,14 +89,26 @@ struct InboxView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// The rows actually shown: search results while searching, otherwise the
-    /// inbox narrowed to unread when the filter is on.
+    /// The rows actually shown: search results while searching, from known and
+    /// unknown senders alike; otherwise the inbox narrowed by the filter and the
+    /// Known or Unknown choice, keeping the conversation open beside the list.
     private var visibleSummaries: [ThreadSummary] {
         if isSearching { return searchResults }
-        return filter == .all ? scope.summaries : scope.summaries.filter(filter.includes)
+        return scope.summaries.filter { summary in
+            (filter.includes(summary) && senderView.shows(trust.judged(summary), together: showAllSenders, searching: false))
+                || isOpened(summary)
+        }
     }
 
-    var body: some View {
+    private var unknownTally: (conversations: Int, unread: Int) {
+        SenderView.unknownTally(in: scope.summaries, filter: filter) { trust.judged($0) }
+    }
+
+    private var offersSenderViews: Bool {
+        !showAllSenders && !isSearching
+    }
+
+    private var conversationList: some View {
         List(selection: $selection) {
             ForEach(visibleSummaries, id: \.key) { summary in
                 row(for: summary)
@@ -92,8 +116,13 @@ struct InboxView: View {
                         model: scope.model(for: summary),
                         summary: summary,
                         enabled: !isSearching,
+                        stranger: stranger(of: summary),
+                        offers: offers(for: summary),
                         onMove: { moveRequest = MoveRequest(model: $0, summaries: [$1]) },
-                        onRemove: { close([$0]) }
+                        onRemove: { close([$0]) },
+                        onKnowRequest: { knowing = summary },
+                        onKnow: know,
+                        onBlock: { blocking = BlockRequest(summary: summary, sender: $0) }
                     ))
                     .listRowBackground(isOpened(summary) ? Color.accentColor.opacity(0.15) : Color.zirbeCanvas)
             }
@@ -104,6 +133,51 @@ struct InboxView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Color.zirbeCanvas)
+        .safeAreaInset(edge: .top) {
+            if offersSenderViews {
+                senderViewPicker
+            }
+        }
+    }
+
+    private func senderDialogs(_ content: some View) -> some View {
+        content
+            .confirmationDialog(
+                "Add to Known senders",
+                isPresented: Binding(get: { knowing != nil }, set: { if !$0 { knowing = nil } }),
+                titleVisibility: .visible,
+                presenting: knowing
+            ) { summary in
+                ForEach(offers(for: summary).filter { $0.refusal == nil }, id: \.entry) { offer in
+                    Button("Add \(Hosts.shownAddress(offer.entry))") { know(offer.entry) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { summary in
+                if let refusals = refusals(for: summary) {
+                    Text(refusals)
+                }
+            }
+            .confirmationDialog(
+                blocking.map { "Block \($0.sender.shown(in: trust))?" } ?? "Block Sender?",
+                isPresented: Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } }),
+                titleVisibility: .visible,
+                presenting: blocking
+            ) { blocking in
+                Button("Block Sender", role: .destructive) {
+                    guard let model = scope.model(for: blocking.summary) else { return }
+                    close([blocking.summary])
+                    Task { await model.block(address: blocking.sender.address) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Their mail moves to Junk and future mail is kept out. Unblock anytime in Settings.")
+            }
+    }
+
+    var body: some View {
+        senderDialogs(conversationList)
+        .onChange(of: senderView) { _, view in show(view) }
+        .onChange(of: openedThread?.wrappedValue?.key) { _, key in follow(key) }
         .environment(\.editMode, $editMode)
         .navigationBarTitleDisplayMode(.inline)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
@@ -115,6 +189,17 @@ struct InboxView: View {
         .task {
             if let query = DemoMode.searchQuery, searchText.isEmpty { searchText = query }
             if DemoMode.opensSettings { showingSettings = true }
+            if DemoMode.opensUnknown { senderView = .unknown }
+            if let subject = DemoMode.knowSubject {
+                for _ in 0..<50 {
+                    let found = scope.summaries.first { $0.subject.localizedCaseInsensitiveContains(subject) }
+                    if let found, trust.judged(found) != nil {
+                        knowing = found
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
         }
         #endif
         .sheet(isPresented: $isComposing) {
@@ -215,6 +300,58 @@ struct InboxView: View {
         } else {
             NavigationLink(value: summary) { label }
         }
+    }
+
+    private var senderViewPicker: some View {
+        let unread = unknownTally.unread
+        return Picker("Senders", selection: $senderView) {
+            Text("Known").tag(SenderView.known)
+            Text(unread == 0 ? "Unknown" : "Unknown (\(unread))").tag(SenderView.unknown)
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .background(Color.zirbeCanvas)
+    }
+
+    private func stranger(of summary: ThreadSummary) -> Participant? {
+        guard trust.judged(summary)?.known != true,
+              let address = trust.stranger(summary) ?? scope.model(for: summary).flatMap({ summary.blockableSender(as: $0.account)?.address })
+        else { return nil }
+        return summary.participants.first { $0.address.caseInsensitiveCompare(address) == .orderedSame } ?? Participant(address: address)
+    }
+
+    private func offers(for summary: ThreadSummary) -> [KnownOffer] {
+        guard let stranger = stranger(of: summary) else { return [] }
+        let judged = trust.judged(summary) != nil
+        return SenderOffers.known(stranger.address) { judged ? trust.warningsFor(entry: $0) : nil }
+    }
+
+    private func know(_ entry: String) {
+        try? trustLists.lists.know(entry)
+    }
+
+    private func refusals(for summary: ThreadSummary) -> String? {
+        var seen = Set<String>()
+        let reasons = offers(for: summary).compactMap(\.refusal).filter { seen.insert($0).inserted }
+        return reasons.isEmpty ? nil : reasons.joined(separator: " ")
+    }
+
+    private func show(_ view: SenderView) {
+        let hidden = { (summary: ThreadSummary) in SenderView.of(trust.judged(summary)) != view && !showAllSenders }
+        if let openedThread, let opened = openedThread.wrappedValue, hidden(opened) {
+            openedThread.wrappedValue = nil
+            selection.removeAll()
+        }
+        let shownKeys = Set(scope.summaries.filter { !hidden($0) }.map(\.key))
+        selection.formIntersection(shownKeys)
+    }
+
+    private func follow(_ key: ThreadKey?) {
+        guard !showAllSenders, let key,
+              let summary = scope.summaries.first(where: { $0.key == key }) else { return }
+        let view = SenderView.of(trust.judged(summary))
+        if view != senderView { senderView = view }
     }
 
     /// Whether this row's conversation is the one open beside the list.
@@ -487,13 +624,32 @@ struct InboxView: View {
                     description: Text(scope.errorMessage ?? "Pull down to refresh.")
                 )
             }
-        } else if filter != .all && visibleSummaries.isEmpty {
-            ContentUnavailableView(
-                filter.emptyTitle,
-                systemImage: filter.emptySymbol,
-                description: filter.emptyDescription.map(Text.init)
-            )
+        } else if visibleSummaries.isEmpty {
+            if inKnownView {
+                ContentUnavailableView(
+                    filter == .all ? "No conversations from known senders" : filter.emptyTitle,
+                    systemImage: filter == .all ? "person.crop.circle.badge.checkmark" : filter.emptySymbol,
+                    description: knownEmptyDescription.map(Text.init)
+                )
+            } else if filter != .all {
+                ContentUnavailableView(
+                    filter.emptyTitle,
+                    systemImage: filter.emptySymbol,
+                    description: filter.emptyDescription.map(Text.init)
+                )
+            } else {
+                ContentUnavailableView("No conversations here", systemImage: "tray")
+            }
         }
+    }
+
+    private var inKnownView: Bool {
+        senderView == .known && !showAllSenders
+    }
+
+    private var knownEmptyDescription: String? {
+        let parts = [filter.emptyDescription, unknownTally.conversations > 0 ? "Some are in Unknown." : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     /// Leave selection mode and clear the picked rows.
@@ -568,11 +724,17 @@ private struct RowActions: ViewModifier {
     let model: InboxModel?
     let summary: ThreadSummary
     let enabled: Bool
+    let stranger: Participant?
+    let offers: [KnownOffer]
     /// Opens the move-destination picker for this conversation.
     let onMove: (InboxModel, ThreadSummary) -> Void
     /// Called with the conversation as a swipe or menu action takes it out of
     /// the list.
     let onRemove: (ThreadSummary) -> Void
+    let onKnowRequest: () -> Void
+    let onKnow: (String) -> Void
+    let onBlock: (Participant) -> Void
+    @Environment(TrustCenter.self) private var trust
 
     func body(content: Content) -> some View {
         if enabled, let model {
@@ -591,8 +753,37 @@ private struct RowActions: ViewModifier {
                         Label("Archive", systemImage: "archivebox")
                     }
                     .tint(.indigo)
+                    if let stranger {
+                        Button {
+                            onBlock(stranger)
+                        } label: {
+                            Label("Block", systemImage: "hand.raised")
+                        }
+                        .tint(.red)
+                    }
                 }
                 .contextMenu {
+                    if let stranger {
+                        Section {
+                            ForEach(offers, id: \.entry) { offer in
+                                Button {
+                                    onKnow(offer.entry)
+                                } label: {
+                                    Text("Add \(Hosts.shownAddress(offer.entry)) to Known senders")
+                                    if let refusal = offer.refusal {
+                                        Text(refusal)
+                                    }
+                                    Image(systemName: "person.badge.plus")
+                                }
+                                .disabled(offer.refusal != nil)
+                            }
+                            Button(role: .destructive) {
+                                onBlock(stranger)
+                            } label: {
+                                Label("Block \(stranger.shown(in: trust))…", systemImage: "hand.raised")
+                            }
+                        }
+                    }
                     Button {
                         Task { await model.setPinned(threadID: summary.id, pinned: !summary.isPinned) }
                     } label: {
@@ -655,6 +846,12 @@ private struct RowActions: ViewModifier {
                         )
                     }
                     .tint(.orange)
+                    if stranger != nil {
+                        Button(action: onKnowRequest) {
+                            Label("Add to Known", systemImage: "person.badge.plus")
+                        }
+                        .tint(.green)
+                    }
                 }
         } else {
             content
@@ -833,12 +1030,7 @@ private extension String {
     }
 }
 
-private enum InboxFilter: CaseIterable {
-    case all
-    case unread
-    case voice
-    case video
-
+private extension InboxFilter {
     var title: String {
         switch self {
         case .all: "All Conversations"
@@ -854,15 +1046,6 @@ private enum InboxFilter: CaseIterable {
         case .unread: "envelope.badge"
         case .voice: "waveform"
         case .video: "video"
-        }
-    }
-
-    func includes(_ summary: ThreadSummary) -> Bool {
-        switch self {
-        case .all: true
-        case .unread: summary.isUnread
-        case .voice: summary.media.contains(.audio)
-        case .video: summary.media.contains(.video)
         }
     }
 

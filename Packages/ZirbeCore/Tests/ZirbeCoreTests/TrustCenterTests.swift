@@ -401,4 +401,23 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertEqual(judged("t1")?.warned, true)
         XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [.fakeReply])
     }
+
+    func testTheStrangerIsTheNewestSenderNotTheUserAndReadsUnjudgedWithTheThread() async {
+        let opening = sent(to: "ana@vendor.example", subject: "Plan", daysAgo: 3, row: "mid:<p@x>")
+        let ana = replyFrom("ana@vendor.example", subject: "Re: Plan", daysAgo: 2, row: "mid:<q@x>")
+        let bo = replyFrom("bo@other.example", subject: "Re: Plan", daysAgo: 1, row: "mid:<r@x>")
+        let mine = sent(to: "ana@vendor.example", subject: "Re: Plan", daysAgo: 0, row: "mid:<s@x>")
+        let note = sent(to: "me@example.com", subject: "Note", daysAgo: 0, row: "mid:<n@x>")
+        await set([conversation("t1", [opening, ana, bo, mine]), conversation("t2", [note])], work)
+
+        XCTAssertNil(center.stranger(key("t1"), holding: held[key("t1")]))
+
+        await judge([work])
+        XCTAssertEqual(center.stranger(key("t1"), holding: held[key("t1")]), "bo@other.example")
+        XCTAssertNil(center.stranger(key("t2"), holding: held[key("t2")]))
+
+        let later = replyFrom("cy@third.example", subject: "Re: Plan", daysAgo: 0, row: "mid:<t@x>")
+        await set([conversation("t1", [opening, ana, bo, mine, later]), conversation("t2", [note])], work)
+        XCTAssertNil(center.stranger(key("t1"), holding: held[key("t1")]))
+    }
 }

@@ -168,6 +168,11 @@ private struct UnreadProbe: Decodable, FetchableRecord {
     var flags: [Flag]
 }
 
+private struct ThreadUnreadProbe: Decodable, FetchableRecord {
+    var threadID: String
+    var flags: [Flag]
+}
+
 /// The columns a notification and the app badge judge an inbox message by,
 /// leaving out the body and the participant and attachment blobs.
 private struct ArrivalProbe: Decodable, FetchableRecord {
@@ -1528,13 +1533,28 @@ public final class MailStore: @unchecked Sendable {
         )
         let alerts = try Self.alerts(in: db, accountID: accountID)
         let signatures = try Self.threadSignatures(in: db, accountID: accountID)
+        let unread = try Self.unreadByThread(in: db, accountID: accountID)
         return rows.map { row in
             var summary = row.summary
             summary.isPinned = pinned.contains(row.id)
             summary.alert = alerts[row.id] ?? .default
             summary.signature = signatures[row.id]
+            summary.unreadCount = unread[row.id] ?? 0
             return summary
         }
+    }
+
+    private static func unreadByThread(in db: Database, accountID: String) throws -> [String: Int] {
+        let rows = try ThreadUnreadProbe.fetchAll(
+            db,
+            sql: "SELECT threadID, flags FROM message WHERE accountID = ? AND threadID IS NOT NULL AND reaction IS NULL",
+            arguments: [accountID]
+        )
+        var counts: [String: Int] = [:]
+        for row in rows where !row.flags.contains(.seen) {
+            counts[row.threadID, default: 0] += 1
+        }
+        return counts
     }
 
     public func threadSignatures(accountID: String) async throws -> [String: ThreadSignature] {

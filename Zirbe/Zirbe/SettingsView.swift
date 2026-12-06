@@ -29,6 +29,7 @@ enum SettingsKeys {
     /// How many lines of each message to preview in the inbox row (0 = none).
     /// Defaults to 2; the inbox row reads the same key.
     static let previewLineCount = "settings.previewLineCount"
+    static let showAllSenders = "settings.showAllSenders"
 }
 
 struct SettingsView: View {
@@ -46,6 +47,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.newMailNotifications) private var newMailNotifications = true
     @State private var path: [SettingsPage] = DemoMode.opensPeopleAndSites ? [.peopleAndSites] : []
     @AppStorage(SettingsKeys.previewLineCount) private var previewLineCount = 2
+    @AppStorage(SettingsKeys.showAllSenders) private var showAllSenders = false
     @AppStorage(SettingsKeys.undoSendSeconds) private var undoSendSeconds = 0
     #if DEBUG
     @AppStorage(DemoMode.userDefaultsKey) private var demoMode = false
@@ -112,10 +114,11 @@ struct SettingsView: View {
                         Text("2 Lines").tag(2)
                         Text("3 Lines").tag(3)
                     }
+                    Toggle("Show all senders together", isOn: $showAllSenders)
                 } header: {
                     Text("Inbox")
                 } footer: {
-                    Text("How many lines of each message to preview under the subject.")
+                    Text("Preview sets how many lines of each message show under the subject. Show all senders together lists conversations from known and unknown senders in one list, without the choice between Known and Unknown.")
                 }
 
                 Section {

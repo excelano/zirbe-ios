@@ -196,7 +196,8 @@ struct ConversationView: View {
                     Task { await model.setAlert(threadID: summary.id, alert: newAlert) }
                 },
                 notifyLabel: blockableSender?.shown(in: trust),
-                notifiesAboutSender: blockableSender.map { trustLists.lists.isFavoriteEntry($0.address) } ?? false,
+                notifiesAboutSender: blockableSender.map { trustLists.lists.isFavorite($0.address) } ?? false,
+                notifyRefusal: blockableSender.flatMap(favoriteRefusal),
                 onToggleNotifyAboutSender: {
                     guard let address = blockableSender?.address else { return }
                     if trustLists.lists.isFavoriteEntry(address) {
@@ -826,6 +827,16 @@ struct ConversationView: View {
         thread?.blockableSender(as: model.account) ?? summary.blockableSender(as: model.account)
     }
 
+    private func favoriteRefusal(for sender: Participant) -> String? {
+        let mail = thread?.messages.filter { $0.from?.address.caseInsensitiveCompare(sender.address) == .orderedSame } ?? []
+        let judged = thread != nil && mail.allSatisfy { trust.warnings(messageID: $0.id, accountID: model.account.id) != nil }
+        return SenderOffers.favoriteRefusal(
+            sender.address,
+            lists: trustLists.lists,
+            warnings: judged ? trust.warningsFor(entry: sender.address) : nil
+        )
+    }
+
     /// Send the reply bar's draft. The bar clears the moment Send is tapped, the
     /// way Messages does, rather than after the round trip: clearing the focused
     /// field from the async continuation proved unreliable (the typed text stayed
@@ -961,6 +972,7 @@ private struct ConversationTopBar: View {
     let onSetAlert: (ConversationAlert) -> Void
     let notifyLabel: String?
     let notifiesAboutSender: Bool
+    let notifyRefusal: String?
     let onToggleNotifyAboutSender: () -> Void
     let onUnsubscribe: (() -> Void)?
 
@@ -1037,11 +1049,13 @@ private struct ConversationTopBar: View {
                 }
                 if let notifyLabel {
                     Button(action: onToggleNotifyAboutSender) {
-                        Label(
-                            notifiesAboutSender ? "Stop Notifying Me About \(notifyLabel)" : "Notify Me About \(notifyLabel)",
-                            systemImage: notifiesAboutSender ? "star.slash" : "star"
-                        )
+                        Text(notifiesAboutSender ? "Stop Notifying Me About \(notifyLabel)" : "Notify Me About \(notifyLabel)")
+                        if let notifyRefusal {
+                            Text(notifyRefusal)
+                        }
+                        Image(systemName: notifiesAboutSender ? "star.slash" : "star")
                     }
+                    .disabled(notifyRefusal != nil)
                 }
                 if let onUnsubscribe {
                     Button(action: onUnsubscribe) {
