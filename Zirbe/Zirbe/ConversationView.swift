@@ -130,6 +130,7 @@ struct ConversationView: View {
     /// The unsubscribe request awaiting confirmation, set when "Unsubscribe" is chosen.
     @State private var pendingUnsubscribe: Unsubscribe?
     @State private var pendingLink: LinkPanelRequest?
+    @State private var followedDemoLink = false
     @Environment(\.openURL) private var openURL
     /// The message the user chose to forward, presenting the forward composer;
     /// nil when no forward is in progress.
@@ -448,8 +449,9 @@ struct ConversationView: View {
                 answeredIn: row.id == newValue.context?.id ? newValue.id : nil
             )
         }
-        if let address = DemoMode.linkPanel, pendingLink == nil, let row = stack.first(where: { !$0.isOwn }) {
-            follow(address, from: row)
+        if let address = DemoMode.linkPanel, !followedDemoLink, let row = stack.first(where: { !$0.isOwn }) {
+            followedDemoLink = true
+            follow(address, inMessage: row.id)
         }
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
@@ -528,7 +530,7 @@ struct ConversationView: View {
                                 },
                                 onForward: { forwardingMessage = row.message },
                                 onRetry: { await retry(row.message, into: thread) },
-                                onJoin: { follow($0.absoluteString, from: nil) }
+                                onJoin: { follow($0.absoluteString, inMessage: nil) }
                             )
                             .padding(.top, row.needsRunSpacing ? 8 : 0)
                             if let responses = inviteResponses.underMessage[row.id] {
@@ -719,44 +721,31 @@ struct ConversationView: View {
                     }
                 ),
                 allowRemoteContent: active.showImages,
-                onLink: { link in follow(link.url.absoluteString, text: link.text, from: stack.first { $0.id == active.messageID }) }
+                onLink: { link in follow(link.url.absoluteString, text: link.text, inMessage: active.messageID) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(active.messageID)
         }
     }
 
-    private func follow(_ href: String, text: String = "", from row: StackedMessage?) {
+    private func follow(_ href: String, text: String = "", inMessage messageID: String?) {
         let trimmed = href.trimmingCharacters(in: .whitespaces)
         if trimmed.lowercased().hasPrefix("mailto:") {
             if let url = URL(string: trimmed) { openURL(url) }
             return
         }
-        let origin: LinkOrigin
-        var sites = trust.trust.sites(for: nil)
-        if let row {
-            let warnings = row.id == thread?.context?.id
-                ? thread.flatMap { trust.postWarnings(threadID: $0.id, accountID: model.account.id) }
-                : trust.warnings(messageID: row.id, accountID: model.account.id)
-            origin = .message(warnings: warnings)
-            if let from = row.message.from, let warnings {
-                sites = trust.trust.sites(for: TrustMessage(from: TrustPerson(address: from.address), warnings: warnings))
-            }
-        } else {
-            origin = .outside
-        }
-        let marks = LinkMarks(sites: sites, claimed: row?.message.from?.claimedName, targets: trust.trust.targets, asAddresses: false)
-        guard let link = marks.judge(href: href, text: text) else { return }
-        if LinkPanelButtons.opensAtOnce(link, from: origin) {
+        let source = trust.linkSource(messageID: messageID, in: thread, accountID: model.account.id)
+        guard let link = source.marks.judge(href: href, text: text) else { return }
+        if LinkPanelButtons.opensAtOnce(link, from: source.origin) {
             if let url = URL(string: link.address) { openURL(url) }
             return
         }
-        pendingLink = LinkPanelRequest(link: link, origin: origin, sender: row?.message.from?.address)
+        pendingLink = LinkPanelRequest(link: link, origin: source.origin, sender: source.sender)
     }
 
     private func unsubscribe(_ request: Unsubscribe) {
         if case let .web(url) = request {
-            follow(url.absoluteString, from: nil)
+            follow(url.absoluteString, inMessage: nil)
         } else {
             pendingUnsubscribe = request
         }

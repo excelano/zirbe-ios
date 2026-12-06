@@ -440,4 +440,38 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertEqual(center.placement(key("t1")), true)
         XCTAssertNil(center.placement(key("t2")))
     }
+
+    private func invoiceThread() -> ZirbeCore.Thread {
+        let message = Message(messageID: "<a@x>", subject: "Re: Invoice", from: Participant(address: "billing@vendor.example"))
+        return ZirbeCore.Thread(id: "t1", subject: "Invoice", messages: [message], participants: [], lastActivity: nil)
+    }
+
+    func testALinkInAJudgedMessageNamesItsSenderAndWarnings() async {
+        await set([invoice], work)
+        await judge([work])
+        let source = center.linkSource(messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id)
+        XCTAssertEqual(source.sender, "billing@vendor.example")
+        guard case .message(let warnings?) = source.origin else { return XCTFail("\(source.origin)") }
+        XCTAssertEqual(warnings, [.fakeReply])
+    }
+
+    func testALinkFromAMessageThatCannotBeFoundCountsAsFromASenderNotYetJudged() async throws {
+        try center.lists.lists.approve("garden.example")
+        await set([invoice], work)
+        await judge([work])
+        let source = center.linkSource(messageID: "mid:<gone@x>", in: invoiceThread(), accountID: work.id)
+        XCTAssertNil(source.sender)
+        guard case .message(nil) = source.origin else { return XCTFail("\(source.origin)") }
+        let link = try XCTUnwrap(source.marks.judge(href: "https://shop.example/a", text: ""))
+        XCTAssertTrue(LinkPanelButtons(link: link, from: source.origin).warned)
+        XCTAssertFalse(LinkPanelButtons(link: link, from: source.origin).buttons.contains(.approve))
+        let approved = try XCTUnwrap(source.marks.judge(href: "https://garden.example/a", text: ""))
+        XCTAssertTrue(LinkPanelButtons.opensAtOnce(approved, from: source.origin))
+    }
+
+    func testALinkFromOutsideAMessageHasNoSender() {
+        let source = center.linkSource(messageID: nil, in: invoiceThread(), accountID: work.id)
+        XCTAssertNil(source.sender)
+        guard case .outside = source.origin else { return XCTFail("\(source.origin)") }
+    }
 }

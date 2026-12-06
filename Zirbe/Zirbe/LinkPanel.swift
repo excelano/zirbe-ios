@@ -19,7 +19,12 @@ struct LinkPanel: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var refusal: Broad?
-    @State private var detent: PresentationDetent = DemoMode.linkPanel == nil ? .medium : .large
+    @State private var detent: PresentationDetent
+
+    init(request: LinkPanelRequest) {
+        self.request = request
+        _detent = State(initialValue: LinkPanelButtons(link: request.link, from: request.origin).warned ? .large : .medium)
+    }
 
     var body: some View {
         let link = request.link

@@ -117,6 +117,31 @@ public final class TrustCenter {
         messages[MessageKey(accountID: accountID, rowID: messageID)]?.first
     }
 
+    public func linkSource(messageID: String?, in thread: Thread?, accountID: String) -> LinkSource {
+        guard let messageID else {
+            return LinkSource(marks: marks(sites: trust.sites(for: nil), claimed: nil), origin: .outside, sender: nil)
+        }
+        let context = thread?.context.flatMap { $0.id == messageID ? $0 : nil }
+        guard let thread, let message = context ?? thread.messages.first(where: { $0.id == messageID }) else {
+            return LinkSource(marks: marks(sites: trust.sites(for: nil), claimed: nil), origin: .message(warnings: nil), sender: nil)
+        }
+        let warnings = context == nil
+            ? warnings(messageID: messageID, accountID: accountID)
+            : postWarnings(threadID: thread.id, accountID: accountID)
+        let vouching = message.from.flatMap { from in
+            warnings.map { TrustMessage(from: TrustPerson(address: from.address), warnings: $0) }
+        }
+        return LinkSource(
+            marks: marks(sites: trust.sites(for: vouching), claimed: message.from?.claimedName),
+            origin: .message(warnings: warnings),
+            sender: message.from?.address
+        )
+    }
+
+    private func marks(sites: Sites, claimed: String?) -> LinkMarks {
+        LinkMarks(sites: sites, claimed: claimed, targets: trust.targets, asAddresses: false)
+    }
+
     public func shownName(_ address: String) -> String? {
         trust.shown(address)
     }
@@ -197,6 +222,12 @@ public final class TrustCenter {
         messages = result.messages
         posts = result.posts
     }
+}
+
+public struct LinkSource: Sendable {
+    public let marks: LinkMarks
+    public let origin: LinkOrigin
+    public let sender: String?
 }
 
 private struct JudgedThread: Sendable {

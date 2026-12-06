@@ -83,9 +83,6 @@ public enum DemoMode {
         #endif
     }
 
-    /// With `--demo-open`, `--demo-link-panel=<url>` follows that address as
-    /// a link in the conversation's first message from someone else, so the
-    /// link panel can be photographed. Release always returns nil.
     public static var linkPanel: String? {
         #if DEBUG
         let prefix = "--demo-link-panel="
