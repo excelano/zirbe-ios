@@ -21,10 +21,10 @@ struct ZirbeApp: App {
             RootView()
         }
         // The background poll: iOS wakes the app on its own schedule, we sync the
-        // inbox once headless, post a notification for anything new, set the badge,
-        // then queue the next request. Registration of the task identifier is implicit in this
-        // modifier; the first request is queued when the inbox backgrounds (see
-        // InboxView).
+        // inbox once headless, post a notification for anything new, set the
+        // badge, then queue the next request. Registration of the task identifier
+        // is implicit in this modifier; the first request is queued when the inbox
+        // backgrounds (see InboxView).
         .backgroundTask(.appRefresh(BackgroundRefresh.taskIdentifier)) {
             switch await BackgroundRefresh.run(book: ContactsReader()) {
             case let .newMail(arrivals, unread, trust):
