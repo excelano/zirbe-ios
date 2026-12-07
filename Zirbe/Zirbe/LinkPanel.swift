@@ -31,16 +31,24 @@ struct LinkPanel: View {
         let buttons = LinkPanelButtons(link: link, from: request.origin)
         NavigationStack {
             List {
-                if let sender = request.sender {
+                if request.sender != nil || unjudged {
                     Section {
-                        Text(verbatim: Hosts.shownAddress(sender))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("From \(Hosts.shownAddress(sender))")
-                        if case .message(let warnings?) = request.origin {
+                        if let sender = request.sender {
+                            Text(verbatim: Hosts.shownAddress(sender))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("From \(Hosts.shownAddress(sender))")
+                        }
+                        switch request.origin {
+                        case .message(let warnings?):
                             ForEach(warnings, id: \.self) { warning in
                                 warningText(warning.text)
                             }
+                        case .message(nil):
+                            Text("Zirbe hasn't finished checking this sender.")
+                                .foregroundStyle(.secondary)
+                        case .outside:
+                            EmptyView()
                         }
                     }
                 }
@@ -76,6 +84,10 @@ struct LinkPanel: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large], selection: $detent)
+    }
+
+    private var unjudged: Bool {
+        if case .message(nil) = request.origin { true } else { false }
     }
 
     private func destination(_ link: JudgedLink) -> some View {
