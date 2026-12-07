@@ -768,6 +768,7 @@ struct ConversationView: View {
                 showImages: active.showImages,
                 onLink: { link in follow(link.url.absoluteString, text: link.text, inMessage: active.messageID) },
                 onRefused: {
+                    guard activeWeb?.messageID == active.messageID else { return }
                     activeWeb = nil
                     refusedPage = true
                 },
