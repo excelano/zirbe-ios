@@ -184,6 +184,8 @@ final class TrustListsStoreTests: XCTestCase {
 
         XCTAssertEqual(store.add("gmail.com", to: .knownSenders), .refused(.freeMail))
         XCTAssertEqual(store.add("co.uk", to: .favorites), .refused(.publicSuffix))
+        XCTAssertEqual(store.add("@@gmail.com", to: .favorites), .refused(.freeMail))
+        XCTAssertEqual(store.add("@@gmail.com", to: .knownSenders), .refused(.freeMail))
         XCTAssertEqual(store.add("github.io", to: .approvedSites), .refused(.publicSuffix))
     }
 

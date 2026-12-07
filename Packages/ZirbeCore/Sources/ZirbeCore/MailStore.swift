@@ -1940,7 +1940,8 @@ public final class MailStore: @unchecked Sendable {
                 var message = row.message
                 message.inSent = row.mailboxName == sent || row.sentUID != nil
                 message.inDrafts = row.mailboxName == drafts
-                if message.inSent, let from = message.from, account?.trustAccount.owns(from.address) == true {
+                if message.inSent, message.messageID?.isEmpty == false,
+                   let from = message.from, account?.trustAccount.owns(from.address) == true {
                     message.mailingList = nil
                 }
                 return message

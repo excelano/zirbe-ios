@@ -152,4 +152,28 @@ final class MailStoreCopiesTests: XCTestCase {
         try await store.pruneMessages(accountID: account.id, mailboxName: "INBOX", keepingUIDs: [Int64(anasPost.uid!)])
         try await assertTheUsersPostKeepsItsList()
     }
+
+    func testAnAliasInAnotherCaseOrWithSpacesStillKeepsAForgedCopyOutOfTheOpenedConversation() async throws {
+        var aliased = account
+        aliased.aliases = ["  Me.Alias@Example.COM "]
+        try await store.upsert(aliased)
+        var sent = lunch(forged: false)
+        sent.from = Participant(address: "me.ALIAS@example.com", claimedName: "Me")
+        var forged = lunch(forged: true)
+        forged.from = sent.from
+        try await store.save([forged], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([sent], accountID: account.id, mailboxName: "Sent")
+        try await assertTheUsersMessageStaysOutOfTheForgedList()
+    }
+
+    func testASentRowWithoutAMessageIDKeepsItsOwnListWhereverItIsRead() async throws {
+        var bare = post(listed: true)
+        bare.messageID = nil
+        try await store.save([bare], accountID: account.id, mailboxName: "Sent")
+        try await store.rethread(accountID: account.id)
+        let summaries = try await store.threadSummaries(accountID: account.id)
+        XCTAssertEqual(summaries.map(\.subject), ["Hiking Club"])
+        let loaded = try await store.thread(id: try XCTUnwrap(summaries.first?.id), accountID: account.id)
+        XCTAssertEqual(try XCTUnwrap(loaded).mailingList, hiking)
+    }
 }

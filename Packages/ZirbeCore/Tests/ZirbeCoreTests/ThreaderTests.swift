@@ -500,6 +500,12 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(threads.count, 1)
         XCTAssertNil(threads.first?.mailingList)
         XCTAssertEqual(threads.first?.subject, "Lunch")
+
+        var unposted = anasPost()
+        unposted.mailingList = delivered.mailingList
+        let withMember = threaded([unposted, sent, delivered])
+
+        XCTAssertNil(withMember.first { $0.subject == "Lunch" }?.mailingList)
     }
 
     func testAForgedCopyNamingYourRecipientAsTheListsAddressDoesNotPutYouInTheList() {

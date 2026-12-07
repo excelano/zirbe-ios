@@ -105,7 +105,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
         if entry.isEmpty || entry.unicodeScalars.contains(where: TrustText.isWhitespace) {
             return
         }
-        if let broad = Broad.sender(Self.normalized(entry)) {
+        if let broad = Broad.sender(entry) {
             throw broad
         }
         Self.add(&favorites, entry)
@@ -152,7 +152,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
 
     private static func normalized(_ entry: String) -> String {
         var scalars = TrustText.trimmed(entry).unicodeScalars
-        if scalars.first == "@" {
+        while scalars.first == "@" {
             scalars.removeFirst()
         }
         return TrustText.lowercased(String(scalars))
