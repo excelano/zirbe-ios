@@ -212,7 +212,7 @@ struct ConversationView: View {
                         try? trustLists.lists.favor(address)
                     }
                 },
-                onUnsubscribe: unsubscribeRequest.map { request in { unsubscribe(request) } }
+                onUnsubscribe: unsubscribeOffer.map { offer in { unsubscribe(offer.request, from: offer.messageID) } }
             )
             Divider()
             if let thread {
@@ -554,7 +554,7 @@ struct ConversationView: View {
                                 },
                                 onForward: { forwardingMessage = row.message },
                                 onRetry: { await retry(row.message, into: thread) },
-                                onJoin: { follow($0.absoluteString, inMessage: nil) },
+                                onJoin: { follow($0.absoluteString, inMessage: row.id, panelFirst: true) },
                                 qrChip: { trust.linkSource(messageID: row.id, in: thread, accountID: model.account.id).marks.qrChip($0) },
                                 onQRLink: { follow($0, inMessage: row.id) }
                             )
@@ -784,7 +784,7 @@ struct ConversationView: View {
         return marks
     }
 
-    private func follow(_ href: String, text: String = "", inMessage messageID: String?) {
+    private func follow(_ href: String, text: String = "", inMessage messageID: String?, panelFirst: Bool = false) {
         let trimmed = href.trimmingCharacters(in: .whitespaces)
         if trimmed.lowercased().hasPrefix("mailto:") {
             if let url = URL(string: trimmed) { openURL(url) }
@@ -792,16 +792,16 @@ struct ConversationView: View {
         }
         let source = trust.linkSource(messageID: messageID, in: thread, accountID: model.account.id)
         guard let link = source.marks.judge(href: href, text: text) else { return }
-        if LinkPanelButtons.opensAtOnce(link, from: source.origin) {
+        if !panelFirst, LinkPanelButtons.opensAtOnce(link, from: source.origin) {
             if let url = URL(string: link.address) { openURL(url) }
             return
         }
         pendingLink = LinkPanelRequest(link: link, origin: source.origin, sender: source.sender)
     }
 
-    private func unsubscribe(_ request: Unsubscribe) {
+    private func unsubscribe(_ request: Unsubscribe, from messageID: String) {
         if case let .web(url) = request {
-            follow(url.absoluteString, inMessage: nil)
+            follow(url.absoluteString, inMessage: messageID, panelFirst: true)
         } else {
             pendingUnsubscribe = request
         }
@@ -870,15 +870,17 @@ struct ConversationView: View {
         return cc.filter { !removedAddresses.contains($0.address) }
     }
 
+    /// How to leave the list this conversation's mail came through, from the
+    /// newest message that offers a way.
+    private var unsubscribeOffer: (request: Unsubscribe, messageID: String)? {
+        thread?.messages.reversed().lazy.compactMap { message in
+            Unsubscribe.request(from: message.unsubscribe).map { (request: $0, messageID: message.id) }
+        }.first
+    }
+
     /// The sender this conversation would block, from the loaded thread or, before
     /// it loads, the summary. Nil for a note-to-self thread, so the menu hides
     /// the item.
-    /// How to leave the list this conversation's mail came through, from the
-    /// newest message that offers a way.
-    private var unsubscribeRequest: Unsubscribe? {
-        thread?.messages.reversed().lazy.compactMap { Unsubscribe.request(from: $0.unsubscribe) }.first
-    }
-
     private var blockableSender: Participant? {
         thread?.blockableSender(as: model.account) ?? summary.blockableSender(as: model.account)
     }
