@@ -11,9 +11,9 @@ struct PeopleAndSitesView: View {
     @State private var newSender = ""
     @State private var newFavorite = ""
     @State private var newSite = ""
-    @State private var senderRefusal: Broad?
-    @State private var favoriteRefusal: Broad?
-    @State private var siteRefusal: Broad?
+    @State private var senderNote: String?
+    @State private var favoriteNote: String?
+    @State private var siteNote: String?
 
     private var trustLists: TrustListsStore { session.trustLists }
 
@@ -53,7 +53,7 @@ struct PeopleAndSitesView: View {
                     Button("Remove", role: .destructive) { trustLists.lists.forget(known.entry) }
                 }
             }
-            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newSender, refusal: senderRefusal, onAdd: addSender)
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newSender, note: $senderNote, onAdd: addSender)
         } header: {
             Text("Known senders")
         } footer: {
@@ -70,7 +70,7 @@ struct PeopleAndSitesView: View {
                         Button("Remove", role: .destructive) { trustLists.lists.unfavor(favorite) }
                     }
             }
-            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newFavorite, refusal: favoriteRefusal, onAdd: addFavorite)
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newFavorite, note: $favoriteNote, onAdd: addFavorite)
         } header: {
             Text("Favorites")
         } footer: {
@@ -87,7 +87,7 @@ struct PeopleAndSitesView: View {
                         Button("Remove", role: .destructive) { trustLists.lists.disapprove(site) }
                     }
             }
-            AddField(prompt: "Site, such as example.com", keyboard: .URL, text: $newSite, refusal: siteRefusal, onAdd: addSite)
+            AddField(prompt: "Site, such as example.com", keyboard: .URL, text: $newSite, note: $siteNote, onAdd: addSite)
         } header: {
             Text("Approved sites")
         } footer: {
@@ -119,40 +119,25 @@ struct PeopleAndSitesView: View {
     }
 
     private func addSender() {
-        let before = trustLists.lists.knownSenders.count
-        do {
-            try trustLists.lists.know(newSender)
-            senderRefusal = nil
-        } catch {
-            senderRefusal = error
-        }
-        if trustLists.lists.knownSenders.count > before {
+        let outcome = trustLists.add(newSender, to: .knownSenders)
+        senderNote = outcome.note(for: .knownSenders)
+        if outcome == .added {
             newSender = ""
         }
     }
 
     private func addFavorite() {
-        let before = trustLists.lists.favorites.count
-        do {
-            try trustLists.lists.favor(newFavorite)
-            favoriteRefusal = nil
-        } catch {
-            favoriteRefusal = error
-        }
-        if trustLists.lists.favorites.count > before {
+        let outcome = trustLists.add(newFavorite, to: .favorites)
+        favoriteNote = outcome.note(for: .favorites)
+        if outcome == .added {
             newFavorite = ""
         }
     }
 
     private func addSite() {
-        let before = trustLists.lists.approvedSites.count
-        do {
-            try trustLists.lists.approve(newSite)
-            siteRefusal = nil
-        } catch {
-            siteRefusal = error
-        }
-        if trustLists.lists.approvedSites.count > before {
+        let outcome = trustLists.add(newSite, to: .approvedSites)
+        siteNote = outcome.note(for: .approvedSites)
+        if outcome == .added {
             newSite = ""
         }
     }
@@ -209,7 +194,7 @@ private struct AddField: View {
     let prompt: String
     let keyboard: UIKeyboardType
     @Binding var text: String
-    let refusal: Broad?
+    @Binding var note: String?
     let onAdd: () -> Void
 
     var body: some View {
@@ -224,8 +209,13 @@ private struct AddField: View {
                 Button("Add", action: add)
                     .disabled(isBlank)
             }
-            RefusalText(refusal: refusal)
+            if let note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
         }
+        .onChange(of: text) { note = nil }
     }
 
     private var isBlank: Bool {

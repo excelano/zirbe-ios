@@ -101,6 +101,10 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public mutating func favor(_ entry: String) throws(Broad) {
+        let entry = Self.normalized(entry)
+        if entry.isEmpty || entry.unicodeScalars.contains(where: TrustText.isWhitespace) {
+            return
+        }
         if let broad = Broad.sender(Self.normalized(entry)) {
             throw broad
         }
@@ -130,6 +134,11 @@ public struct TrustLists: Codable, Equatable, Sendable {
             approvedSites.append(host)
             approvedSites.sort(by: TrustText.precedes)
         }
+    }
+
+    public func isApprovedEntry(_ site: String) -> Bool {
+        guard let host = Self.siteHost(site) else { return false }
+        return approvedSites.contains { Hosts.same($0, host) }
     }
 
     public mutating func disapprove(_ site: String) {

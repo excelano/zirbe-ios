@@ -152,4 +152,47 @@ final class TrustListsStoreTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: "settings.trustLists.unreadable"), unreadable)
         XCTAssertEqual(defaults.data(forKey: "settings.trustLists"), unreadable)
     }
+
+    func testAddingAnEntryReportsWhatHappened() {
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(store.add("ana@vendor.example", to: .knownSenders), .added)
+        XCTAssertEqual(store.add(" Ana@Vendor.example ", to: .knownSenders), .listed)
+        XCTAssertEqual(store.add("vendor.example", to: .favorites), .added)
+        XCTAssertEqual(store.add("@Vendor.example", to: .favorites), .listed)
+        XCTAssertEqual(store.add("example.org", to: .approvedSites), .added)
+        XCTAssertEqual(store.add("https://Example.org/path", to: .approvedSites), .listed)
+        XCTAssertEqual(store.lists.knownSenders.count, 1)
+        XCTAssertEqual(store.lists.favorites.count, 1)
+        XCTAssertEqual(store.lists.approvedSites.count, 1)
+    }
+
+    func testAnEntryThatCannotBeReadIsUnreadable() {
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(store.add("ana vendor.example", to: .knownSenders), .unreadable)
+        XCTAssertEqual(store.add("ana vendor.example", to: .favorites), .unreadable)
+        XCTAssertEqual(store.add("not a site", to: .approvedSites), .unreadable)
+        XCTAssertEqual(store.add("   ", to: .knownSenders), .unreadable)
+        XCTAssertTrue(store.lists.knownSenders.isEmpty)
+        XCTAssertTrue(store.lists.favorites.isEmpty)
+        XCTAssertTrue(store.lists.approvedSites.isEmpty)
+    }
+
+    func testABroadEntryIsRefusedWithItsReason() {
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(store.add("gmail.com", to: .knownSenders), .refused(.freeMail))
+        XCTAssertEqual(store.add("co.uk", to: .favorites), .refused(.publicSuffix))
+        XCTAssertEqual(store.add("github.io", to: .approvedSites), .refused(.publicSuffix))
+    }
+
+    func testTheNoteTexts() {
+        XCTAssertEqual(AddOutcome.listed.note(for: .knownSenders), "Already in the list.")
+        XCTAssertEqual(AddOutcome.unreadable.note(for: .favorites), "Enter an address or a domain, with no spaces.")
+        XCTAssertEqual(AddOutcome.unreadable.note(for: .knownSenders), "Enter an address or a domain, with no spaces.")
+        XCTAssertEqual(AddOutcome.unreadable.note(for: .approvedSites), "Enter a site, such as example.com.")
+        XCTAssertEqual(AddOutcome.refused(.freeMail).note(for: .knownSenders), Broad.freeMail.reason)
+        XCTAssertNil(AddOutcome.added.note(for: .knownSenders))
+    }
 }

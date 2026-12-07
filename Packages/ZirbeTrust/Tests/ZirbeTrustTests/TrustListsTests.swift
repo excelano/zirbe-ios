@@ -38,6 +38,21 @@ final class TrustListsTests: XCTestCase {
         XCTAssertTrue(lists.favorites.isEmpty)
     }
 
+    func testAFavoriteWithASpaceIsNotAdded() throws {
+        var lists = TrustLists()
+        try lists.favor("ana vendor.example")
+        try lists.favor("   ")
+        XCTAssertTrue(lists.favorites.isEmpty)
+    }
+
+    func testAnApprovedSiteIsFoundByTheHostItWasAddedAs() throws {
+        var lists = TrustLists()
+        try lists.approve("Example.org")
+        XCTAssertTrue(lists.isApprovedEntry("https://example.org/path"))
+        XCTAssertFalse(lists.isApprovedEntry("other.org"))
+        XCTAssertFalse(lists.isApprovedEntry("not a site"))
+    }
+
     func testAnEntryIsListedOnlyAsItself() throws {
         var lists = TrustLists()
         try lists.favor("family.example")

@@ -5,6 +5,45 @@ import Foundation
 import Observation
 import ZirbeTrust
 
+public enum TrustListKind: Sendable {
+    case knownSenders, favorites, approvedSites
+}
+
+public enum AddOutcome: Equatable, Sendable {
+    case added
+    case refused(Broad)
+    case listed
+    case unreadable
+
+    public func note(for list: TrustListKind) -> String? {
+        switch self {
+        case .added: nil
+        case .refused(let broad): broad.reason
+        case .listed: "Already in the list."
+        case .unreadable:
+            list == .approvedSites ? "Enter a site, such as example.com." : "Enter an address or a domain, with no spaces."
+        }
+    }
+}
+
+extension TrustLists {
+    fileprivate func contains(_ entry: String, in list: TrustListKind) -> Bool {
+        switch list {
+        case .knownSenders: isKnownEntry(entry)
+        case .favorites: isFavoriteEntry(entry)
+        case .approvedSites: isApprovedEntry(entry)
+        }
+    }
+
+    fileprivate mutating func add(_ entry: String, to list: TrustListKind) throws(Broad) {
+        switch list {
+        case .knownSenders: try know(entry)
+        case .favorites: try favor(entry)
+        case .approvedSites: try approve(entry)
+        }
+    }
+}
+
 @MainActor
 @Observable
 public final class TrustListsStore {
@@ -34,6 +73,17 @@ public final class TrustListsStore {
             lists.approvedSites = saved.approvedSites
         }
         return lists
+    }
+
+    public func add(_ entry: String, to list: TrustListKind) -> AddOutcome {
+        let listed = lists.contains(entry, in: list)
+        do {
+            try lists.add(entry, to: list)
+        } catch {
+            return .refused(error)
+        }
+        if listed { return .listed }
+        return lists.contains(entry, in: list) ? .added : .unreadable
     }
 
     private func save(from old: TrustLists) {
