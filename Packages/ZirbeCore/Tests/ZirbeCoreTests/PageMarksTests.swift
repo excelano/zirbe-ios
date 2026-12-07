@@ -54,6 +54,22 @@ final class PageMarksTests: XCTestCase {
         XCTAssertEqual(page, .refused)
     }
 
+    func testEveryRefusalKlartextThrowsRefusesThePage() {
+        let link = "<a href=\"https://evil.example/\">Pay</a>"
+        let deep = String(repeating: "<div>", count: 600) + link + String(repeating: "</div>", count: 600)
+        XCTAssertEqual(PageMarks.page(deep, marks: marks()), .refused, "too deep")
+        let grown = "<a href=\"https://evil.example/\">" + String(repeating: "<br>", count: 20_000) + "</a>"
+        XCTAssertEqual(PageMarks.page(grown, marks: marks()), .refused, "too large once marked")
+        let late = PageMarks.page(link, marks: marks()) { try Klartext.rewriteAnchors(in: $0, timeLimit: .zero, $1) }
+        XCTAssertEqual(late, .refused, "over the time limit")
+        let lateChip = PageMarks.page(
+            "<img src=\"cid:a\">", marks: marks(), codes: [ImageCodes(source: "cid:a", links: ["https://pay-portal.example/q"])],
+            inserter: { try Klartext.insertLink(in: $0, afterImageWithSource: $1, href: $2, text: $3, timeLimit: .zero) }
+        )
+        XCTAssertEqual(lateChip, .refused, "a chip over the time limit")
+        XCTAssertNotEqual(PageMarks.page(link, marks: marks()), .refused)
+    }
+
     func testEachCodesChipIsAddedAfterItsImageBeforeTheLinksAreMarked() {
         var inserted: [[String]] = []
         var rewritten: String?
@@ -149,7 +165,9 @@ final class PageMarksTests: XCTestCase {
         let judged = marks(approving: ["garden.example"])
         for (name, html) in [("fixture", DemoData.markedLinksPage), ("500 KB", large)] {
             var page = MarkedPage.refused
-            let took = ContinuousClock().measure { page = PageMarks.page(html, marks: judged) }
+            let took = ContinuousClock().measure {
+                page = PageMarks.page(html, marks: judged) { try Klartext.rewriteAnchors(in: $0, timeLimit: .seconds(60), $1) }
+            }
             XCTAssertNotEqual(page, .refused, name)
             print("marking time: \(name), \(html.utf8.count) bytes: \(took)")
         }
