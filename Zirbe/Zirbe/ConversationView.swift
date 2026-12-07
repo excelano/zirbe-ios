@@ -313,7 +313,7 @@ struct ConversationView: View {
         .alert("Shown as Text", isPresented: $refusedPage) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Zirbe couldn’t read this email’s page well enough to mark its links, so it stays in Chat View.")
+            Text("Zirbe couldn't read this email's page well enough to mark its links, so it stays in Chat View.")
         }
         .confirmationDialog(
             "Unsubscribe?",
