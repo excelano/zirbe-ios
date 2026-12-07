@@ -564,7 +564,7 @@ enum SearchIndex {
 public final class MailStore: @unchecked Sendable {
     /// The database. A `DatabasePool` on disk and a `DatabaseQueue` in memory, so
     /// the type is the protocol both satisfy.
-    private let database: any DatabaseWriter
+    let database: any DatabaseWriter
 
     /// Open (or create) a store. Pass a file path for the app's persistent
     /// database, or omit it for an in-memory store (tests, previews).

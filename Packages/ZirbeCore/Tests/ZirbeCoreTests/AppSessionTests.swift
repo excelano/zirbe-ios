@@ -346,6 +346,65 @@ final class AppSessionTests: XCTestCase {
         XCTAssertEqual(http.posts.count, 1, "an unexpired token restores without a refresh")
     }
 
+    // MARK: Regrouping after an update
+
+    private func seedUngroupedMail() async throws {
+        try await store.upsert(work)
+        let root = Message(messageID: "<root@x>", uid: 1, subject: "Renewal", from: Participant(address: "pat@x.com"), to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 60))
+        let reply = Message(messageID: "<r@x>", uid: 2, inReplyTo: "<root@x>", references: ["<root@x>"], subject: "Re: Renewal", from: Participant(address: work.emailAddress), to: [Participant(address: "pat@x.com")], date: Date(timeIntervalSince1970: 120))
+        try await store.save([root, reply], accountID: work.id, mailboxName: "INBOX")
+    }
+
+    func testAnUpgradeRethreadsBeforeTheFirstSync() async throws {
+        try await seedUngroupedMail()
+        credentials = FakeCredentials([work.id: "work-pw"])
+        let before = try await store.threadSummaries(accountID: work.id)
+        XCTAssertTrue(before.isEmpty)
+
+        let session = makeSession()
+        await session.restore()
+
+        XCTAssertEqual(session.model?.summaries.map(\.subject), ["Renewal"])
+        XCTAssertEqual(session.model?.summaries.first?.messageCount, 2)
+        XCTAssertEqual(defaults.integer(forKey: "threaderRules"), Threader.rules)
+    }
+
+    func testRethreadRunsOncePerRulesVersion() async throws {
+        try await seedUngroupedMail()
+        await makeSession().restore()
+        try await store.save(
+            [Message(messageID: "<new@x>", uid: 3, subject: "Lunch", from: Participant(address: "pat@x.com"), to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 180))],
+            accountID: work.id, mailboxName: "INBOX"
+        )
+
+        await makeSession().restore()
+        let unchanged = try await store.threadSummaries(accountID: work.id).map(\.subject)
+        XCTAssertEqual(unchanged, ["Renewal"])
+
+        defaults.set(Threader.rules - 1, forKey: "threaderRules")
+        await makeSession().restore()
+        let regrouped = try await store.threadSummaries(accountID: work.id).map(\.subject)
+        XCTAssertEqual(Set(regrouped), ["Renewal", "Lunch"])
+    }
+
+    func testAFailedRethreadIsTriedAgain() async throws {
+        try await seedUngroupedMail()
+        try await store.database.write { try $0.execute(sql: "ALTER TABLE thread RENAME TO thread_away") }
+
+        let failed = makeSession()
+        await failed.restore()
+
+        XCTAssertEqual(failed.accounts.map(\.id), [work.id], "launch goes on")
+        XCTAssertNil(defaults.object(forKey: "threaderRules"))
+
+        try await store.database.write { try $0.execute(sql: "ALTER TABLE thread_away RENAME TO thread") }
+        await makeSession().restore()
+
+        XCTAssertEqual(defaults.integer(forKey: "threaderRules"), Threader.rules)
+        let summaries = try await store.threadSummaries(accountID: work.id)
+        XCTAssertEqual(summaries.map(\.subject), ["Renewal"])
+    }
+
     // MARK: All Inboxes
 
     func testRestoringSeveralAccountsOpensAllInboxesMergedByRecency() async throws {

@@ -9,6 +9,7 @@
 // sign-out all live here, keeping the views thin.
 
 import Foundation
+import Logging
 import Observation
 import ZirbeMail
 
@@ -34,6 +35,8 @@ public final class AppSession {
     private let defaults: UserDefaults
 
     private static let currentAccountKey = "session.currentAccountID"
+    private static let threaderRulesKey = "threaderRules"
+    private static let log = Logger(label: "zirbe.session")
 
     public convenience init() {
         self.init(
@@ -121,7 +124,9 @@ public final class AppSession {
         #endif
         do {
             let store = try ensureStore()
-            for account in try await store.accounts() {
+            let accounts = try await store.accounts()
+            await regroupConversations(of: accounts, in: store)
+            for account in accounts {
                 let candidate = model(for: account, store)
                 do {
                     if let credential = try credentials.credential(for: account.id) {
@@ -138,6 +143,18 @@ public final class AppSession {
             rejudge()
         } catch {
             errorMessage = ErrorText.readable(error)
+        }
+    }
+
+    private func regroupConversations(of accounts: [Account], in store: MailStore) async {
+        guard defaults.integer(forKey: Self.threaderRulesKey) < Threader.rules else { return }
+        do {
+            for account in accounts {
+                try await store.rethread(accountID: account.id)
+            }
+            defaults.set(Threader.rules, forKey: Self.threaderRulesKey)
+        } catch {
+            Self.log.error("Regrouping conversations failed: \(String(describing: error))")
         }
     }
 
