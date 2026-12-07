@@ -43,7 +43,8 @@ struct MarkedEmailView: View {
                     onLoad: { page in
                         loaded = page
                         loads += 1
-                    }
+                    },
+                    onText: onRefused
                 )
             } else {
                 ProgressView()
