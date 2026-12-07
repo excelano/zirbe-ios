@@ -469,6 +469,47 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertTrue(LinkPanelButtons.opensAtOnce(approved, from: source.origin))
     }
 
+    func testAJoinOrUnsubscribeLinkFromAWarnedMessageNamesItsSenderAndIsNotOfferedForApproval() async throws {
+        await set([invoice], work)
+        await judge([work])
+        let join = "https://meet-portal.example/j/123"
+        let source = center.linkSource(messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id)
+        XCTAssertEqual(source.sender, "billing@vendor.example")
+        guard case .message(let warnings?) = source.origin else { return XCTFail("\(source.origin)") }
+        XCTAssertEqual(warnings, [.fakeReply])
+        let link = try XCTUnwrap(source.marks.judge(href: join, text: ""))
+        let panel = LinkPanelButtons(link: link, from: source.origin)
+        XCTAssertTrue(panel.warned)
+        XCTAssertFalse(panel.buttons.contains(.approve))
+        XCTAssertEqual(panel.apart, [.openAnyway])
+
+        let outside = center.linkSource(messageID: nil, in: invoiceThread(), accountID: work.id)
+        let unwarned = try XCTUnwrap(outside.marks.judge(href: join, text: ""))
+        XCTAssertTrue(LinkPanelButtons(link: unwarned, from: outside.origin).buttons.contains(.approve))
+    }
+
+    func testApprovingASiteOpensItsLinksAtOnceAndARefusedSiteChangesNothing() async throws {
+        await set([invoice], work)
+        await judge([work])
+        let link = { try XCTUnwrap(self.center.linkSource(messageID: "mid:<a@x>", in: self.invoiceThread(), accountID: self.work.id).marks.judge(href: "https://shop.vendor.example/pay", text: "")) }
+        XCTAssertFalse(try link().opensAtOnce)
+
+        let site = try XCTUnwrap(try link().approve)
+        try center.lists.lists.approve(site)
+        await settle()
+        XCTAssertTrue(try link().opensAtOnce)
+        let source = center.linkSource(messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id)
+        XCTAssertTrue(LinkPanelButtons.opensAtOnce(try link(), from: source.origin))
+
+        let before = center.lists.lists
+        XCTAssertThrowsError(try center.lists.lists.approve("github.io")) { error in
+            XCTAssertEqual(error as? Broad, .publicSuffix)
+        }
+        XCTAssertEqual(center.lists.lists, before)
+        await settle()
+        XCTAssertTrue(try link().opensAtOnce)
+    }
+
     func testALinkFromOutsideAMessageHasNoSender() {
         let source = center.linkSource(messageID: nil, in: invoiceThread(), accountID: work.id)
         XCTAssertNil(source.sender)
