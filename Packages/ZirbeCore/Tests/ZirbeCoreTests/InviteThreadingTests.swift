@@ -41,7 +41,7 @@ final class InviteThreadingTests: XCTestCase {
                             invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .accepted)))
         let other = message("<d@x>", from: pat, minutes: 30, subject: "Dinner", invite: invite("M2", summary: "Dinner"))
 
-        let threads = Threader.thread([first, update, reply, other], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([first, update, reply, other], account: TrustAccount(address: me.address, name: ""))
 
         XCTAssertEqual(threads.count, 2)
         let lunch = try? XCTUnwrap(threads.first { $0.messages.contains { $0.messageID == "<a@x>" } })
@@ -53,16 +53,16 @@ final class InviteThreadingTests: XCTestCase {
     func testInvitesWithoutAUIDStayApart() {
         let lunch = message("<a@x>", from: pat, minutes: 0, invite: invite(""))
         let dinner = message("<b@x>", from: sam, minutes: 10, subject: "Dinner", invite: invite("", summary: "Dinner"))
-        let threads = Threader.thread([lunch, dinner], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([lunch, dinner], account: TrustAccount(address: me.address, name: ""))
         XCTAssertEqual(threads.count, 2)
         XCTAssertEqual(threads.map(\.conversationMessages.count), [1, 1], "each shows its own card")
     }
 
     func testAMeetingThreadKeepsItsIDAsUpdatesArrive() {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
-        let before = Threader.thread([first], account: TrustAccount(address: me.address, name: "") ).first?.id
+        let before = Threader.thread([first], account: TrustAccount(address: me.address, name: "")).first?.id
         let update = message("<b@x>", from: pat, minutes: 10, invite: invite("M1", sequence: 1))
-        let after = Threader.thread([first, update], account: TrustAccount(address: me.address, name: "") ).first?.id
+        let after = Threader.thread([first, update], account: TrustAccount(address: me.address, name: "")).first?.id
         XCTAssertEqual(before, "mid:<a@x>")
         XCTAssertEqual(after, before, "no re-root when an update lands")
     }
@@ -71,7 +71,7 @@ final class InviteThreadingTests: XCTestCase {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
         let chat = message("<b@x>", from: me, minutes: 5, inReplyTo: "<a@x>", body: "Can we do 1pm?")
         let update = message("<c@x>", from: pat, minutes: 10, invite: invite("M1", sequence: 1))
-        let threads = Threader.thread([first, chat, update], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([first, chat, update], account: TrustAccount(address: me.address, name: ""))
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads.first?.messages.count, 3)
     }
@@ -102,7 +102,7 @@ final class InviteThreadingTests: XCTestCase {
     }
 
     private func conversations(_ messages: [Message]) -> Set<Set<String>> {
-        Set(Threader.thread(messages, account: TrustAccount(address: me.address, name: "") ).map { Set($0.messages.map(\.id)) })
+        Set(Threader.thread(messages, account: TrustAccount(address: me.address, name: "")).map { Set($0.messages.map(\.id)) })
     }
 
     func testAnUpdateListedBeforeItsInvitationStillJoinsIt() {
@@ -199,7 +199,7 @@ final class InviteThreadingTests: XCTestCase {
         let invitation = meeting("<invite>", from: pat, minutes: 2, inReplyTo: "<talk>")
         let chat = message("<chat>", from: sam, minutes: 3, body: "Which day?")
         let update = meeting("<update>", from: pat, minutes: 5, inReplyTo: "<chat>")
-        let threads = Threader.thread([talk, invitation, chat, update], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([talk, invitation, chat, update], account: TrustAccount(address: me.address, name: ""))
         XCTAssertEqual(Set(threads.map { Set($0.messages.map(\.id)) }),
                        [["mid:<talk>", "mid:<invite>", "mid:<chat>", "mid:<update>"]])
         XCTAssertEqual(threads.first?.id, "mid:<talk>", "the earliest message names the conversation")
@@ -207,9 +207,9 @@ final class InviteThreadingTests: XCTestCase {
 
     func testAJoinedConversationKeepsTheIDOfItsEarliestMessagesThread() {
         let invitation = meeting("<invite>", from: pat, minutes: 2, inReplyTo: "<unheld>")
-        let before = Threader.thread([invitation], account: TrustAccount(address: me.address, name: "") ).map(\.id)
+        let before = Threader.thread([invitation], account: TrustAccount(address: me.address, name: "")).map(\.id)
         let update = meeting("<update>", from: pat, minutes: 5)
-        let after = Threader.thread([invitation, update], account: TrustAccount(address: me.address, name: "") ).map(\.id)
+        let after = Threader.thread([invitation, update], account: TrustAccount(address: me.address, name: "")).map(\.id)
         XCTAssertEqual(before, ["mid:<unheld>"])
         XCTAssertEqual(after, before)
     }
@@ -227,7 +227,7 @@ final class InviteThreadingTests: XCTestCase {
     func testTheListRuleStillComesFirst() {
         let post = meeting("<invite>", from: pat, minutes: 1, list: "team.x.com")
         let update = meeting("<update>", from: pat, minutes: 5)
-        let threads = Threader.thread([post, update], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([post, update], account: TrustAccount(address: me.address, name: ""))
         XCTAssertEqual(threads.map(\.id), ["list:team.x.com"])
         XCTAssertEqual(threads.first?.messages.count, 2)
     }
@@ -237,7 +237,7 @@ final class InviteThreadingTests: XCTestCase {
         let second = meeting("<two>", from: pat, minutes: 2, list: "b.x.com")
         let stranger = meeting("<three>", from: eve, minutes: 3, organizer: "eve@y.net", list: "c.x.com")
         let update = meeting("<update>", from: pat, minutes: 5)
-        let threads = Threader.thread([second, update, stranger, first], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([second, update, stranger, first], account: TrustAccount(address: me.address, name: ""))
         let joined = threads.first { $0.id == "list:a.x.com" }
         XCTAssertEqual(Set(joined?.messages.map(\.id) ?? []), ["mid:<one>", "mid:<update>"])
         XCTAssertEqual(joined?.subject, "a.x.com")
@@ -247,7 +247,7 @@ final class InviteThreadingTests: XCTestCase {
         let post = meeting("<invite>", from: pat, minutes: 1, list: "team.x.com")
         let talk = message("<talk>", from: pat, minutes: 2, body: "Room changed")
         let update = meeting("<update>", from: pat, minutes: 5, inReplyTo: "<talk>")
-        let threads = Threader.thread([post, talk, update], account: TrustAccount(address: me.address, name: "") )
+        let threads = Threader.thread([post, talk, update], account: TrustAccount(address: me.address, name: ""))
         XCTAssertEqual(Set(threads.first { $0.id == "list:team.x.com" }?.messages.map(\.id) ?? []), ["mid:<invite>", "mid:<update>"])
         XCTAssertEqual(threads.first { $0.id != "list:team.x.com" }?.messages.map(\.id), ["mid:<talk>"])
     }
@@ -259,7 +259,7 @@ final class InviteThreadingTests: XCTestCase {
     }
 
     private func fixtureConversations(_ messages: [Message]) -> Set<Set<String>> {
-        Set(Threader.thread(messages, account: TrustAccount(address: "me@example.org", name: "") ).map { Set($0.messages.compactMap(\.messageID)) })
+        Set(Threader.thread(messages, account: TrustAccount(address: "me@example.org", name: "")).map { Set($0.messages.compactMap(\.messageID)) })
     }
 
     func testGoogleKeepsAnEventMovedToAnotherCalendarApartFromItsInvitation() throws {
@@ -303,7 +303,7 @@ final class InviteThreadingTests: XCTestCase {
         let reply = message("<d@x>", from: sam, minutes: 20,
                             invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .accepted)))
         let later = message("<e@x>", from: pat, minutes: 30, inReplyTo: "<a@x>", body: "See you there")
-        return Threader.thread([first, chat, update, reply, later], account: TrustAccount(address: me.address, name: "") ).first!
+        return Threader.thread([first, chat, update, reply, later], account: TrustAccount(address: me.address, name: "")).first!
     }
 
     private let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
@@ -331,7 +331,7 @@ final class InviteThreadingTests: XCTestCase {
         let ana = Participant(address: "ana@y.net", claimedName: "Ana")
         let answer = message("<b@x>", from: ana, minutes: 10, subject: "Accepted: Lunch",
                              invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Ana", address: "ana@y.net", status: .accepted)))
-        let thread = Threader.thread([invitation, answer], account: TrustAccount(address: me.address, name: "") ).first { $0.id == "mid:<b@x>" }!
+        let thread = Threader.thread([invitation, answer], account: TrustAccount(address: me.address, name: "")).first { $0.id == "mid:<b@x>" }!
         XCTAssertTrue(thread.conversationMessages.isEmpty)
 
         let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account, names: names)
@@ -343,7 +343,7 @@ final class InviteThreadingTests: XCTestCase {
     func testATiedSequenceKeepsTheNewerMessage() {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1", sequence: 1))
         let resend = message("<b@x>", from: pat, minutes: 10, invite: invite("M1", sequence: 1, summary: "Lunch (resent)"))
-        let thread = Threader.thread([first, resend], account: TrustAccount(address: me.address, name: "") ).first!
+        let thread = Threader.thread([first, resend], account: TrustAccount(address: me.address, name: "")).first!
         XCTAssertEqual(thread.conversationMessages.map(\.messageID), ["<a@x>", "<b@x>"])
         let cards = thread.cards(account: account, draftsFolder: nil)
         XCTAssertEqual(cards["mid:<a@x>"]?.state, .replaced)
@@ -358,7 +358,7 @@ final class InviteThreadingTests: XCTestCase {
                             invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .tentative)))
         let counter = message("<d@x>", from: sam, minutes: 30,
                               invite: invite("M1", method: .counter, replyFrom: .init(claimedName: "Sam", address: "sam@x.com", status: .tentative)))
-        let thread = Threader.thread([first, mine, maybe, counter], account: TrustAccount(address: me.address, name: "") ).first!
+        let thread = Threader.thread([first, mine, maybe, counter], account: TrustAccount(address: me.address, name: "")).first!
         let responses = thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account, names: names)
         XCTAssertEqual(responses.map(\.text), ["You accepted Lunch", "Sam said maybe to Lunch", "Sam proposed a new time for Lunch"])
     }
@@ -367,7 +367,7 @@ final class InviteThreadingTests: XCTestCase {
         let first = message("<a@x>", from: pat, minutes: 0, invite: invite("M1"))
         let bare = message("<b@x>", from: sam, minutes: 10,
                            invite: invite("M1", method: .reply, replyFrom: .init(claimedName: "Sam", address: "sam@x.com")), body: "")
-        let thread = Threader.thread([first, bare], account: TrustAccount(address: me.address, name: "") ).first!
+        let thread = Threader.thread([first, bare], account: TrustAccount(address: me.address, name: "")).first!
         XCTAssertTrue(thread.inviteResponses(cards: thread.cards(account: account, draftsFolder: nil), account: account, names: names).isEmpty)
 
         let store = try MailStore()

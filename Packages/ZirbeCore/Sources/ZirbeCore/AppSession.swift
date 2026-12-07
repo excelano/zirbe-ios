@@ -35,7 +35,7 @@ public final class AppSession {
     private let defaults: UserDefaults
 
     private static let currentAccountKey = "session.currentAccountID"
-    private static let threaderRulesKey = "threaderRules"
+    private static let threaderRulesKey = "session.threaderRules"
     private static let log = Logger(label: "zirbe.session")
 
     public convenience init() {

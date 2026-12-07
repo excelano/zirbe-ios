@@ -367,7 +367,7 @@ final class AppSessionTests: XCTestCase {
 
         XCTAssertEqual(session.model?.summaries.map(\.subject), ["Renewal"])
         XCTAssertEqual(session.model?.summaries.first?.messageCount, 2)
-        XCTAssertEqual(defaults.integer(forKey: "threaderRules"), Threader.rules)
+        XCTAssertEqual(defaults.integer(forKey: "session.threaderRules"), Threader.rules)
     }
 
     func testRethreadRunsOncePerRulesVersion() async throws {
@@ -382,7 +382,7 @@ final class AppSessionTests: XCTestCase {
         let unchanged = try await store.threadSummaries(accountID: work.id).map(\.subject)
         XCTAssertEqual(unchanged, ["Renewal"])
 
-        defaults.set(Threader.rules - 1, forKey: "threaderRules")
+        defaults.set(Threader.rules - 1, forKey: "session.threaderRules")
         await makeSession().restore()
         let regrouped = try await store.threadSummaries(accountID: work.id).map(\.subject)
         XCTAssertEqual(Set(regrouped), ["Renewal", "Lunch"])
@@ -400,12 +400,12 @@ final class AppSessionTests: XCTestCase {
         await failed.restore()
 
         XCTAssertEqual(failed.accounts.map(\.id), [work.id], "launch goes on")
-        XCTAssertNil(defaults.object(forKey: "threaderRules"))
+        XCTAssertNil(defaults.object(forKey: "session.threaderRules"))
 
         try await database.write { try $0.execute(sql: "ALTER TABLE thread_away RENAME TO thread") }
         await makeSession().restore()
 
-        XCTAssertEqual(defaults.integer(forKey: "threaderRules"), Threader.rules)
+        XCTAssertEqual(defaults.integer(forKey: "session.threaderRules"), Threader.rules)
         let summaries = try await store.threadSummaries(accountID: work.id)
         XCTAssertEqual(summaries.map(\.subject), ["Renewal"])
     }
