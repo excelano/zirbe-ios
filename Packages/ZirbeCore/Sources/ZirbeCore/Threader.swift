@@ -21,7 +21,7 @@ import ZirbeTrust
 
 public enum Threader {
     /// Raise whenever a grouping rule changes, so the next launch regroups what is cached.
-    public static let rules = 1
+    public static let rules = 2
 
     /// Group the messages held, every copy of each, into conversations.
     ///
@@ -32,6 +32,9 @@ public enum Threader {
     ///   - account: the account whose really sent messages, the copies in Sent
     ///     from its own addresses, never give a list: every copy of one joins a
     ///     list only by its recipients.
+    ///   - people: the lowercased addresses the user knows, which no list can
+    ///     claim as its posting address, as no address the account holds a plain
+    ///     message from can.
     /// - Returns: one `Thread` per conversation, each with its messages oldest
     ///   first. Thread order is unspecified; callers sort (typically by
     ///   `lastActivity`).
@@ -39,20 +42,21 @@ public enum Threader {
         _ held: [Message],
         mergeBySubject: Bool = false,
         sentMailbox: String? = nil,
-        account: TrustAccount
+        account: TrustAccount,
+        people: Set<String>
     ) -> [Thread] {
         let ids = Set(held.compactMap(\.messageID))
         let sent = SentByUser(
             held.map { trustMessage($0, sentMailbox: sentMailbox) },
             account: account
         )
-        let held = held.filter { message in
+        let held = refusingPostingAddresses(of: people, in: held.filter { message in
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
         }.map { message in
             var message = message
             if sent.contains(message.messageID) { message.mailingList = nil }
             return message
-        }
+        }, sent: sent)
         let messages = withoutDuplicates(held, sentMailbox: sentMailbox)
         let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages), held: held)
         let listed = Set(lists.values.joined().compactMap(\.messageID))
@@ -102,6 +106,24 @@ public enum Threader {
                     sentMailbox: sentMailbox
                 )
             }
+    }
+
+    private static func refusingPostingAddresses(of people: Set<String>, in held: [Message], sent: SentByUser) -> [Message] {
+        let listed = Set(held.filter { $0.mailingList != nil }.compactMap(\.messageID).filter { !$0.isEmpty })
+        let writers = Set(held.compactMap { message -> String? in
+            guard message.mailingList == nil, let from = message.from,
+                  message.messageID.flatMap({ $0.isEmpty ? nil : $0 }).map({ !sent.contains($0) && !listed.contains($0) }) ?? true
+            else { return nil }
+            return TrustText.addressKey(from.address)
+        })
+        return held.map { message in
+            var message = message
+            if let post = message.mailingList?.post {
+                let key = TrustText.addressKey(post)
+                if people.contains(key) || writers.contains(key) { message.mailingList?.post = nil }
+            }
+            return message
+        }
     }
 
     /// The copy shown and judged: Sent, then INBOX, then the first held.

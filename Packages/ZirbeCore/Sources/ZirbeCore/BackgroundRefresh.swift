@@ -64,6 +64,7 @@ public enum BackgroundRefresh {
         makeSync: (Account) -> SyncService
     ) async -> BackgroundRefreshResult {
         guard let accounts = try? await store.accounts() else { return .failed }
+        store.setPeople(TrustCenter.people(lists: TrustListsStore.saved(in: defaults), book: readBook(book)))
         var arrivals: [NewMailItem] = []
         var anySynced = false
         for account in accounts {
@@ -96,12 +97,15 @@ public enum BackgroundRefresh {
     }
 
     static func trust(accounts: [Account], defaults: UserDefaults, book: any ContactReader) -> Trust {
-        let people = DemoMode.isActive || book.access == .none ? [] : book.read()
-        return Trust(
+        Trust(
             lists: TrustListsStore.saved(in: defaults),
-            book: people.map { (address: $0.address, name: $0.name) },
+            book: readBook(book).map { (address: $0.address, name: $0.name) },
             accounts: accounts.map(\.trustAccount)
         )
+    }
+
+    private static func readBook(_ book: any ContactReader) -> [TrustPerson] {
+        DemoMode.isActive || book.access == .none ? [] : book.read()
     }
 
     private static func poll(

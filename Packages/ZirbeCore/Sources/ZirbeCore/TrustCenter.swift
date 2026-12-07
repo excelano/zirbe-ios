@@ -9,6 +9,8 @@ import ZirbeTrust
 public protocol TrustFactsSource: Sendable {
     func threadSignatures(accountID: String) async throws -> [String: ThreadSignature]
     func trustFacts(accountID: String) async throws -> [TrustConversation]
+    func setPeople(_ people: Set<String>) async
+    func rethread(accountID: String) async throws
 }
 
 extension MailStore: TrustFactsSource {}
@@ -49,6 +51,7 @@ public final class TrustCenter {
     @ObservationIgnored private var source: (any TrustFactsSource)?
     @ObservationIgnored private var facts: [String: AccountFacts] = [:]
     @ObservationIgnored private var needsFacts = false
+    @ObservationIgnored private var regrouped: Set<String> = []
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var again = false
     @ObservationIgnored private var observing = false
@@ -70,6 +73,10 @@ public final class TrustCenter {
         self.source = source
         needsFacts = true
         request()
+    }
+
+    public nonisolated static func people(lists: TrustLists, book: [TrustPerson]) -> Set<String> {
+        Set(lists.knownAddresses + book.map { TrustText.addressKey($0.address) })
     }
 
     public func judged(_ summary: ThreadSummary) -> (known: Bool, warned: Bool)? {
@@ -197,6 +204,19 @@ public final class TrustCenter {
 
     private func run() async {
         observe()
+        let people = Self.people(lists: lists.lists, book: book.people)
+        if let source, people != regrouped {
+            await source.setPeople(people)
+            do {
+                for account in accounts {
+                    try await source.rethread(accountID: account.id)
+                }
+                regrouped = people
+                needsFacts = true
+            } catch {
+                Self.log.error("Regrouping conversations for the people the user knows failed: \(String(describing: error))")
+            }
+        }
         let fetches = needsFacts
         needsFacts = false
         let input = Input(

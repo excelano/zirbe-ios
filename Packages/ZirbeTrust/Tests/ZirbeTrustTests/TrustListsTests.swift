@@ -57,6 +57,18 @@ final class TrustListsTests: XCTestCase {
         XCTAssertEqual(lists.knownSenders.map(\.entry), ["vendor.example"])
     }
 
+    func testOnlyAddressEntriesOfKnownSendersAndFavoritesNamePeople() {
+        let lists = TrustLists(
+            knownSenders: [
+                KnownSender(entry: "Ana@Gmail.com", name: nil),
+                KnownSender(entry: "example.org", name: nil),
+                KnownSender(entry: "@example.net", name: nil),
+            ],
+            favorites: ["bob@example.org"]
+        )
+        XCTAssertEqual(lists.knownAddresses, ["ana@gmail.com", "bob@example.org"])
+    }
+
     func testAFavoriteWithASpaceIsNotAdded() throws {
         var lists = TrustLists()
         try lists.favor("ana vendor.example")

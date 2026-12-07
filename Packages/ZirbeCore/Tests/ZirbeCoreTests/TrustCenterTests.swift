@@ -11,6 +11,8 @@ actor FakeTrustFacts: TrustFactsSource {
     private var held: Set<String> = []
     private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
     private(set) var reads = 0
+    private(set) var people: Set<String> = []
+    private(set) var regrouped: [String] = []
     private var failing = false
 
     struct ReadFailed: Error {}
@@ -21,6 +23,14 @@ actor FakeTrustFacts: TrustFactsSource {
 
     func set(_ conversations: [TrustConversation], accountID: String) {
         facts[accountID] = conversations
+    }
+
+    func setPeople(_ people: Set<String>) {
+        self.people = people
+    }
+
+    func rethread(accountID: String) async throws {
+        regrouped.append(accountID)
     }
 
     func hold(_ accountID: String) {
@@ -140,6 +150,39 @@ final class TrustCenterTests: XCTestCase {
         center.judged(key(thread, account), holding: held[key(thread, account)])
     }
 
+    func testAddingAKnownSenderRegroupsACachedConversationWithNoNetwork() async throws {
+        let mail = try MailStore()
+        try await mail.upsert(work)
+        let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
+        try await mail.save([
+            Message(messageID: "<e@x>", uid: 1, subject: "join", from: Participant(address: "evil@example.net"),
+                    to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 60), mailingList: claimed),
+            Message(messageID: "<d@x>", uid: 2, subject: "hello", from: Participant(address: "dan@example.net"),
+                    to: [Participant(address: "carol@example.com")], date: Date(timeIntervalSince1970: 120)),
+        ], accountID: work.id, mailboxName: "INBOX")
+        try await mail.rethread(accountID: work.id)
+        let before = try await mail.threadSummaries(accountID: work.id)
+        XCTAssertEqual(before.count, 1)
+
+        center.judge([work], in: mail)
+        await settle()
+        center.lists.lists.knownSenders.append(KnownSender(entry: "Carol@Example.com", name: nil))
+        await settle()
+
+        let after = try await mail.threadSummaries(accountID: work.id)
+        XCTAssertEqual(after.count, 2)
+    }
+
+    func testThePeopleTheUserKnowsAreSentToTheStoreWhichRegroupsEveryAccount() async {
+        center.lists.lists.favorites = ["bob@example.org", "example.net"]
+        book.people = [person(" Ana@Example.COM ")]
+        await judge([work, home])
+        let people = await store.people
+        let regrouped = await store.regrouped
+        XCTAssertEqual(people, ["bob@example.org", "ana@example.com"])
+        XCTAssertEqual(regrouped, [work.id, home.id])
+    }
+
     private func settle() async {
         let settled = await until { self.center.isSettled }
         XCTAssertTrue(settled, "the trust center did not settle")
@@ -165,7 +208,7 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertEqual(judged("t1")?.warned, true)
         let reads = await store.reads
 
-        try center.lists.lists.know("billing@vendor.example")
+        try center.lists.lists.know("vendor.example")
         await settle()
 
         XCTAssertEqual(center.warnings(messageID: "mid:<a@x>", accountID: work.id), [])

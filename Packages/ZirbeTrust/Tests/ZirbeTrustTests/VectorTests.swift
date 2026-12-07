@@ -33,7 +33,7 @@ enum Runners {
         "hosts": ["host"],
         "link_warning_texts": ["host"],
         "links": ["approved", "claimed", "href", "targets", "text", "vouched"],
-        "list_conversations": ["account", "messages", "name"],
+        "list_conversations": ["account", "messages", "name", "people"],
         "list_titles": ["deciding", "id", "name", "posted_from"],
         "look_alike": ["domain", "targets"],
         "name_warnings": ["address", "name"],

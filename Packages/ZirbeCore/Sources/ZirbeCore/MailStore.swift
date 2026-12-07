@@ -9,6 +9,7 @@
 
 import Foundation
 import GRDB
+import Synchronization
 import ZirbeTrust
 
 // MARK: - Stored records
@@ -565,6 +566,8 @@ public final class MailStore: @unchecked Sendable {
     /// The database. A `DatabasePool` on disk and a `DatabaseQueue` in memory, so
     /// the type is the protocol both satisfy.
     private let database: any DatabaseWriter
+
+    private let heldPeople = Mutex<Set<String>>([])
 
     /// Open (or create) a store. Pass a file path for the app's persistent
     /// database, or omit it for an in-memory store (tests, previews).
@@ -1360,11 +1363,18 @@ public final class MailStore: @unchecked Sendable {
         return (uid: UInt32(truncatingIfNeeded: uid), mailbox: row["mailboxName"])
     }
 
+    /// The addresses the user knows, lowercased. No list can claim one as its
+    /// posting address, so the grouping the next `rethread` makes depends on them.
+    public func setPeople(_ people: Set<String>) {
+        heldPeople.withLock { $0 = people }
+    }
+
     /// Recompute the conversation grouping for an account from all its stored
     /// messages and persist the result: rewrite the thread rows and stamp each
     /// message with its thread id. A full recompute is correct (a new message
     /// can bridge two previously separate threads) and fast at this scale.
     public func rethread(accountID: String) async throws {
+        let people = heldPeople.withLock { $0 }
         try await database.write { db in
             // Headers and stored previews only. A rethread never needs a body: the
             // threading pass reads the RFC 5322 headers, a thread row reads flags,
@@ -1381,7 +1391,8 @@ public final class MailStore: @unchecked Sendable {
             let threads = Threader.thread(
                 rows.map(\.message),
                 sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID),
-                account: account?.trustAccount ?? .nobody
+                account: account?.trustAccount ?? .nobody,
+                people: people
             )
             var snippetByMessage: [String: String] = [:]
             for row in rows where row.snippet != nil { snippetByMessage[row.id] = row.snippet }

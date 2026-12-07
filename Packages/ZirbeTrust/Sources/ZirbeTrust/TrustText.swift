@@ -54,6 +54,10 @@ public enum TrustText {
         UnicodeTables.whitespace.contains(scalar)
     }
 
+    public static func addressKey(_ address: String) -> String {
+        lowercased(trimmed(address))
+    }
+
     static func trimmed(_ text: String) -> String {
         String(trimmed(text.unicodeScalars))
     }

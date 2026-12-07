@@ -54,6 +54,12 @@ public struct TrustLists: Codable, Equatable, Sendable {
         Self.narrow(knownSenders.map(\.entry) + favorites)
     }
 
+    public var knownAddresses: [String] {
+        knownEntries.filter { entry in
+            entry.firstIndex(of: "@").map { $0 > entry.startIndex } == true
+        }.map(TrustText.addressKey)
+    }
+
     var favoriteEntries: [String] {
         Self.narrow(favorites)
     }

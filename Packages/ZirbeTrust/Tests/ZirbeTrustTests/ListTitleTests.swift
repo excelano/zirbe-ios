@@ -29,16 +29,42 @@ extension Runners {
             throw CaseError(description: "\(testCase.name) holds a reaction, which the runner does not place")
         }
         let account = TrustAccount(address: try testCase.string("account"), name: "")
-        check.equal("titles", listConversationTitles(messages, account: account))
+        let people = Set(try testCase.strings("people").map(TrustText.addressKey))
+        let found = listConversationsFound(messages, account: account, people: people)
+        check.equal("titles", found.map(\.title))
+        check.equal("lists", found.map { list in
+            JSON.object(["title": list.title.json, "post": list.post.json, "messages": list.messages.json])
+        })
     }
 }
 
+struct ListConversation {
+    var title: String
+    var post: String?
+    var messages: Int
+}
+
 func listConversationTitles(_ messages: [TrustMessage], account: TrustAccount) -> [String] {
+    listConversationsFound(messages, account: account, people: []).map(\.title)
+}
+
+func listConversationsFound(_ messages: [TrustMessage], account: TrustAccount, people: Set<String>) -> [ListConversation] {
     let sent = SentByUser(messages, account: account)
-    let messages = messages.map { message in
+    var messages = messages.map { message in
         var message = message
         if sent.contains(message.id) { message.mailingList = nil }
         return message
+    }
+    let listedIDs = Set(messages.filter { $0.mailingList != nil }.compactMap(\.id))
+    let writers = Set(messages.compactMap { message -> String? in
+        guard message.mailingList == nil, let from = message.from,
+              message.id.map({ !sent.contains($0) && !listedIDs.contains($0) }) ?? true else { return nil }
+        return TrustText.addressKey(from.address)
+    })
+    for index in messages.indices {
+        if let post = messages[index].mailingList?.post, people.contains(TrustText.addressKey(post)) || writers.contains(TrustText.addressKey(post)) {
+            messages[index].mailingList?.post = nil
+        }
     }
     var posts: [(post: String, id: String)] = []
     for list in messages.compactMap(\.mailingList) {
@@ -69,7 +95,13 @@ func listConversationTitles(_ messages: [TrustMessage], account: TrustAccount) -
     let latest = { (held: [TrustMessage]) in newest(held)?.date ?? 0 }
     return lists
         .sorted { latest($0.held) != latest($1.held) ? latest($0.held) > latest($1.held) : TrustText.precedes($0.id, $1.id) }
-        .map { listTitle(held: $0.held, id: $0.id, account: account) }
+        .map { list in
+            ListConversation(
+                title: listTitle(held: list.held, id: list.id, account: account),
+                post: newest(list.held.filter { $0.mailingList != nil })?.mailingList?.post,
+                messages: Set(list.held.compactMap(\.id)).count + list.held.filter { $0.id == nil }.count
+            )
+        }
 }
 
 private let me = "me@example.org"
