@@ -460,9 +460,32 @@ struct ConversationView: View {
         }
         if let address = DemoMode.linkPanel, !followedDemoLink, let row = stack.first(where: { !$0.isOwn }) {
             followedDemoLink = true
-            follow(address, inMessage: row.id)
+            if DemoMode.linkPanelUnjudged,
+               let link = trust.linkSource(messageID: row.id, in: newValue, accountID: model.account.id).marks.judge(href: address, text: "") {
+                pendingLink = LinkPanelRequest(link: link, origin: .message(warnings: nil), sender: row.message.from?.address)
+            } else {
+                follow(address, inMessage: row.id)
+            }
+        }
+        if DemoMode.tapsJoin, !followedDemoLink, let row = stack.first(where: { $0.message.invite?.joinURL != nil }),
+           let url = row.message.invite?.joinURL {
+            followedDemoLink = true
+            Task {
+                while trust.warnings(messageID: row.id, accountID: model.account.id) == nil {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                follow(url.absoluteString, inMessage: row.id, panelFirst: true)
+            }
         }
         #if DEBUG
+        if DemoMode.opensWebView, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
+            openedDemoPage = true
+            Task {
+                if let body = await model.htmlBody(for: row.id) {
+                    activeWeb = ActiveWeb(messageID: row.id, body: body, showImages: false)
+                }
+            }
+        }
         if DemoMode.opensMarkedLinks, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
             openedDemoPage = true
             activeWeb = ActiveWeb(messageID: row.id, body: WebViewBody(html: DemoData.markedLinksPage), showImages: false)

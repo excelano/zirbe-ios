@@ -92,6 +92,36 @@ public enum DemoMode {
         #endif
     }
 
+    /// Whether the panel `--demo-link-panel` opens shows its sender as not yet
+    /// judged, from `--demo-unjudged`. Release always returns false.
+    public static var linkPanelUnjudged: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-unjudged")
+        #else
+        return false
+        #endif
+    }
+
+    /// Whether an opened conversation taps Join on its first invitation, from
+    /// `--demo-join`, once its sender has been judged. Release always returns false.
+    public static var tapsJoin: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-join")
+        #else
+        return false
+        #endif
+    }
+
+    /// Whether an opened conversation shows its first message from someone else
+    /// in Web View, from `--demo-web`. Release always returns false.
+    public static var opensWebView: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-web")
+        #else
+        return false
+        #endif
+    }
+
     public static var opensMarkedLinks: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("--demo-link-marks")
@@ -554,6 +584,29 @@ public enum DemoData {
 
     private static func warningSamples() -> [Message] {
         let brand = Participant(address: "security@paypal-account-check.example", claimedName: "PayPal Security")
+        let start = Date().addingTimeInterval(24 * 3600)
+        let utc = DateFormatter()
+        utc.locale = Locale(identifier: "en_US_POSIX")
+        utc.timeZone = TimeZone(identifier: "UTC")
+        utc.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        var review = msg("brand-call-1", from: brand, to: [me], subject: "Invitation: Account review call",
+            body: "", minutesAgo: 20, seen: false, uid: 211)
+        review.invite = InviteParser.parse(iCalendar: [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "METHOD:REQUEST",
+            "BEGIN:VEVENT",
+            "UID:account-review@paypal-account-check.example",
+            "DTSTAMP:\(utc.string(from: Date()))",
+            "DTSTART:\(utc.string(from: start))",
+            "DTEND:\(utc.string(from: start.addingTimeInterval(30 * 60)))",
+            "SUMMARY:Account review call",
+            "URL:https://zoom.us/j/4471",
+            "ORGANIZER;CN=PayPal Security:mailto:\(brand.address)",
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(me.address)",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ].joined(separator: "\r\n") + "\r\n")
         return [
             msg("forged-1", from: Participant(address: me.address, claimedName: "DocuSign"), to: [me],
                 subject: "Please sign: lease renewal",
@@ -562,6 +615,7 @@ public enum DemoData {
             msg("brand-1", from: brand, to: [me], subject: "Your account is limited",
                 body: "We noticed unusual activity. Confirm your details within 24 hours to keep your account.",
                 minutesAgo: 12, seen: false, uid: 210),
+            review,
         ]
     }
 }
