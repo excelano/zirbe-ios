@@ -22,7 +22,7 @@ let package = Package(
         .package(url: "https://github.com/Cocoanetics/SwiftMail", revision: "3b09f6e7de8273c19fb5c8f296cd2bdecc55c99e"),
         // Klartext reduces an HTML body to text (MailEngine's fetch path). Content
         // only, on-device, SwiftSoup-backed.
-        .package(url: "https://github.com/excelano/klartext", from: "1.10.1"),
+        .package(url: "https://github.com/excelano/klartext", from: "1.10.2"),
     ],
     targets: [
         .target(

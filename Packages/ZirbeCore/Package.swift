@@ -27,7 +27,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-log.git", from: "1.17.0"),
         // Klartext owns quote seam detection and trailer synthesis; QuotedText is
         // now the Zirbe-domain adapter over it.
-        .package(url: "https://github.com/excelano/klartext", from: "1.10.1"),
+        .package(url: "https://github.com/excelano/klartext", from: "1.10.2"),
     ],
     targets: [
         .target(
