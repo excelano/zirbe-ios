@@ -458,6 +458,7 @@ struct ConversationView: View {
                 answeredIn: row.id == newValue.context?.id ? newValue.id : nil
             )
         }
+        #if DEBUG
         if let address = DemoMode.linkPanel, !followedDemoLink, let row = stack.first(where: { !$0.isOwn }) {
             followedDemoLink = true
             if DemoMode.linkPanelUnjudged,
@@ -477,7 +478,6 @@ struct ConversationView: View {
                 follow(url.absoluteString, inMessage: row.id, panelFirst: true)
             }
         }
-        #if DEBUG
         if DemoMode.opensWebView, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
             openedDemoPage = true
             Task {
