@@ -517,7 +517,7 @@ public actor SyncService {
     /// left as it was.
     private func markUnread(threadIDs: [String], login: MailLogin) async throws {
         let chosen = try await store.newestFromOthers(
-            threadIDs: threadIDs, accountID: account.id, ownAddresses: account.ownAddresses
+            threadIDs: threadIDs, accountID: account.id, account: account.trustAccount
         )
         let onServer = chosen.compactMap { ref in ref.uid.map { (uid: $0, mailbox: ref.mailbox) } }
         if !onServer.isEmpty {

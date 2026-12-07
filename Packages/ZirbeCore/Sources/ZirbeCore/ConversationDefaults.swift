@@ -24,14 +24,14 @@ public enum ConversationDefaults {
     public static func displayTitle(
         subject: String,
         participants: [Participant],
-        ownAddresses: Set<String>,
+        account: TrustAccount,
         names: Trust
     ) -> String {
         let trimmed = subject.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty && trimmed != unnamedSubject { return trimmed }
 
         let others = participants
-            .filter { !ownAddresses.contains($0.address) }
+            .filter { !account.owns($0.address) }
             .prefix(3)
             .map { $0.shown(by: names) }
         guard !others.isEmpty else { return unnamedSubject }

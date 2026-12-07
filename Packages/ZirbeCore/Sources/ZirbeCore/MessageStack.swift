@@ -63,7 +63,7 @@ public enum MessageStack {
     /// separator, and doesn't close the day the message before it opened.
     public static func rows(
         _ messages: [Message],
-        ownedBy ownAddresses: Set<String>,
+        ownedBy account: TrustAccount,
         calendar: Calendar = .current
     ) -> [StackedMessage] {
         messages.enumerated().map { index, message in
@@ -71,7 +71,7 @@ public enum MessageStack {
             let previous = index > 0 ? messages[index - 1] : nil
             let next = index < messages.count - 1 ? messages[index + 1] : nil
             let startsRun = previous.map { $0.from?.address != message.from?.address } ?? true
-            let isOwn = Trust.mine(from: message.from?.address, inSent: message.inSent, owns: ownAddresses.contains)
+            let isOwn = Trust.mine(from: message.from?.address, inSent: message.inSent, owns: account.owns)
             let daySeparator = separator(for: message, after: previous, calendar: calendar)
 
             return StackedMessage(
@@ -85,7 +85,7 @@ public enum MessageStack {
                 notes: SenderNotes(
                     from: message.from?.address,
                     replyTo: message.replyTo.map(\.address),
-                    own: isOwn || Trust.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: ownAddresses.contains)
+                    own: isOwn || Trust.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: account.owns)
                 ),
                 shownAddress: message.from.map { Hosts.shownAddress($0.address) }
             )

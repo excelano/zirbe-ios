@@ -53,11 +53,6 @@ public struct Account: Sendable, Hashable, Identifiable, Codable {
         self.aliases = aliases
     }
 
-    /// The account's address and its aliases, lowercased.
-    public var ownAddresses: Set<String> {
-        Set(([emailAddress] + aliases).map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
-    }
-
     /// Whether `address` is one of the account's own.
     public func owns(_ address: String) -> Bool {
         trustAccount.owns(address)

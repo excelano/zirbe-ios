@@ -43,16 +43,16 @@ public enum ReplyBuilder {
         if let list = thread.mailingList, let post = list.post {
             return ([Participant(address: post)], [])
         }
-        var placed = account.ownAddresses
+        var placed = Set<String>()
 
         var to: [Participant] = []
         let replyTo = latest.replyTo.filter { !account.owns($0.address) }
         let answering = replyTo.isEmpty ? [latest.from].compactMap { $0 } : replyTo
-        for p in (answering + latest.to) where placed.insert(p.address).inserted {
+        for p in (answering + latest.to) where !account.owns(p.address) && placed.insert(p.address).inserted {
             to.append(p)
         }
         var cc: [Participant] = []
-        for p in latest.cc where placed.insert(p.address).inserted {
+        for p in latest.cc where !account.owns(p.address) && placed.insert(p.address).inserted {
             cc.append(p)
         }
 

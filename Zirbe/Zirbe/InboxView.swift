@@ -996,7 +996,7 @@ private struct ThreadRow: View {
         ConversationDefaults.displayTitle(
             subject: summary.subject,
             participants: summary.participants,
-            ownAddresses: owner?.ownAddresses ?? [],
+            account: owner?.trustAccount ?? .nobody,
             names: trust.trust
         )
     }

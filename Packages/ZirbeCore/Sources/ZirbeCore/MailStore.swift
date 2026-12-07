@@ -868,11 +868,11 @@ public final class MailStore: @unchecked Sendable {
     }
 
     /// Each thread's newest message, by date, from someone other than
-    /// `ownAddresses`, reactions aside: the one Mark Unread marks.
+    /// `account`, reactions aside: the one Mark Unread marks.
     public func newestFromOthers(
         threadIDs: [String],
         accountID: String,
-        ownAddresses: Set<String>
+        account: TrustAccount
     ) async throws -> [(id: String, uid: UInt32?, mailbox: String)] {
         guard !threadIDs.isEmpty else { return [] }
         let rows: [Row] = try await database.read { db in
@@ -884,7 +884,7 @@ public final class MailStore: @unchecked Sendable {
         var newest: [String: Row] = [:]
         for row in rows {
             guard let from: String = row["fromAddress"],
-                  !ownAddresses.contains(from.trimmingCharacters(in: .whitespaces).lowercased()),
+                  !account.owns(from),
                   let thread: String = row["threadID"] else { continue }
             let date: Date = row["date"] ?? .distantPast
             if let known = newest[thread], (known["date"] as Date? ?? .distantPast) >= date { continue }
@@ -1226,7 +1226,7 @@ public final class MailStore: @unchecked Sendable {
     public func sentCopiesToSeek(accountID: String) async throws -> [(id: String, messageID: String)] {
         try await database.write { db in
             let sent = try Self.mailboxName(role: .sent, in: db, accountID: accountID)
-            let own = try Account.fetchOne(db, key: accountID)?.ownAddresses ?? []
+            let own = try Account.fetchOne(db, key: accountID)?.trustAccount ?? .nobody
             var seek: [(id: String, messageID: String)] = []
             var settled: [String] = []
             for row in try Row.fetchAll(db, sql: """
@@ -1240,7 +1240,7 @@ public final class MailStore: @unchecked Sendable {
                 let from: String? = row["fromAddress"]
                 if let messageID = row["messageID"] as String?, !messageID.isEmpty,
                    row["mailboxName"] as String? != sent, row["sentUID"] as Int64? == nil,
-                   let from, own.contains(from.trimmingCharacters(in: .whitespaces).lowercased()) {
+                   let from, own.owns(from) {
                     seek.append((id: id, messageID: messageID))
                 } else {
                     settled.append(id)
@@ -1380,7 +1380,6 @@ public final class MailStore: @unchecked Sendable {
             let account = try Account.fetchOne(db, key: accountID)
             let threads = Threader.thread(
                 rows.map(\.message),
-                ownAddresses: account?.ownAddresses ?? [],
                 sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID),
                 account: account?.trustAccount ?? .nobody
             )
@@ -1873,7 +1872,7 @@ public final class MailStore: @unchecked Sendable {
             for index in messages.indices where invited[index] && messages[index].invite == nil {
                 messages[index].invite = TrustInvite()
             }
-            let own = account.ownAddresses
+            let own = account.trustAccount
             var conversations: [TrustConversation] = []
             let threads = try Row.fetchCursor(db, sql: TrustRead.threads, arguments: [accountID])
             while let row = try threads.next() {
@@ -1888,7 +1887,7 @@ public final class MailStore: @unchecked Sendable {
                         startsWithContext: context != nil
                     ))
                 }
-                if let address = row[2] as String?, !own.contains(address) {
+                if let address = row[2] as String?, !own.owns(address) {
                     conversations[conversations.count - 1].members.append(Self.trustPerson(address, name: row[3]))
                 }
             }
@@ -1941,7 +1940,7 @@ public final class MailStore: @unchecked Sendable {
                 message.inSent = row.mailboxName == sent || row.sentUID != nil
                 message.inDrafts = row.mailboxName == drafts
                 if message.inSent, message.messageID?.isEmpty == false,
-                   let from = message.from, account?.trustAccount.owns(from.address) == true {
+                   let from = message.from, account?.owns(from.address) == true {
                     message.mailingList = nil
                 }
                 return message

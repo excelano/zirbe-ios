@@ -129,7 +129,7 @@ final class DemoDataTests: XCTestCase {
         let cabin = try XCTUnwrap(summaries.first { $0.subject == "Cabin weekend" })
         let loaded = try await store.thread(id: cabin.id, accountID: DemoData.account.id)
         let thread = try XCTUnwrap(loaded)
-        let rows = MessageStack.rows(thread.messages, ownedBy: DemoData.account.ownAddresses)
+        let rows = MessageStack.rows(thread.messages, ownedBy: DemoData.account.trustAccount)
         XCTAssertEqual(rows.map(\.isOwn), [false, false, true, false])
     }
 

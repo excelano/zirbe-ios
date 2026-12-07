@@ -23,8 +23,6 @@ public enum Threader {
     /// Group the messages held, every copy of each, into conversations.
     ///
     /// - Parameters:
-    ///   - ownAddresses: the account's addresses, lowercased. A private reply is
-    ///     judged by who it went to besides these.
     ///   - mergeBySubject: when true, runs JWZ's final subject-grouping step to
     ///     also merge root threads that share a normalized subject. Off by
     ///     default; see the file note on false merges.
@@ -36,7 +34,6 @@ public enum Threader {
     ///   `lastActivity`).
     public static func thread(
         _ held: [Message],
-        ownAddresses: Set<String> = [],
         mergeBySubject: Bool = false,
         sentMailbox: String? = nil,
         account: TrustAccount
@@ -66,7 +63,7 @@ public enum Threader {
             uniquingKeysWith: { first, _ in first }
         )
         let threads = joinMeetings(roots).flatMap {
-            makeThreads($0, ownAddresses: ownAddresses, sentMailbox: sentMailbox)
+            makeThreads($0, account: account, sentMailbox: sentMailbox)
         }.map { thread in
             guard thread.context == nil,
                   let first = thread.messages.first,
@@ -92,7 +89,7 @@ public enum Threader {
             guard let list = message.messageID.flatMap({ listOf[$0] }) else { continue }
             heldIn[list, default: []].append(message)
         }
-        return joinOrphans(threads, held: Set(messages.compactMap(\.messageID)), ownAddresses: ownAddresses, sentMailbox: sentMailbox)
+        return joinOrphans(threads, held: Set(messages.compactMap(\.messageID)), account: account, sentMailbox: sentMailbox)
             + lists.map { list, messages in
                 makeListThread(
                     listID: list,
@@ -206,9 +203,9 @@ public enum Threader {
     /// are exactly the reply's people (the account's own addresses aside), and
     /// which had a message in the 30 days before it. A forward, or a message
     /// with no reply prefix, starts a conversation of its own.
-    private static func joinOrphans(_ threads: [Thread], held: Set<String>, ownAddresses: Set<String>, sentMailbox: String?) -> [Thread] {
+    private static func joinOrphans(_ threads: [Thread], held: Set<String>, account: TrustAccount, sentMailbox: String?) -> [Thread] {
         func people(_ thread: Thread) -> Set<String> {
-            Set(thread.participants.map { $0.address.lowercased() }).subtracting(ownAddresses)
+            Set(thread.participants.map { $0.address.lowercased() }.filter { !account.owns($0) })
         }
         var joined = threads
         while let (orphan, target) = joined.indices.lazy.compactMap({ index -> (Int, Int)? in
@@ -506,7 +503,7 @@ public enum Threader {
 
     // MARK: - Thread assembly
 
-    private static func makeThreads(_ roots: [Container], ownAddresses: Set<String>, sentMailbox: String?) -> [Thread] {
+    private static func makeThreads(_ roots: [Container], account: TrustAccount, sentMailbox: String?) -> [Thread] {
         let held = roots.map { root -> [Message] in
             var collected: [Message] = []
             collect(root, into: &collected)
@@ -515,7 +512,7 @@ public enum Threader {
         let messages = held.joined().chronological(sentMailbox: sentMailbox)
         let earliest = held.firstIndex { $0.contains { $0.id == messages.first?.id } } ?? 0
         let mainID = threadID(for: roots[earliest], messages: held[earliest])
-        let branches = Branches(messages, ownAddresses: ownAddresses)
+        let branches = Branches(messages, account: account)
         return branches.order.map { branch in
             let own = messages.indices.filter { branches.resolved[$0] == branch }.map { messages[$0] }
             switch branch {
@@ -575,7 +572,7 @@ public enum Threader {
         private(set) var resolved: [Branch?]
         private(set) var order: [Branch] = []
 
-        init(_ messages: [Message], ownAddresses: Set<String>) {
+        init(_ messages: [Message], account: TrustAccount) {
             var position: [String: Int] = [:]
             for (index, message) in messages.enumerated() {
                 if let mid = message.messageID, !mid.isEmpty, position[mid] == nil { position[mid] = index }
@@ -586,7 +583,7 @@ public enum Threader {
                     .first { $0 != index }
             }
             resolved = Array(repeating: nil, count: messages.count)
-            let audiences = messages.map { Self.audience(of: $0, ownAddresses: ownAddresses) }
+            let audiences = messages.map { Self.audience(of: $0, account: account) }
             for index in messages.indices {
                 var visiting: Set<Int> = []
                 _ = resolve(index, messages: messages, audiences: audiences, visiting: &visiting)
@@ -624,9 +621,8 @@ public enum Threader {
             !reply.isEmpty && (reply.isDisjoint(with: parent) || (reply.count == 1 && parent.count > 1))
         }
 
-        private static func audience(of message: Message, ownAddresses: Set<String>) -> Set<String> {
-            Set(([message.from].compactMap { $0 } + message.to + message.cc).map(\.address))
-                .subtracting(ownAddresses)
+        private static func audience(of message: Message, account: TrustAccount) -> Set<String> {
+            Set(([message.from].compactMap { $0 } + message.to + message.cc).map(\.address).filter { !account.owns($0) })
         }
     }
 

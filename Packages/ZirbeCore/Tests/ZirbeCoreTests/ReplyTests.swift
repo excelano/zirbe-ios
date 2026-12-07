@@ -62,6 +62,13 @@ final class ReplyTests: XCTestCase {
         XCTAssertEqual(to.map(\.address), ["p@x.com"])
     }
 
+    func testReplyAllKeepsARecipientWhoseNonASCIILettersDifferInCaseFromAnAlias() {
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com", aliases: ["ÄNA@x.com"])
+        let m = message(id: "<a@x>", from: "p@x.com", to: ["äna@x.com"], minutes: 0)
+        let (to, _) = ReplyBuilder.replyAllRecipients(to: thread([m]), as: account, names: .unnamed)
+        XCTAssertEqual(to.map(\.address), ["p@x.com", "äna@x.com"])
+    }
+
     func testReplyAllDedupesAcrossToAndCcWithToWinning() {
         // q is on both To and Cc; it should appear once, on To.
         let m = message(id: "<a@x>", from: "p@x.com", to: ["q@x.com"], cc: ["q@x.com", "r@x.com"], minutes: 0)
@@ -162,7 +169,7 @@ final class ReplyTests: XCTestCase {
         let m2 = message(id: "<b@x>", from: "p@x.com", to: ["q@x.com"], references: ["<a@x>"], minutes: 1)
         let m3 = message(id: "<c@x>", from: "p@x.com", to: ["q@x.com", "s@x.com"], references: ["<a@x>", "<b@x>"], minutes: 2)
 
-        let deltas = ParticipantChange.deltas(across: [m1, m2, m3], excluding: ["me@x.com"])
+        let deltas = ParticipantChange.deltas(across: [m1, m2, m3], excluding: TrustAccount(address: "me@x.com", name: ""))
         XCTAssertEqual(deltas.count, 2)
         XCTAssertEqual(deltas[0].messageID, "mid:<b@x>")
         XCTAssertEqual(deltas[0].removed.map(\.address), ["r@x.com"])
@@ -176,7 +183,7 @@ final class ReplyTests: XCTestCase {
         // me drops off the second message; that must not surface as a change.
         let m1 = message(id: "<a@x>", from: "p@x.com", to: ["me@x.com", "q@x.com"], minutes: 0)
         let m2 = message(id: "<b@x>", from: "p@x.com", to: ["q@x.com"], references: ["<a@x>"], minutes: 1)
-        let deltas = ParticipantChange.deltas(across: [m1, m2], excluding: ["me@x.com"])
+        let deltas = ParticipantChange.deltas(across: [m1, m2], excluding: TrustAccount(address: "me@x.com", name: ""))
         XCTAssertTrue(deltas.isEmpty)
     }
 
@@ -184,7 +191,7 @@ final class ReplyTests: XCTestCase {
         // Same people, addressing rearranged (q moves from To to Cc): no change.
         let m1 = message(id: "<a@x>", from: "p@x.com", to: ["q@x.com"], minutes: 0)
         let m2 = message(id: "<b@x>", from: "p@x.com", to: [], cc: ["q@x.com"], references: ["<a@x>"], minutes: 1)
-        let deltas = ParticipantChange.deltas(across: [m1, m2], excluding: ["me@x.com"])
+        let deltas = ParticipantChange.deltas(across: [m1, m2], excluding: TrustAccount(address: "me@x.com", name: ""))
         XCTAssertTrue(deltas.isEmpty)
     }
 
@@ -193,12 +200,12 @@ final class ReplyTests: XCTestCase {
         // nobody joined or left.
         let m1 = message(id: "<a@x>", from: "relay@x.com", to: ["me@x.com"], minutes: 0)
         let m2 = message(id: "<b@x>", from: "p@x.com", to: ["me@x.com"], references: ["<a@x>"], minutes: 1)
-        XCTAssertTrue(ParticipantChange.deltas(across: [m1, m2], excluding: ["me@x.com"]).isEmpty)
+        XCTAssertTrue(ParticipantChange.deltas(across: [m1, m2], excluding: TrustAccount(address: "me@x.com", name: "")).isEmpty)
     }
 
     func testParticipantChangeCountsAnAliasAsMe() {
         let m1 = message(id: "<a@x>", from: "p@x.com", to: ["hello@x.com", "q@x.com"], minutes: 0)
         let m2 = message(id: "<b@x>", from: "p@x.com", to: ["q@x.com"], references: ["<a@x>"], minutes: 1)
-        XCTAssertTrue(ParticipantChange.deltas(across: [m1, m2], excluding: ["me@x.com", "hello@x.com"]).isEmpty)
+        XCTAssertTrue(ParticipantChange.deltas(across: [m1, m2], excluding: TrustAccount(address: "me@x.com", name: "", aliases: ["hello@x.com"])).isEmpty)
     }
 }

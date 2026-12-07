@@ -13,6 +13,7 @@
 // are reported normally.
 
 import Foundation
+import ZirbeTrust
 
 public enum ParticipantChange {
     /// The people added and removed at one message boundary, shown above that
@@ -39,7 +40,7 @@ public enum ParticipantChange {
     /// answers the one before it and more than one other person is involved on
     /// either side: one person swapped for another is just who's talking, and the
     /// sender's name already says so. Boundaries with no change are omitted.
-    public static func deltas(across messages: [Message], excluding ownAddresses: Set<String>) -> [Delta] {
+    public static func deltas(across messages: [Message], excluding account: TrustAccount) -> [Delta] {
         guard messages.count >= 2 else { return [] }
 
         var deltas: [Delta] = []
@@ -48,8 +49,8 @@ public enum ParticipantChange {
             let message = messages[index]
             let before = members(of: previous)
             let after = members(of: message)
-            let beforeAddrs = Set(before.map(\.address)).subtracting(ownAddresses)
-            let afterAddrs = Set(after.map(\.address)).subtracting(ownAddresses)
+            let beforeAddrs = Set(before.map(\.address).filter { !account.owns($0) })
+            let afterAddrs = Set(after.map(\.address).filter { !account.owns($0) })
 
             let answersPrevious = message.inReplyTo == nil || message.inReplyTo == previous.messageID
             guard answersPrevious, beforeAddrs.count > 1 || afterAddrs.count > 1 else { continue }

@@ -71,7 +71,7 @@ final class TrustFactsTests: XCTestCase {
         let summaries = try await store.threadSummaries(accountID: account.id)
         let summary = try XCTUnwrap(summaries.first { $0.subject == subject })
         let thread = try await store.thread(id: summary.key.threadID, accountID: account.id)
-        return MessageStack.rows(try XCTUnwrap(thread).messages, ownedBy: account.ownAddresses)
+        return MessageStack.rows(try XCTUnwrap(thread).messages, ownedBy: account.trustAccount)
     }
 
     func testForgedMailFromTheUsersAddressHeldOnlyInTheInboxIsDrawnAsSomeoneElsesWithItsAddressAndWarning() async throws {

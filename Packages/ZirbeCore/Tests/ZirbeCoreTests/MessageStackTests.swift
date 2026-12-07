@@ -1,5 +1,6 @@
 import XCTest
 @testable import ZirbeCore
+import ZirbeTrust
 
 /// How messages group into runs and where day separators fall. This drives the
 /// tail, the sender name, the spacing between runs, and the date dividers — all of
@@ -29,7 +30,7 @@ final class MessageStackTests: XCTestCase {
     }
 
     private func rows(_ messages: [Message]) -> [StackedMessage] {
-        MessageStack.rows(messages, ownedBy: [me], calendar: calendar)
+        MessageStack.rows(messages, ownedBy: TrustAccount(address: me, name: ""), calendar: calendar)
     }
 
     func testARunEndsWhenTheSenderChanges() {

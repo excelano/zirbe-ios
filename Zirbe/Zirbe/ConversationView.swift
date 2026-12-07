@@ -407,7 +407,7 @@ struct ConversationView: View {
         ConversationDefaults.displayTitle(
             subject: summary.subject,
             participants: summary.participants,
-            ownAddresses: model.account.ownAddresses,
+            account: model.account.trustAccount,
             names: trust.trust
         )
     }
@@ -448,7 +448,7 @@ struct ConversationView: View {
             return
         }
         let messages = [newValue.context].compactMap { $0 } + newValue.conversationMessages
-        stack = MessageStack.rows(messages, ownedBy: model.account.ownAddresses)
+        stack = MessageStack.rows(messages, ownedBy: model.account.trustAccount)
         if DemoMode.senderPanel != nil, senderPanel == nil, let row = stack.first(where: { !$0.isOwn }), let from = row.message.from {
             senderPanel = SenderPanelRequest(
                 messageID: row.id,
@@ -503,7 +503,7 @@ struct ConversationView: View {
         // A mailing list's members change with every post, so its conversation
         // shows no notes of people joining or leaving.
         participantDeltas = newValue.mailingList != nil ? [:] : Dictionary(
-            ParticipantChange.deltas(across: messages, excluding: model.account.ownAddresses)
+            ParticipantChange.deltas(across: messages, excluding: model.account.trustAccount)
                 .map { ($0.messageID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
