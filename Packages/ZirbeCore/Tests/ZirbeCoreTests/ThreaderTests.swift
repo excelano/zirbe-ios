@@ -489,7 +489,7 @@ final class ThreaderTests: XCTestCase {
         }
     }
 
-    func testYourPostToAListWithoutAPostingAddressIsNotPutInTheList() {
+    func testYourPostToAListWithoutAPostingAddressIsNotPutInTheList() throws {
         let (sent, delivered) = sentAndDelivered(
             to: "hiking@lists.example.org",
             list: MailingList(id: "hiking.lists.example.org", name: "Hiking Club")
@@ -505,7 +505,8 @@ final class ThreaderTests: XCTestCase {
         unposted.mailingList = delivered.mailingList
         let withMember = threaded([unposted, sent, delivered])
 
-        XCTAssertNil(withMember.first { $0.subject == "Lunch" }?.mailingList)
+        let lunch = try XCTUnwrap(withMember.first { $0.subject == "Lunch" })
+        XCTAssertNil(lunch.mailingList)
     }
 
     func testAForgedCopyNamingYourRecipientAsTheListsAddressDoesNotPutYouInTheList() {
