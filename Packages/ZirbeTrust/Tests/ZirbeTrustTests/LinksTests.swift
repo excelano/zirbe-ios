@@ -139,6 +139,17 @@ final class LinksTests: XCTestCase {
         XCTAssertFalse(sites(["dropbox.com"], vouched: "gmail.com").approves("example.org"))
     }
 
+    func testApprovingANumericAddressCoversThatAddressOnly() throws {
+        let approved = sites(["192.0.2.7"])
+        let followed = try judged("http://192.0.2.7/x", sites: approved)
+        XCTAssertTrue(followed.approved)
+        XCTAssertEqual(followed.host, "192.0.2.7")
+        XCTAssertFalse(try judged("http://192.0.3.7/x", sites: approved).approved)
+        let hex = try judged("http://0xC0000207/", sites: approved)
+        XCTAssertEqual(hex.host, "192.0.2.7")
+        XCTAssertTrue(hex.approved)
+    }
+
     func testATrailingDotDoesNotHideTheHost() throws {
         let shared = try judged("https://docs.google.com./forms/x")
         XCTAssertEqual(shared.host, "docs.google.com")

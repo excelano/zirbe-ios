@@ -158,10 +158,12 @@ final class LinkPanelTextTests: XCTestCase {
         XCTAssertEqual(link.shownHost.site, "garden.example")
     }
 
-    func testANumericHostIsSplitAsTheDesktopSplitsIt() throws {
-        let numeric = try judged("http://192.0.2.7/login")
-        XCTAssertEqual(numeric.shownHost.rest, "192.0.")
-        XCTAssertEqual(numeric.shownHost.site, "2.7")
+    func testANumericAddressIsShownAsOnePiece() throws {
+        for href in ["http://192.0.2.7/login", "http://0xC0000207/"] {
+            let numeric = try judged(href)
+            XCTAssertEqual(numeric.shownHost.rest, "", href)
+            XCTAssertEqual(numeric.shownHost.site, "192.0.2.7", href)
+        }
     }
 
     func testAnEncodedHostIsShownAsItReads() throws {

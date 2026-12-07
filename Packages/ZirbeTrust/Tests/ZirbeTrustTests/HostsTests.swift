@@ -70,6 +70,15 @@ final class HostsTests: XCTestCase {
         XCTAssertEqual(Hosts.shownAddress("anna@xn--bcher-kva.de"), "anna@bücher.de")
     }
 
+    func testAnAddressMadeOfNumbersHasNoRegistrableDomain() {
+        for host in ["192.0.2.7", "192.0.2.7.", "[2001:db8::1]", "2001:db8::1", "::ffff:192.0.2.7", "2001:DB8::ABCD", "::", "1::"] {
+            XCTAssertNil(Hosts.registrable(host), host)
+        }
+        for host in ["01.2.3.4", "256.1.1.1", "1.2.3", "1:2:3:4:5:6:7:8:9", "12345::1", "1:::2", "[1.2.3.4"] {
+            XCTAssertFalse(Hosts.isNumeric(host), host)
+        }
+    }
+
     func testTheRegistrableDomainRespectsPrivateSuffixes() {
         XCTAssertEqual(Hosts.registrable("mail.example.co.uk"), "example.co.uk")
         XCTAssertEqual(Hosts.registrable("alice.github.io"), "alice.github.io")
