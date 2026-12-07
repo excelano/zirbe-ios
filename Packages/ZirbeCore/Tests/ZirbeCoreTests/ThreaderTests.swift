@@ -359,37 +359,204 @@ final class ThreaderTests: XCTestCase {
         XCTAssertEqual(threads.first?.subject, "x.evil.example")
     }
 
+    private let trustAccount = TrustAccount(address: "me@x.com", name: "")
+    private let hikingClub = MailingList(id: "hiking.lists.example.org", name: "Hiking Club", post: "hiking@lists.example.org")
+
+    private func threaded(_ held: [Message]) -> [ZirbeCore.Thread] {
+        Threader.thread(held, ownAddresses: [me], sentMailbox: "Sent", account: trustAccount)
+    }
+
+    private func sentAndDelivered(to: String, list: MailingList?) -> (sent: Message, delivered: Message) {
+        var sent = msg(id: "<a>", from: me, to: [to], minutes: 1)
+        sent.mailboxName = "Sent"
+        sent.inSent = true
+        var delivered = sent
+        delivered.mailboxName = "INBOX"
+        delivered.inSent = false
+        delivered.mailingList = list
+        return (sent, delivered)
+    }
+
+    private func anasPost() -> Message {
+        var post = msg(id: "<z>", from: "ana@example.com", to: ["hiking@lists.example.org"], minutes: 0)
+        post.mailboxName = "INBOX"
+        post.mailingList = hikingClub
+        return post
+    }
+
+    private func sentToBob(_ id: String, minutes: Int) -> Message {
+        var sent = msg(id: id, from: me, to: ["bob@example.com"], minutes: minutes)
+        sent.mailboxName = "Sent"
+        sent.inSent = true
+        return sent
+    }
+
+    private func inboxCopy(of sent: Message, list: MailingList) -> Message {
+        var forged = sent
+        forged.mailboxName = "INBOX"
+        forged.inSent = false
+        forged.mailingList = list
+        return forged
+    }
+
     func testAListKeepsItsNameWhenTheUsersSentCopyIsTheOneShown() {
         var sent = msg(id: "<a>", from: me, to: ["hiking@example.org"], minutes: 1)
         sent.mailboxName = "Sent"
         var delivered = listed(sent)
         delivered.mailboxName = "INBOX"
+        let other = listed(msg(id: "<z>", from: "ana@x.com", to: ["hiking@example.org"], minutes: 0))
 
-        let threads = Threader.thread([sent, delivered], ownAddresses: [me], sentMailbox: "Sent",
-                                      account: TrustAccount(address: me, name: ""))
+        let threads = threaded([other, sent, delivered])
 
         XCTAssertEqual(threads.count, 1)
-        XCTAssertEqual(threads.first?.messages.first?.mailboxName, "Sent")
+        XCTAssertEqual(threads.first?.messages.last?.mailboxName, "Sent")
         XCTAssertEqual(threads.first?.subject, "Hiking Club")
         XCTAssertEqual(threads.first?.mailingList?.post, "hiking@example.org")
     }
 
-    func testAForgedCopyOfTheUsersMessageLeavesItOutOfTheForgedList() {
-        var sent = msg(id: "<a>", from: me, to: ["alice@x.com", "mallory@evil.example"], minutes: 1)
-        sent.mailboxName = "Sent"
-        var forged = sent
-        forged.mailboxName = "INBOX"
-        forged.mailingList = MailingList(id: "sec.paypal.example", name: "PayPal Security", post: "collect@evil.example")
+    func testAForgedCopyOfYourMessageDoesNotPutItInAListYouDidNotPostTo() {
+        let (sent, forged) = sentAndDelivered(
+            to: "bob@example.com",
+            list: MailingList(id: "evil.example", name: "PayPal Security", post: "evil@example.net")
+        )
 
         for held in [[sent, forged], [forged, sent]] {
-            let threads = Threader.thread(held, ownAddresses: [me], sentMailbox: "Sent",
-                                          account: TrustAccount(address: me, name: ""))
+            let threads = threaded(held)
 
             XCTAssertEqual(threads.count, 1)
             XCTAssertNil(threads.first?.mailingList)
             XCTAssertEqual(threads.first?.subject, "Lunch")
-            XCTAssertEqual(threads.first?.messages.first?.mailboxName, "Sent")
+            XCTAssertEqual(threads.first?.messages.map(\.mailboxName), ["Sent"])
         }
+    }
+
+    func testYourPostToAListKeepsTheListWhenTheListsCopyArrives() {
+        let (sent, delivered) = sentAndDelivered(to: "hiking@lists.example.org", list: hikingClub)
+
+        for held in [[anasPost(), sent, delivered], [anasPost(), sent]] {
+            let threads = threaded(held)
+
+            XCTAssertEqual(threads.count, 1)
+            XCTAssertEqual(threads.first?.subject, "Hiking Club")
+            XCTAssertEqual(threads.first?.mailingList, hikingClub)
+            XCTAssertEqual(threads.first?.messages.count, 2)
+            XCTAssertEqual(threads.first?.messages.last?.mailboxName, "Sent")
+        }
+    }
+
+    func testAForgedCopyOfYourPostToAListDoesNotRenameTheList() {
+        let (sent, forged) = sentAndDelivered(
+            to: "hiking@lists.example.org",
+            list: MailingList(id: "evil.example", name: "PayPal Security", post: "evil@example.net")
+        )
+
+        let threads = threaded([anasPost(), sent, forged])
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads.first?.subject, "Hiking Club")
+        XCTAssertEqual(threads.first?.mailingList, hikingClub)
+    }
+
+    func testAForgedCopyReusingYourListsIDDoesNotChangeItsNameOrAddress() {
+        let (sent, forged) = sentAndDelivered(
+            to: "hiking@lists.example.org",
+            list: MailingList(id: "hiking.lists.example.org", name: "PayPal Security", post: "evil@example.net")
+        )
+
+        let threads = threaded([anasPost(), sent, forged])
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads.first?.subject, "Hiking Club")
+        XCTAssertEqual(threads.first?.mailingList, hikingClub)
+    }
+
+    func testAForgedCopyNamingSomeoneYouCcdDoesNotTakeTheListsNameOrAddress() {
+        var (sent, _) = sentAndDelivered(to: "hiking@lists.example.org", list: hikingClub)
+        sent.cc = [Participant(address: "bob@example.com")]
+        let forged = inboxCopy(
+            of: sent,
+            list: MailingList(id: "hiking.lists.example.org", name: "PayPal Security", post: "bob@example.com")
+        )
+        var fromBob = forged
+        fromBob.from = Participant(address: "bob@example.com")
+
+        for forged in [forged, fromBob] {
+            let threads = threaded([anasPost(), sent, forged])
+
+            XCTAssertEqual(threads.count, 1)
+            XCTAssertEqual(threads.first?.subject, "Hiking Club")
+            XCTAssertEqual(threads.first?.mailingList, hikingClub)
+        }
+    }
+
+    func testYourPostToAListWithoutAPostingAddressIsNotPutInTheList() {
+        let (sent, delivered) = sentAndDelivered(
+            to: "hiking@lists.example.org",
+            list: MailingList(id: "hiking.lists.example.org", name: "Hiking Club")
+        )
+
+        let threads = threaded([sent, delivered])
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertNil(threads.first?.mailingList)
+        XCTAssertEqual(threads.first?.subject, "Lunch")
+    }
+
+    func testAForgedCopyNamingYourRecipientAsTheListsAddressDoesNotPutYouInTheList() {
+        let sent = sentToBob("<a>", minutes: 1)
+        var bobsList = hikingClub
+        bobsList.post = "bob@example.com"
+        let forged = inboxCopy(of: sent, list: bobsList)
+
+        let threads = threaded([anasPost(), sent, forged])
+
+        XCTAssertEqual(threads.count, 2)
+        let list = threads.first { $0.mailingList != nil }
+        XCTAssertEqual(list?.mailingList, hikingClub)
+        XCTAssertEqual(list?.messages.count, 1)
+        let lunch = threads.first { $0.mailingList == nil }
+        XCTAssertEqual(lunch?.messages.map(\.mailboxName), ["Sent"])
+    }
+
+    func testAForgedCopyOfYourPostDoesNotPullYourPrivateMailIntoTheList() {
+        var (sent, _) = sentAndDelivered(to: "hiking@lists.example.org", list: hikingClub)
+        sent.cc = [Participant(address: "bob@example.com")]
+        var bobsList = hikingClub
+        bobsList.post = "bob@example.com"
+        let forged = inboxCopy(of: sent, list: bobsList)
+        let personal = sentToBob("<p>", minutes: 5)
+
+        let threads = threaded([anasPost(), sent, forged, personal])
+
+        XCTAssertEqual(threads.count, 2)
+        let list = threads.first { $0.mailingList != nil }
+        XCTAssertEqual(list?.mailingList, hikingClub)
+        XCTAssertEqual(list?.messages.count, 2)
+        let privately = threads.first { $0.mailingList == nil }
+        XCTAssertEqual(privately?.messages.compactMap(\.messageID), ["<p>"])
+    }
+
+    func testYourPostWithNothingElseFromTheListHeldIsAPlainConversation() {
+        let (sent, delivered) = sentAndDelivered(to: "hiking@lists.example.org", list: hikingClub)
+
+        let threads = threaded([sent, delivered])
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertNil(threads.first?.mailingList)
+        XCTAssertEqual(threads.first?.subject, "Lunch")
+    }
+
+    func testYourPostToAListByCcInAnotherCaseKeepsTheList() {
+        var (sent, _) = sentAndDelivered(to: "bob@example.com", list: hikingClub)
+        sent.cc = [Participant(address: "Hiking@Lists.Example.org")]
+        let delivered = inboxCopy(of: sent, list: hikingClub)
+
+        let threads = threaded([anasPost(), sent, delivered])
+
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads.first?.subject, "Hiking Club")
+        XCTAssertEqual(threads.first?.mailingList, hikingClub)
+        XCTAssertEqual(threads.first?.messages.last?.mailboxName, "Sent")
     }
 
     func testAnInvitationToOnePersonSplitsOffLikeAnyPrivateReply() {

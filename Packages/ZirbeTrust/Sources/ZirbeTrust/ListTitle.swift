@@ -27,18 +27,30 @@ func listTitle(name: String, id: String, deciding: TrustMessage?, listed: [Trust
 }
 
 public func listTitle(held: [TrustMessage], id: String, account: TrustAccount) -> String {
-    let listed = held.filter { $0.mailingList != nil }
-    let list = newest(listed)?.mailingList ?? TrustMailingList(id: id, name: id)
-    return listTitle(name: list.name, id: list.id, deciding: listDeciding(held, account: account), listed: listed)
+    let listed = listMessages(held, account: account)
+    let deciding = newest(listed)
+    let list = deciding?.mailingList ?? TrustMailingList(id: id, name: id)
+    return listTitle(name: list.name, id: list.id, deciding: deciding, listed: listed)
 }
 
-func listDeciding(_ held: [TrustMessage], account: TrustAccount) -> TrustMessage? {
-    let sent = Set(held.filter(\.inSent).compactMap { $0.id.map { Array($0.utf8) } })
-    let sentByUser = { (message: TrustMessage) -> Bool in
-        guard let from = message.from, account.owns(from.address), let id = message.id else { return false }
-        return sent.contains(Array(id.utf8))
+public struct SentByUser {
+    private let ids: Set<[UInt8]>
+
+    public init(_ held: [TrustMessage], account: TrustAccount) {
+        ids = Set(held.compactMap { message in
+            guard message.inSent, let from = message.from, account.owns(from.address) else { return nil }
+            return message.id.map { Array($0.utf8) }
+        })
     }
-    return newest(held.filter { $0.mailingList != nil && !sentByUser($0) })
+
+    public func contains(_ id: String?) -> Bool {
+        id.map { ids.contains(Array($0.utf8)) } ?? false
+    }
+}
+
+func listMessages(_ held: [TrustMessage], account: TrustAccount) -> [TrustMessage] {
+    let sent = SentByUser(held, account: account)
+    return held.filter { $0.mailingList != nil && !sent.contains($0.id) }
 }
 
 func newest(_ messages: [TrustMessage]) -> TrustMessage? {

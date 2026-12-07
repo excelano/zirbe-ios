@@ -28,8 +28,9 @@ public enum Threader {
     ///   - mergeBySubject: when true, runs JWZ's final subject-grouping step to
     ///     also merge root threads that share a normalized subject. Off by
     ///     default; see the file note on false merges.
-    ///   - account: the account, which a list's title is judged for: a post the
-    ///     user really sent never decides it.
+    ///   - account: the account whose really sent messages, the copies in Sent
+    ///     from its own addresses, never give a list: every copy of one joins a
+    ///     list only by its recipients.
     /// - Returns: one `Thread` per conversation, each with its messages oldest
     ///   first. Thread order is unspecified; callers sort (typically by
     ///   `lastActivity`).
@@ -41,8 +42,16 @@ public enum Threader {
         account: TrustAccount? = nil
     ) -> [Thread] {
         let ids = Set(held.compactMap(\.messageID))
+        let sent = SentByUser(
+            held.map { trustMessage($0, sentMailbox: sentMailbox) },
+            account: account ?? TrustAccount(address: "", name: "")
+        )
         let held = held.filter { message in
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
+        }.map { message in
+            var message = message
+            if sent.contains(message.messageID) { message.mailingList = nil }
+            return message
         }
         let messages = withoutDuplicates(held, sentMailbox: sentMailbox)
         let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages), held: held)
@@ -95,10 +104,7 @@ public enum Threader {
             }
     }
 
-    /// The copy shown and judged: Sent, then INBOX, then the first held. It
-    /// takes another copy's mailing list when it went to that list's posting
-    /// address, as the store's row does, since the Sent copy of a post has no
-    /// `List-Id`.
+    /// The copy shown and judged: Sent, then INBOX, then the first held.
     private static func withoutDuplicates(_ messages: [Message], sentMailbox: String?) -> [Message] {
         func rank(_ message: Message) -> Int {
             switch message.mailboxName {
@@ -108,19 +114,14 @@ public enum Threader {
             }
         }
         var kept: [String: Int] = [:]
-        var lists: [String: [MailingList]] = [:]
         for (index, message) in messages.enumerated() {
             guard let id = message.messageID, !id.isEmpty else { continue }
-            if let list = message.mailingList { lists[id, default: []].append(list) }
             if let held = kept[id], rank(messages[held]) <= rank(message) { continue }
             kept[id] = index
         }
         return messages.enumerated().compactMap { index, message in
             guard let id = message.messageID, !id.isEmpty else { return message }
-            guard kept[id] == index else { return nil }
-            var shown = message
-            shown.mailingList = message.mailingList ?? lists[id]?.first { $0.isAmong(message.to + message.cc) }
-            return shown
+            return kept[id] == index ? message : nil
         }
     }
 

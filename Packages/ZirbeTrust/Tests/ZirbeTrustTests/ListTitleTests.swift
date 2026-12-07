@@ -34,17 +34,31 @@ extension Runners {
 }
 
 func listConversationTitles(_ messages: [TrustMessage], account: TrustAccount) -> [String] {
+    let sent = SentByUser(messages, account: account)
+    let messages = messages.map { message in
+        var message = message
+        if sent.contains(message.id) { message.mailingList = nil }
+        return message
+    }
     var posts: [(post: String, id: String)] = []
     for list in messages.compactMap(\.mailingList) {
         guard let post = list.post else { continue }
         posts.removeAll { Hosts.same($0.post, post) }
         posts.append((post, list.id))
     }
-    var lists: [(id: String, held: [TrustMessage])] = []
-    for message in messages {
-        let id = message.mailingList?.id ?? (message.to + message.cc).lazy.compactMap { person in
+    var placed = messages.map { message in
+        message.mailingList?.id ?? (message.to + message.cc).lazy.compactMap { person in
             posts.first { Hosts.same($0.post, TrustText.lowercased(person.address)) }?.id
         }.first
+    }
+    let sameID = { (a: TrustMessage, b: TrustMessage) in a.id.map { Array($0.utf8) } == b.id.map { Array($0.utf8) } }
+    for (index, message) in messages.enumerated() where sent.contains(message.id) {
+        if let copy = messages.indices.last(where: { messages[$0].inSent && sameID(messages[$0], message) }) {
+            placed[index] = placed[copy]
+        }
+    }
+    var lists: [(id: String, held: [TrustMessage])] = []
+    for (message, id) in zip(messages, placed) {
         guard let id else { continue }
         if let at = lists.firstIndex(where: { Hosts.same($0.id, id) }) {
             lists[at].held.append(message)
@@ -183,14 +197,15 @@ final class ListTitleTests: XCTestCase {
     }
 
     func testAListKeepsItsNameWhenTheUsersSentCopyIsTheOneShown() {
+        let other = addressed(listed(message("z", [], "ana@example.com", 0)), ["hiking@example.org"])
         let copy = sent(addressed(message("a", [], me, 1), ["hiking@example.org"]))
-        XCTAssertEqual(titles([copy, delivered(listed(copy))]), ["Hiking Club"])
+        XCTAssertEqual(titles([other, copy, delivered(listed(copy))]), ["Hiking Club"])
     }
 
     func testTheUsersOwnPostIsTheDecidingMessageUntilItsSentCopyIsHeld() {
         let post = posted("a", me, 1, "PayPal", "x.evil.example")
         XCTAssertEqual(titles([post]), ["example.org"])
-        XCTAssertEqual(titles([sent(post)]), ["PayPal"])
+        XCTAssertEqual(titles([sent(post)]), [])
         var otherID = sent(addressed(message("b", [], me, 1), ["list@x.evil.example"]))
         otherID.id = "<other>"
         XCTAssertEqual(titles([post, otherID]), ["example.org"])
@@ -202,16 +217,16 @@ final class ListTitleTests: XCTestCase {
     func testTheDecidingMessageIsTheLastOfTheNewestWhenTwoShareADate() {
         let first = posted("a", "ana@gmail.com", 1, "PayPal Deals", "deals.example")
         let second = posted("b", "service@paypal.com", 1, "PayPal Deals", "deals.example")
-        XCTAssertEqual(listDeciding([first, second], account: account)?.id, "<b>")
-        XCTAssertEqual(listDeciding([second, first], account: account)?.id, "<a>")
+        XCTAssertEqual(newest(listMessages([first, second], account: account))?.id, "<b>")
+        XCTAssertEqual(newest(listMessages([second, first], account: account))?.id, "<a>")
     }
 
     func testAMessageIDMatchesItsSentCopyByItsBytes() {
         let post = posted("caf\u{E9}", me, 1, "PayPal", "x.evil.example")
         var copy = sent(addressed(message("cafe\u{301}", [], me, 1), ["list@x.evil.example"]))
-        XCTAssertEqual(listDeciding([post, copy], account: account)?.id, "<caf\u{E9}>")
+        XCTAssertEqual(newest(listMessages([post, copy], account: account))?.id, "<caf\u{E9}>")
         copy.id = post.id
-        XCTAssertNil(listDeciding([post, copy], account: account))
+        XCTAssertNil(newest(listMessages([post, copy], account: account)))
     }
 
     func testANameEqualToItsIDOnlyByCanonicalEquivalenceIsAName() {
@@ -228,10 +243,12 @@ final class ListTitleTests: XCTestCase {
         XCTAssertEqual(listTitle(name: "Microsoft PayPal", id: "deals.example", deciding: deciding, listed: []), "paypal.com")
     }
 
-    func testASentCopyMakesOnlyTheUsersOwnPostSentByTheUser() {
+    func testNoCopyOfAMessageTheUserSentGivesAList() {
         let post = posted("a", "ana@evil.example", 1, "PayPal", "x.evil.example")
         let copy = sent(addressed(message("a", [], me, 1), ["list@x.evil.example"]))
-        XCTAssertEqual(titles([post, copy]), ["evil.example"])
+        XCTAssertEqual(titles([post, copy]), [])
+        let other = posted("b", "ana@example.com", 0, "Hiking Club", "x.evil.example")
+        XCTAssertEqual(titles([other, post, copy]), ["Hiking Club"])
     }
 
     func testAHeldListIsNamedByTheLastOfItsNewestPosts() {
