@@ -419,7 +419,7 @@ struct InboxView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Label(serverSearchTitle, systemImage: "magnifyingglass")
                     if serverSearchFailed {
-                        Text(scope.errorMessage ?? "The server didn’t answer.")
+                        Text(scope.errorMessage ?? "The server didn't answer.")
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
@@ -1089,6 +1089,6 @@ private extension InboxFilter {
     }
 
     var emptyDescription: String? {
-        self == .unread ? "You’re all caught up." : nil
+        self == .unread ? "You're all caught up." : nil
     }
 }

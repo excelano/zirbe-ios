@@ -75,9 +75,9 @@ extension OAuthError: LocalizedError {
         case .denied(let reason):
             "Sign-in was declined (\(reason))."
         case .stateMismatch, .missingCode:
-            "The sign-in didn’t complete. Try again."
+            "The sign-in didn't complete. Try again."
         case .missingRefreshToken:
-            "The provider didn’t allow offline access, so Zirbe can’t stay signed in."
+            "The provider didn't allow offline access, so Zirbe can't stay signed in."
         case .rejected(let status, let error):
             "The provider refused the sign-in (\(error ?? "HTTP \(status)"))."
         }

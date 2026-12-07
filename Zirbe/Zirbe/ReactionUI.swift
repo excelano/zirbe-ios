@@ -61,7 +61,7 @@ struct ReactionMenu: View {
             .opacity(locked ? 0.55 : 1)
 
             if locked {
-                Text("Sent reactions can’t be changed")
+                Text("Sent reactions can't be changed")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 8)

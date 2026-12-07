@@ -33,7 +33,7 @@ public enum MailEngineError: Error {
 extension MailEngineError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .authenticationRejected: "The mail server didn’t accept that password."
+        case .authenticationRejected: "The mail server didn't accept that password."
         case .timedOut: "The mail server stopped answering. Try again in a moment."
         case .notConnected, .partNotFound, .decodeFailed, .mailboxNotFound: nil
         }

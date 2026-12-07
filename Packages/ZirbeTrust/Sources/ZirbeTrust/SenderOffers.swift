@@ -14,7 +14,7 @@ public struct KnownOffer: Equatable, Sendable {
 public enum SenderOffers {
     public static let warnedSender = "This sender has warnings. Tap its address in the conversation to see them."
     public static let warnedDomain = "Someone at this domain has warnings. Tap their address in a conversation to see them."
-    public static let notJudged = "Zirbe hasn’t checked this sender’s mail yet."
+    public static let notJudged = "Zirbe hasn't checked this sender's mail yet."
     public static let favoredByDomain = "In Favorites by its domain"
 
     public static func known(_ sender: String, warnings: (String) -> [SenderWarning]?) -> [KnownOffer] {

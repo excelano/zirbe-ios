@@ -270,7 +270,7 @@ struct ConversationView: View {
                 ProgressView("Loading…").frame(maxHeight: .infinity)
             } else {
                 ContentUnavailableView(
-                    "Couldn’t load this conversation",
+                    "Couldn't load this conversation",
                     systemImage: "exclamationmark.triangle",
                     description: Text(model.errorMessage ?? "Try again.")
                 )
@@ -1407,7 +1407,7 @@ struct ReplyBar: View {
             VideoCamera(onCapture: prepareVideo)
                 .ignoresSafeArea()
         }
-        .alert("Can’t Send This Video", isPresented: Binding(
+        .alert("Can't Send This Video", isPresented: Binding(
             get: { videoProblem != nil },
             set: { if !$0 { videoProblem = nil } }
         )) {
@@ -1465,10 +1465,10 @@ struct ReplyBar: View {
                 text = words
             } catch VideoExport.Failure.tooLarge {
                 preparingVideos -= 1
-                videoProblem = "Zirbe couldn’t make this video small enough to send by email. Try a shorter one."
+                videoProblem = "Zirbe couldn't make this video small enough to send by email. Try a shorter one."
             } catch {
                 preparingVideos -= 1
-                videoProblem = "Zirbe couldn’t read this video."
+                videoProblem = "Zirbe couldn't read this video."
             }
         }
     }

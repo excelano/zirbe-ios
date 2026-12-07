@@ -296,7 +296,7 @@ private struct AccountSettingsView: View {
                 Section {
                     Button("Sign In Again") { reentering = true }
                 } footer: {
-                    Text("Zirbe can’t sign in to this account, so it isn’t syncing.")
+                    Text("Zirbe can't sign in to this account, so it isn't syncing.")
                 }
             }
 
