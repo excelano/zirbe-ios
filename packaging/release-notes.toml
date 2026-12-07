@@ -11,29 +11,23 @@ site you haven't approved is marked in red with the site's name after it, \
 an image that links somewhere gets a lock, and Settings can show every \
 link as its address.
 
-Tapping a link that isn't on an approved site opens a panel first. It names \
-the sender and any warnings, shows the site the link leads to with its \
-main domain set apart, and says when the link goes through a click \
-tracker or a shared host, or when its text names a different site. From there \
-you can approve the site and open it, open it once, open it with its \
-tracking removed, or copy the address. A meeting's Join link and a list's \
-unsubscribe page go through the same panel.
+Tapping a link to a site you haven't approved opens a panel first. It names \
+the sender and any warnings, shows where the link leads with its main \
+domain set apart, and says when it goes through a click tracker or a shared \
+host, or when its text names another site. From there you can approve the \
+site, open it once, open it without tracking, or copy the address. A \
+meeting's Join link and a list's unsubscribe page use the same panel.
 
-A web address in a QR code becomes a chip you can check the same way, \
-under a picture or an attachment, and Web View lists the codes in the \
-images it shows.
+A web address in a QR code becomes a chip you can check the same way.
 
 Text in Web View can no longer be selected, so a link can't be opened \
-around the panel. Messages shown as chat bubbles copy as before.
+around the panel.
 
 A link to a numeric address shows the whole address, a forged copy of \
-your own message can no longer move it, or your private mail, into a \
-mailing list, and People and Sites says why an entry wasn't added.
-
-An entry saved with an extra @ can now be removed from People and Sites, \
-recipient suggestions keep up with changes to Contacts, conversations take \
-their new grouping as soon as Zirbe opens after an update, and a page that \
-can't be prepared for marking says so and stays in Chat View.
+your own message can no longer move your mail into a mailing list, People \
+and Sites says why an entry wasn't added and can remove one saved with an \
+extra @, recipient suggestions follow changes to Contacts, and a page that \
+can't be prepared for marking says so.
 
 As always, Zirbe talks only to your own mail servers and, when you sign in \
 with Microsoft, Microsoft's sign-in service. No backend, no analytics, no \
