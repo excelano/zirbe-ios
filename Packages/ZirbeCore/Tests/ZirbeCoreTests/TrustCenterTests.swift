@@ -469,23 +469,25 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertTrue(LinkPanelButtons.opensAtOnce(approved, from: source.origin))
     }
 
-    func testAJoinOrUnsubscribeLinkFromAWarnedMessageNamesItsSenderAndIsNotOfferedForApproval() async throws {
+    func testALinkOfferedByAWarnedMessageNamesItsSenderNeverOpensAtOnceAndIsNotOfferedForApproval() async throws {
+        try center.lists.lists.approve("zoom.us")
         await set([invoice], work)
         await judge([work])
-        let join = "https://meet-portal.example/j/123"
         let source = center.linkSource(messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id)
+        let offered = source.origin.offeredOutsidePage
         XCTAssertEqual(source.sender, "billing@vendor.example")
-        guard case .message(let warnings?) = source.origin else { return XCTFail("\(source.origin)") }
+        guard case .offered(let warnings?) = offered else { return XCTFail("\(offered)") }
         XCTAssertEqual(warnings, [.fakeReply])
-        let link = try XCTUnwrap(source.marks.judge(href: join, text: ""))
-        let panel = LinkPanelButtons(link: link, from: source.origin)
+
+        let approved = try XCTUnwrap(source.marks.judge(href: "https://zoom.us/j/4471", text: ""))
+        XCTAssertTrue(LinkPanelButtons.opensAtOnce(approved, from: source.origin))
+        XCTAssertFalse(LinkPanelButtons.opensAtOnce(approved, from: offered))
+
+        let link = try XCTUnwrap(source.marks.judge(href: "https://meet-portal.example/j/123", text: ""))
+        let panel = LinkPanelButtons(link: link, from: offered)
         XCTAssertTrue(panel.warned)
         XCTAssertFalse(panel.buttons.contains(.approve))
         XCTAssertEqual(panel.apart, [.openAnyway])
-
-        let outside = center.linkSource(messageID: nil, in: invoiceThread(), accountID: work.id)
-        let unwarned = try XCTUnwrap(outside.marks.judge(href: join, text: ""))
-        XCTAssertTrue(LinkPanelButtons(link: unwarned, from: outside.origin).buttons.contains(.approve))
     }
 
     func testApprovingASiteOpensItsLinksAtOnceAndARefusedSiteChangesNothing() async throws {

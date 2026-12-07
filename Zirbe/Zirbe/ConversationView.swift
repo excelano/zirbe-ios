@@ -475,7 +475,7 @@ struct ConversationView: View {
                 while trust.warnings(messageID: row.id, accountID: model.account.id) == nil {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
-                follow(url.absoluteString, inMessage: row.id, panelFirst: true)
+                follow(url.absoluteString, inMessage: row.id, offered: true)
             }
         }
         if DemoMode.opensWebView, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
@@ -577,7 +577,7 @@ struct ConversationView: View {
                                 },
                                 onForward: { forwardingMessage = row.message },
                                 onRetry: { await retry(row.message, into: thread) },
-                                onJoin: { follow($0.absoluteString, inMessage: row.id, panelFirst: true) },
+                                onJoin: { follow($0.absoluteString, inMessage: row.id, offered: true) },
                                 qrChip: { trust.linkSource(messageID: row.id, in: thread, accountID: model.account.id).marks.qrChip($0) },
                                 onQRLink: { follow($0, inMessage: row.id) }
                             )
@@ -807,7 +807,7 @@ struct ConversationView: View {
         return marks
     }
 
-    private func follow(_ href: String, text: String = "", inMessage messageID: String?, panelFirst: Bool = false) {
+    private func follow(_ href: String, text: String = "", inMessage messageID: String?, offered: Bool = false) {
         let trimmed = href.trimmingCharacters(in: .whitespaces)
         if trimmed.lowercased().hasPrefix("mailto:") {
             if let url = URL(string: trimmed) { openURL(url) }
@@ -815,16 +815,17 @@ struct ConversationView: View {
         }
         let source = trust.linkSource(messageID: messageID, in: thread, accountID: model.account.id)
         guard let link = source.marks.judge(href: href, text: text) else { return }
-        if !panelFirst, LinkPanelButtons.opensAtOnce(link, from: source.origin) {
+        let origin = offered ? source.origin.offeredOutsidePage : source.origin
+        if LinkPanelButtons.opensAtOnce(link, from: origin) {
             if let url = URL(string: link.address) { openURL(url) }
             return
         }
-        pendingLink = LinkPanelRequest(link: link, origin: source.origin, sender: source.sender)
+        pendingLink = LinkPanelRequest(link: link, origin: origin, sender: source.sender)
     }
 
     private func unsubscribe(_ request: Unsubscribe, from messageID: String) {
         if case let .web(url) = request {
-            follow(url.absoluteString, inMessage: messageID, panelFirst: true)
+            follow(url.absoluteString, inMessage: messageID, offered: true)
         } else {
             pendingUnsubscribe = request
         }

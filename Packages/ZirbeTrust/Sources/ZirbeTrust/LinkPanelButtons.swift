@@ -4,6 +4,16 @@
 public enum LinkOrigin: Sendable {
     case outside
     case message(warnings: [SenderWarning]?)
+    /// A link Zirbe offers outside a message's page, such as a meeting's join link
+    /// or a list's unsubscribe page, judged with the message that offers it.
+    case offered(warnings: [SenderWarning]?)
+
+    public var offeredOutsidePage: LinkOrigin {
+        switch self {
+        case .message(let warnings), .offered(let warnings): .offered(warnings: warnings)
+        case .outside: .outside
+        }
+    }
 }
 
 public enum LinkPanelButton: Sendable {
@@ -46,7 +56,7 @@ public struct LinkPanelButtons: Equatable, Sendable {
     public init(link: JudgedLink, from origin: LinkOrigin) {
         let senderWarned = switch origin {
         case .outside: false
-        case .message(let warnings): warnings.map { !$0.isEmpty } ?? true
+        case .message(let warnings), .offered(let warnings): warnings.map { !$0.isEmpty } ?? true
         }
         self.init(link: link, warned: senderWarned || !link.warnings.isEmpty)
     }

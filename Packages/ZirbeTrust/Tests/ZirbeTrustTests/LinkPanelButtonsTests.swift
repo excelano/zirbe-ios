@@ -53,6 +53,26 @@ final class LinkPanelButtonsTests: XCTestCase {
         XCTAssertFalse(buttons.buttons.contains(.approve))
     }
 
+    func testALinkZirbeOffersOutsideThePageAlwaysOpensThePanel() throws {
+        let approved = try judged("https://www.example.org/a", approving: "example.org")
+        for warnings in [[], [SenderWarning.fakeReply], nil] {
+            XCTAssertTrue(LinkPanelButtons.opensAtOnce(approved, from: .message(warnings: warnings)))
+            XCTAssertFalse(LinkPanelButtons.opensAtOnce(approved, from: .message(warnings: warnings).offeredOutsidePage))
+        }
+        XCTAssertFalse(LinkPanelButtons.opensAtOnce(approved, from: LinkOrigin.outside.offeredOutsidePage))
+    }
+
+    func testALinkZirbeOffersIsJudgedWithTheMessageThatOffersIt() throws {
+        let link = try judged("https://garden.example/a")
+        for warnings in [[], [SenderWarning.fakeReply], nil] {
+            XCTAssertEqual(
+                LinkPanelButtons(link: link, from: .message(warnings: warnings).offeredOutsidePage),
+                LinkPanelButtons(link: link, from: .message(warnings: warnings))
+            )
+        }
+        XCTAssertEqual(LinkPanelButtons(link: link, from: LinkOrigin.outside.offeredOutsidePage), LinkPanelButtons(link: link, from: .outside))
+    }
+
     func testALinkWarningMakesThePanelWarned() throws {
         XCTAssertTrue(LinkPanelButtons(link: try judged("http://192.0.2.7/login"), from: .outside).warned)
     }

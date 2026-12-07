@@ -40,11 +40,11 @@ struct LinkPanel: View {
                                 .accessibilityLabel("From \(Hosts.shownAddress(sender))")
                         }
                         switch request.origin {
-                        case .message(let warnings?):
+                        case .message(let warnings?), .offered(let warnings?):
                             ForEach(warnings, id: \.self) { warning in
                                 warningText(warning.text)
                             }
-                        case .message(nil):
+                        case .message(nil), .offered(nil):
                             Text("Zirbe hasn't finished checking this sender.")
                                 .foregroundStyle(.secondary)
                         case .outside:
@@ -87,7 +87,10 @@ struct LinkPanel: View {
     }
 
     private var unjudged: Bool {
-        if case .message(nil) = request.origin { true } else { false }
+        switch request.origin {
+        case .message(nil), .offered(nil): true
+        case .message, .offered, .outside: false
+        }
     }
 
     private func destination(_ link: JudgedLink) -> some View {
