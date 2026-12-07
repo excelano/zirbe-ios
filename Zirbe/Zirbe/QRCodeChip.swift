@@ -33,12 +33,12 @@ struct QRCodeChips: View {
     let links: [String]
     let chip: (String) -> QRChip?
     let hint: String
-    let onLink: (String, QRChip) -> Void
+    let onLink: (String) -> Void
 
     var body: some View {
         ForEach(links, id: \.self) { link in
             if let made = chip(link) {
-                QRCodeChip(chip: made, hint: hint) { onLink(link, made) }
+                QRCodeChip(chip: made, hint: hint) { onLink(link) }
             }
         }
     }

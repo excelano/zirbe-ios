@@ -47,7 +47,7 @@ struct InlineAttachmentImage: View {
                         .onTapGesture(perform: openFull)
                         .accessibilityLabel("Image, \(attachment.filename)")
                         .accessibilityAddTraits(.isButton)
-                    QRCodeChips(links: codes, chip: qrChip, hint: "A web address read from a QR code in this image") { link, _ in
+                    QRCodeChips(links: codes, chip: qrChip, hint: "A web address read from a QR code in this image") { link in
                         onQRLink(link)
                     }
                 }

@@ -739,6 +739,7 @@ struct ConversationView: View {
                 Divider()
             }
             MarkedEmailView(
+                messageID: active.messageID,
                 email: active.body,
                 marks: pageMarks(active),
                 showImages: active.showImages,
@@ -766,8 +767,8 @@ struct ConversationView: View {
                 .foregroundStyle(.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    QRCodeChips(links: active.pageCodes, chip: marks.qrChip, hint: "A web address read from a QR code in a picture on this page") { link, chip in
-                        follow(link, text: chip.text, inMessage: active.messageID)
+                    QRCodeChips(links: active.pageCodes, chip: marks.qrChip, hint: "A web address read from a QR code in a picture on this page") { link in
+                        follow(link, inMessage: active.messageID)
                     }
                 }
             }

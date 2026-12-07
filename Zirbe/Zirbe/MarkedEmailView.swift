@@ -7,6 +7,7 @@ import ZirbeTrust
 import KlartextUI
 
 struct MarkedEmailView: View {
+    let messageID: String
     let email: WebViewBody
     let marks: LinkMarks
     let showImages: Bool
@@ -16,6 +17,13 @@ struct MarkedEmailView: View {
 
     @State private var page: String?
     @State private var codes: [ImageCodes]?
+    @State private var loaded: EmailPage?
+    @State private var loads = 0
+
+    private struct PageRead: Equatable {
+        let active: Bool
+        let load: Int
+    }
 
     var body: some View {
         ZStack {
@@ -29,12 +37,14 @@ struct MarkedEmailView: View {
                         }
                     ),
                     allowRemoteContent: showImages,
-                    onLink: onLink
+                    identity: messageID,
+                    allowsTextSelection: false,
+                    onLink: onLink,
+                    onLoad: { page in
+                        loaded = page
+                        loads += 1
+                    }
                 )
-                .background(PageCodeReader(active: showImages && codes != nil) { links in
-                    let chipped = (codes ?? []).flatMap(\.links)
-                    onPageCodes(links.filter { !chipped.contains($0) })
-                })
             } else {
                 ProgressView()
             }
@@ -48,6 +58,21 @@ struct MarkedEmailView: View {
                 await show(found)
             }
         }
+        .task(id: PageRead(active: showImages && codes != nil, load: loads)) {
+            await readPageCodes()
+        }
+    }
+
+    private func readPageCodes() async {
+        guard showImages, let codes else {
+            onPageCodes([])
+            return
+        }
+        guard let pdf = try? await loaded?.pdf() else { return }
+        let links = await QRReader.links(inPage: pdf)
+        guard !Task.isCancelled else { return }
+        let chipped = codes.flatMap(\.links)
+        onPageCodes(links.filter { !chipped.contains($0) })
     }
 
     @discardableResult
