@@ -64,13 +64,18 @@ struct ContactSuggestion: Identifiable, Hashable {
 /// type-ahead. The address book is enumerated once (lazily, off the main thread
 /// on this actor) into a flat list of name/email pairs, then every keystroke
 /// filters that list in memory, so typing stays instant. A denied store yields an
-/// empty list. The cache lives for the run; it isn't invalidated if the address
-/// book changes mid-session, which is a fair trade for a compose sheet.
+/// empty list. The cache is dropped by `forget()` when the address book changes
+/// or access is granted.
 actor ContactSearchService {
     static let shared = ContactSearchService()
 
     private let store = CNContactStore()
     private var entries: [ContactSuggestion]?
+
+    /// Drops the cached list so the next search reads the address book again.
+    func forget() {
+        entries = nil
+    }
 
     /// The best matches for `query`, ranked prefix-first, capped to a short list.
     /// Matches a prefix of the name, any name word, or the email; an empty or

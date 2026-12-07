@@ -92,6 +92,7 @@ struct RootView: View {
         }
         .onReceive(ContactsReader.changes) { _ in
             book.reread()
+            Task { await ContactSearchService.shared.forget() }
         }
     }
 
