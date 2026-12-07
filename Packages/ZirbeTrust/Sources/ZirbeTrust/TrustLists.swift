@@ -63,10 +63,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public mutating func know(_ entry: String) throws(Broad) {
-        let entry = Self.normalized(entry)
-        if entry.isEmpty || entry.unicodeScalars.contains(where: TrustText.isWhitespace) {
-            return
-        }
+        guard let entry = Self.readable(entry) else { return }
         if let broad = Broad.sender(entry) {
             throw broad
         }
@@ -77,8 +74,8 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public mutating func forget(_ entry: String) {
-        let entry = Self.normalized(entry)
-        knownSenders.removeAll { Hosts.same($0.entry, entry) }
+        let stored = Self.storedForm(knownSenders.map(\.entry), entry)
+        knownSenders.removeAll { Hosts.same($0.entry, stored) }
     }
 
     public func isKnownEntry(_ entry: String) -> Bool {
@@ -101,10 +98,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public mutating func favor(_ entry: String) throws(Broad) {
-        let entry = Self.normalized(entry)
-        if entry.isEmpty || entry.unicodeScalars.contains(where: TrustText.isWhitespace) {
-            return
-        }
+        guard let entry = Self.readable(entry) else { return }
         if let broad = Broad.sender(entry) {
             throw broad
         }
@@ -112,8 +106,8 @@ public struct TrustLists: Codable, Equatable, Sendable {
     }
 
     public mutating func unfavor(_ entry: String) {
-        let entry = Self.normalized(entry)
-        favorites.removeAll { Hosts.same($0, entry) }
+        let stored = Self.storedForm(favorites, entry)
+        favorites.removeAll { Hosts.same($0, stored) }
     }
 
     public func isFavoriteEntry(_ entry: String) -> Bool {
@@ -156,6 +150,16 @@ public struct TrustLists: Codable, Equatable, Sendable {
             scalars.removeFirst()
         }
         return TrustText.lowercased(String(scalars))
+    }
+
+    private static func storedForm(_ stored: [String], _ entry: String) -> String {
+        let typed = TrustText.trimmed(entry)
+        return stored.contains { Hosts.same($0, typed) } ? typed : normalized(entry)
+    }
+
+    private static func readable(_ entry: String) -> String? {
+        let entry = normalized(entry)
+        return entry.isEmpty || entry.unicodeScalars.contains(where: TrustText.isWhitespace) ? nil : entry
     }
 
     private static func add(_ entries: inout [String], _ entry: String) {

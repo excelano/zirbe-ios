@@ -38,6 +38,25 @@ final class TrustListsTests: XCTestCase {
         XCTAssertTrue(lists.favorites.isEmpty)
     }
 
+    func testAFavoriteWithALeadingAtCanBeRemoved() {
+        var lists = TrustLists(favorites: ["@family.example", "family.example"])
+        lists.unfavor("@family.example")
+        XCTAssertEqual(lists.favorites, ["family.example"])
+    }
+
+    func testAKnownSenderWithALeadingAtCanBeRemoved() {
+        var lists = TrustLists(knownSenders: [KnownSender(entry: "@vendor.example", name: nil)])
+        lists.forget("@vendor.example")
+        XCTAssertTrue(lists.knownSenders.isEmpty)
+
+        lists = TrustLists(knownSenders: [
+            KnownSender(entry: "@vendor.example", name: nil),
+            KnownSender(entry: "vendor.example", name: nil),
+        ])
+        lists.forget("@vendor.example")
+        XCTAssertEqual(lists.knownSenders.map(\.entry), ["vendor.example"])
+    }
+
     func testAFavoriteWithASpaceIsNotAdded() throws {
         var lists = TrustLists()
         try lists.favor("ana vendor.example")
