@@ -6,6 +6,8 @@ public struct TrustAccount: Sendable {
     public var name: String
     public var aliases: [String]
 
+    public static let nobody = TrustAccount(address: "", name: "")
+
     public init(address: String, name: String, aliases: [String] = []) {
         self.address = address
         self.name = name

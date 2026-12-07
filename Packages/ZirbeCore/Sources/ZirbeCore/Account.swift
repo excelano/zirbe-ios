@@ -60,7 +60,7 @@ public struct Account: Sendable, Hashable, Identifiable, Codable {
 
     /// Whether `address` is one of the account's own.
     public func owns(_ address: String) -> Bool {
-        ownAddresses.contains(address.trimmingCharacters(in: .whitespaces).lowercased())
+        trustAccount.owns(address)
     }
 
     public var trustAccount: TrustAccount {

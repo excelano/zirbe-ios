@@ -327,7 +327,7 @@ extension MeetingCardsTests {
             message.mailboxName = folder
             return message
         }
-        return Threader.thread(messages, ownAddresses: account.ownAddresses)
+        return Threader.thread(messages, ownAddresses: account.ownAddresses, account: .nobody)
     }
 
     private func shown(_ threads: [ZirbeCore.Thread], _ messageID: String, file: StaticString = #filePath, line: UInt = #line) throws -> Shown {

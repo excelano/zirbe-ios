@@ -39,12 +39,12 @@ public enum Threader {
         ownAddresses: Set<String> = [],
         mergeBySubject: Bool = false,
         sentMailbox: String? = nil,
-        account: TrustAccount? = nil
+        account: TrustAccount
     ) -> [Thread] {
         let ids = Set(held.compactMap(\.messageID))
         let sent = SentByUser(
             held.map { trustMessage($0, sentMailbox: sentMailbox) },
-            account: account ?? TrustAccount(address: "", name: "")
+            account: account
         )
         let held = held.filter { message in
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
@@ -298,7 +298,7 @@ public enum Threader {
         listID: String,
         messages: [Message],
         held: [Message],
-        account: TrustAccount?,
+        account: TrustAccount,
         sentMailbox: String?
     ) -> Thread {
         let ordered = messages.chronological(sentMailbox: sentMailbox)
@@ -308,7 +308,7 @@ public enum Threader {
         thread.subject = listTitle(
             held: held.map { trustMessage($0, sentMailbox: sentMailbox) },
             id: listID,
-            account: account ?? TrustAccount(address: "", name: "")
+            account: account
         )
         if let post = list.post {
             thread.participants.removeAll { $0.address.lowercased() == post }

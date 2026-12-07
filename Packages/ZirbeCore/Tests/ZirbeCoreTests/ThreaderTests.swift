@@ -49,7 +49,7 @@ final class ThreaderTests: XCTestCase {
             held("<inbox-2>", "INBOX", 2),
             held("<root>", "INBOX", 1, minutes: 0),
         ]
-        let threads = Threader.thread(messages, ownAddresses: [me], sentMailbox: "Sent")
+        let threads = Threader.thread(messages, ownAddresses: [me], sentMailbox: "Sent", account: .nobody)
         XCTAssertEqual(threads.first?.messages.compactMap(\.messageID),
                        ["<root>", "<inbox-2>", "<inbox-5>", "<sent>", "<archive>", "<zeta>", "<unfiled>"])
     }
@@ -64,7 +64,7 @@ final class ThreaderTests: XCTestCase {
         let sent = copy("Sent", subject: "Lunch", name: "Me")
         let answer = msg(id: "<answer>", inReplyTo: "<mine>", references: ["<mine>"], from: "ana@x.com", to: [me], minutes: 2)
         for order in [[inbox, sent, answer], [sent, inbox, answer], [answer, inbox, sent]] {
-            let threads = Threader.thread(order, ownAddresses: [me], sentMailbox: "Sent")
+            let threads = Threader.thread(order, ownAddresses: [me], sentMailbox: "Sent", account: .nobody)
             XCTAssertEqual(threads.count, 1)
             XCTAssertEqual(threads.first?.messages.map(\.mailboxName), ["Sent", nil])
             XCTAssertEqual(threads.first?.subject, "Lunch")
@@ -89,7 +89,7 @@ final class ThreaderTests: XCTestCase {
         let toJoel = msg(id: "<to-joel>", inReplyTo: "<joel>", references: ["<root>", "<joel>"], from: me, to: ["joel@x.com"], minutes: 3)
         let toPeter = msg(id: "<to-peter>", inReplyTo: "<peter>", references: ["<root>", "<peter>"], from: me, to: ["peter@x.com"], minutes: 4)
 
-        let threads = Threader.thread([root, peter, joel, toJoel, toPeter], ownAddresses: [me])
+        let threads = Threader.thread([root, peter, joel, toJoel, toPeter], ownAddresses: [me], account: .nobody)
         XCTAssertEqual(shapes(threads), [
             ["<root>"],
             ["<root>", "<joel>", "<to-joel>"],
@@ -111,7 +111,7 @@ final class ThreaderTests: XCTestCase {
         let d = msg(id: "<d>", inReplyTo: "<b>", references: ["<a>", "<b>"], from: "ana@x.com", to: [me, "ben@x.com"], cc: ["cy@x.com"], minutes: 3)
         let e = msg(id: "<e>", inReplyTo: "<d>", references: ["<a>", "<b>", "<d>"], from: "cy@x.com", to: [me], cc: ["ana@x.com"], minutes: 4)
 
-        let threads = Threader.thread([a, b, c, d, e], ownAddresses: [me])
+        let threads = Threader.thread([a, b, c, d, e], ownAddresses: [me], account: .nobody)
         XCTAssertEqual(shapes(threads), [["<a>", "<b>", "<c>", "<d>", "<e>"]])
     }
 
@@ -121,7 +121,7 @@ final class ThreaderTests: XCTestCase {
         let c = msg(id: "<c>", inReplyTo: "<a>", references: ["<a>"], from: "cy@x.com", to: [me], minutes: 2)
         let d = msg(id: "<d>", inReplyTo: "<c>", references: ["<a>", "<c>"], from: me, to: ["cy@x.com"], minutes: 3)
 
-        let threads = Threader.thread([a, b, c, d], ownAddresses: [me])
+        let threads = Threader.thread([a, b, c, d], ownAddresses: [me], account: .nobody)
         XCTAssertEqual(shapes(threads), [["<a>", "<b>"], ["<a>", "<c>", "<d>"]])
     }
 
@@ -129,7 +129,7 @@ final class ThreaderTests: XCTestCase {
         let root = msg(id: "<root>", from: "relay@x.net", to: [me], minutes: 0)
         let thumbs = msg(id: "<r>", inReplyTo: "<root>", references: ["<root>"], from: "peter@x.com", to: [me], minutes: 1, reaction: "👍")
 
-        let threads = Threader.thread([root, thumbs], ownAddresses: [me])
+        let threads = Threader.thread([root, thumbs], ownAddresses: [me], account: .nobody)
         XCTAssertEqual(shapes(threads), [["<root>", "<r>"]])
     }
 
@@ -137,7 +137,7 @@ final class ThreaderTests: XCTestCase {
         let other = msg(id: "<x>", from: "ana@x.com", to: [me], minutes: 0)
         let thumbs = msg(id: "<r>", inReplyTo: "<gone>", references: ["<gone>"], from: "peter@x.com", to: [me], minutes: 1, reaction: "👍")
 
-        XCTAssertEqual(shapes(Threader.thread([other, thumbs], ownAddresses: [me])), [["<x>"]])
+        XCTAssertEqual(shapes(Threader.thread([other, thumbs], ownAddresses: [me], account: .nobody)), [["<x>"]])
     }
 
     func testAnAddressOfMineIsNotSomeoneAReplyCanLeaveOut() {
@@ -146,8 +146,8 @@ final class ThreaderTests: XCTestCase {
         let b = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["ilyas@x.com"], cc: [shared], minutes: 1)
         let c = msg(id: "<c>", inReplyTo: "<b>", references: ["<a>", "<b>"], from: "ilyas@x.com", to: [me], minutes: 2)
 
-        XCTAssertEqual(shapes(Threader.thread([a, b, c], ownAddresses: [me, shared])), [["<a>", "<b>", "<c>"]])
-        XCTAssertEqual(shapes(Threader.thread([a, b, c], ownAddresses: [me])), [["<a>", "<b>"], ["<b>", "<c>"]])
+        XCTAssertEqual(shapes(Threader.thread([a, b, c], ownAddresses: [me, shared], account: .nobody)), [["<a>", "<b>", "<c>"]])
+        XCTAssertEqual(shapes(Threader.thread([a, b, c], ownAddresses: [me], account: .nobody)), [["<a>", "<b>"], ["<b>", "<c>"]])
     }
 
     func testLinearChainThreadsTogether() {
@@ -155,7 +155,7 @@ final class ThreaderTests: XCTestCase {
         let b = msg(id: "<b@x>", inReplyTo: "<a@x>", references: ["<a@x>"], subject: "Re: Lunch", minutes: 1)
         let c = msg(id: "<c@x>", inReplyTo: "<b@x>", references: ["<a@x>", "<b@x>"], subject: "Re: Lunch", minutes: 2)
 
-        let threads = Threader.thread([c, a, b]) // deliberately out of order
+        let threads = Threader.thread([c, a, b], account: .nobody) // deliberately out of order
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads[0].messages.map(\.messageID), ["<a@x>", "<b@x>", "<c@x>"])
     }
@@ -165,7 +165,7 @@ final class ThreaderTests: XCTestCase {
         let a = msg(id: "<a@x>", minutes: 0)
         let b = msg(id: "<b@x>", inReplyTo: "<a@x>", references: [], subject: "Re: Lunch", minutes: 1)
 
-        let threads = Threader.thread([a, b])
+        let threads = Threader.thread([a, b], account: .nobody)
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads[0].messages.count, 2)
     }
@@ -175,7 +175,7 @@ final class ThreaderTests: XCTestCase {
         let b = msg(id: "<b@x>", references: ["<a@x>"], subject: "Re: Lunch", minutes: 1)
         let c = msg(id: "<c@x>", references: ["<a@x>", "<b@x>"], subject: "Re: Lunch", minutes: 2)
 
-        let threads = Threader.thread([b, c])
+        let threads = Threader.thread([b, c], account: .nobody)
         XCTAssertEqual(threads.count, 1)
         XCTAssertEqual(threads[0].messages.count, 2)
         // Thread identity is the missing root's Message-ID, so it stays stable.
@@ -186,7 +186,7 @@ final class ThreaderTests: XCTestCase {
         let a = msg(id: "<a@x>", subject: "Lunch")
         let z = msg(id: "<z@x>", subject: "Invoice", from: "b@y.com")
 
-        let threads = Threader.thread([a, z])
+        let threads = Threader.thread([a, z], account: .nobody)
         XCTAssertEqual(threads.count, 2)
     }
 
@@ -194,7 +194,7 @@ final class ThreaderTests: XCTestCase {
         let a = msg(id: "<a@x>", subject: "Lunch", minutes: 0)
         let b = msg(id: "<b@x>", references: ["<a@x>"], subject: "Re: Lunch", minutes: 1)
 
-        let threads = Threader.thread([a, b])
+        let threads = Threader.thread([a, b], account: .nobody)
         XCTAssertEqual(threads[0].subject, "Lunch")
     }
 
@@ -202,7 +202,7 @@ final class ThreaderTests: XCTestCase {
         let a = msg(id: "<a@x>", minutes: 0, seen: true)
         let b = msg(id: "<b@x>", references: ["<a@x>"], minutes: 1, seen: false)
 
-        let threads = Threader.thread([a, b])
+        let threads = Threader.thread([a, b], account: .nobody)
         XCTAssertTrue(threads[0].isUnread)
     }
 
@@ -219,7 +219,7 @@ final class ThreaderTests: XCTestCase {
             to: [Participant(address: "ALICE@x.com")], // different case, same person
             date: Date(timeIntervalSince1970: 60), flags: [.seen]
         )
-        let threads = Threader.thread([a, b])
+        let threads = Threader.thread([a, b], account: .nobody)
         XCTAssertEqual(Set(threads[0].participants.map(\.address)), ["alice@x.com", "bob@x.com"])
     }
 
@@ -227,7 +227,7 @@ final class ThreaderTests: XCTestCase {
         // a references b, b references a. Must not loop forever or crash.
         let a = msg(id: "<a@x>", references: ["<b@x>"], minutes: 0)
         let b = msg(id: "<b@x>", references: ["<a@x>"], minutes: 1)
-        let threads = Threader.thread([a, b])
+        let threads = Threader.thread([a, b], account: .nobody)
         XCTAssertEqual(threads.flatMap(\.messages).count, 2)
     }
 
@@ -235,9 +235,9 @@ final class ThreaderTests: XCTestCase {
         // Same subject, no shared headers: should be two threads by default.
         let a = msg(id: "<a@x>", subject: "Status", from: "a@x.com")
         let b = msg(id: "<b@y>", subject: "Re: Status", from: "b@y.com")
-        XCTAssertEqual(Threader.thread([a, b]).count, 2)
+        XCTAssertEqual(Threader.thread([a, b], account: .nobody).count, 2)
         // With merging on, they collapse.
-        XCTAssertEqual(Threader.thread([a, b], mergeBySubject: true).count, 1)
+        XCTAssertEqual(Threader.thread([a, b], mergeBySubject: true, account: .nobody).count, 1)
     }
 
     // MARK: - Mailing lists
@@ -255,7 +255,7 @@ final class ThreaderTests: XCTestCase {
         let unrelated = listed(msg(id: "<b>", subject: "Gear swap", from: "ben@x.com", to: ["hiking@example.org"], minutes: 2))
         let mine = msg(id: "<c>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["hiking@example.org"], minutes: 3)
 
-        let threads = Threader.thread([first, unrelated, mine], ownAddresses: [me])
+        let threads = Threader.thread([first, unrelated, mine], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(threads.count, 1)
         let list = threads[0]
@@ -269,7 +269,7 @@ final class ThreaderTests: XCTestCase {
         let post = listed(msg(id: "<a>", from: "ana@x.com", to: ["hiking@example.org"], minutes: 1))
         let answer = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], subject: "Re: Lunch", from: me, to: ["ana@x.com"], minutes: 2)
 
-        let threads = Threader.thread([post, answer], ownAddresses: [me])
+        let threads = Threader.thread([post, answer], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(threads.count, 2)
         let privately = threads.first { $0.mailingList == nil }
@@ -284,7 +284,7 @@ final class ThreaderTests: XCTestCase {
         let ben = msg(id: "<c>", inReplyTo: "<a>", references: ["<root>", "<a>"], from: "ben@x.com", to: [me], minutes: 4)
         let toAna = msg(id: "<d>", inReplyTo: "<b>", references: ["<root>", "<a>", "<b>"], from: me, to: ["ana@x.com"], minutes: 5)
 
-        let threads = Threader.thread([root, post, ana, ben, toAna], ownAddresses: [me])
+        let threads = Threader.thread([root, post, ana, ben, toAna], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(shapes(threads.filter { $0.mailingList == nil }), [["<a>", "<b>", "<d>"], ["<a>", "<c>"]])
         XCTAssertEqual(Set(threads.map(\.id)).count, threads.count)
@@ -294,7 +294,7 @@ final class ThreaderTests: XCTestCase {
         let post = listed(msg(id: "<a>", from: "ana@x.com", to: ["hiking@example.org"], minutes: 1))
         let thumbs = msg(id: "<r>", inReplyTo: "<a>", references: ["<a>"], from: "ben@x.com", to: ["ana@x.com"], minutes: 2, reaction: "👍")
 
-        let threads = Threader.thread([post, thumbs], ownAddresses: [me])
+        let threads = Threader.thread([post, thumbs], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(shapes(threads), [["<a>", "<r>"]])
         XCTAssertEqual(threads.first?.mailingList, hiking)
@@ -571,7 +571,7 @@ final class ThreaderTests: XCTestCase {
         var invite = msg(id: "<b>", inReplyTo: "<a>", references: ["<a>"], from: me, to: ["ana@x.com"], minutes: 2)
         invite.invite = Invite(uid: "lunch@x", method: .request)
 
-        let threads = Threader.thread([start, invite], ownAddresses: [me])
+        let threads = Threader.thread([start, invite], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(shapes(threads), [["<a>"], ["<a>", "<b>"]])
     }
@@ -583,7 +583,7 @@ final class ThreaderTests: XCTestCase {
         let answer = msg(id: "<b>", subject: "Re: Lunch", from: "ana@x.com", to: [me], minutes: 5)
         let lostParent = msg(id: "<c>", inReplyTo: "<gone>", references: ["<gone>"], subject: "AW: Lunch", from: "ana@x.com", to: [me], minutes: 6)
 
-        let threads = Threader.thread([start, answer, lostParent], ownAddresses: [me])
+        let threads = Threader.thread([start, answer, lostParent], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(shapes(threads), [["<a>", "<b>", "<c>"]])
     }
@@ -595,7 +595,7 @@ final class ThreaderTests: XCTestCase {
         let stranger = msg(id: "<d>", subject: "Re: Lunch", from: "ben@x.com", to: [me], minutes: 7)
         let late = msg(id: "<e>", subject: "Re: Lunch", from: "ana@x.com", to: [me], minutes: 31 * 24 * 60)
 
-        let threads = Threader.thread([start, fresh, forward, stranger, late], ownAddresses: [me])
+        let threads = Threader.thread([start, fresh, forward, stranger, late], ownAddresses: [me], account: .nobody)
 
         XCTAssertEqual(threads.count, 5)
     }

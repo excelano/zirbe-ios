@@ -1382,7 +1382,7 @@ public final class MailStore: @unchecked Sendable {
                 rows.map(\.message),
                 ownAddresses: account?.ownAddresses ?? [],
                 sentMailbox: try Self.mailboxName(role: .sent, in: db, accountID: accountID),
-                account: account?.trustAccount
+                account: account?.trustAccount ?? .nobody
             )
             var snippetByMessage: [String: String] = [:]
             for row in rows where row.snippet != nil { snippetByMessage[row.id] = row.snippet }
