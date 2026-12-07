@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import XCTest
+import GRDB
 import ZirbeMail
 import ZirbeTrust
 @testable import ZirbeCore
@@ -388,8 +389,12 @@ final class AppSessionTests: XCTestCase {
     }
 
     func testAFailedRethreadIsTriedAgain() async throws {
+        let dbPath = NSTemporaryDirectory() + "zirbe-rethread-\(UUID().uuidString).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: dbPath) }
+        store = try MailStore(path: dbPath)
         try await seedUngroupedMail()
-        try await store.database.write { try $0.execute(sql: "ALTER TABLE thread RENAME TO thread_away") }
+        let database = try DatabaseQueue(path: dbPath)
+        try await database.write { try $0.execute(sql: "ALTER TABLE thread RENAME TO thread_away") }
 
         let failed = makeSession()
         await failed.restore()
@@ -397,7 +402,7 @@ final class AppSessionTests: XCTestCase {
         XCTAssertEqual(failed.accounts.map(\.id), [work.id], "launch goes on")
         XCTAssertNil(defaults.object(forKey: "threaderRules"))
 
-        try await store.database.write { try $0.execute(sql: "ALTER TABLE thread_away RENAME TO thread") }
+        try await database.write { try $0.execute(sql: "ALTER TABLE thread_away RENAME TO thread") }
         await makeSession().restore()
 
         XCTAssertEqual(defaults.integer(forKey: "threaderRules"), Threader.rules)
