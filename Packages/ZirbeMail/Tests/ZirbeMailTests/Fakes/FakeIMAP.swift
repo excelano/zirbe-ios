@@ -19,6 +19,7 @@ actor FakeIMAP: IMAPConnection {
     struct Stored {
         var subject: String
         var deleted = false
+        var parts: [(part: MessagePart, data: Data)] = []
     }
 
     enum Role {
@@ -53,10 +54,14 @@ actor FakeIMAP: IMAPConnection {
     }
 
     @discardableResult
-    func deliver(_ subject: String, to name: String = "INBOX") -> UInt32 {
+    func deliver(
+        _ subject: String,
+        to name: String = "INBOX",
+        parts: [(part: MessagePart, data: Data)] = []
+    ) -> UInt32 {
         let uid = folders[name]!.next
         folders[name]!.next += 1
-        folders[name]!.messages[uid] = Stored(subject: subject)
+        folders[name]!.messages[uid] = Stored(subject: subject, parts: parts)
         return uid
     }
 
@@ -140,12 +145,21 @@ actor FakeIMAP: IMAPConnection {
     func messageInfos(_ numbers: SequenceNumberSet) async throws -> [MessageInfo] { [] }
     func structure(of uid: UID) async throws -> [MessagePart] {
         try attempt("structure", "structure \(uid.value)")
-        guard try folders[current()]!.messages[uid.value] != nil else {
+        guard let stored = try folders[current()]!.messages[uid.value] else {
             throw IMAPError.fetchFailed("The server sent no structure")
         }
-        return []
+        return stored.parts.map(\.part)
     }
-    func parts(_ requests: [(uid: UID, section: Section)]) async throws -> [UID: [(section: Section, data: Data)]] { [:] }
+    func parts(_ requests: [(uid: UID, section: Section)]) async throws -> [UID: [(section: Section, data: Data)]] {
+        let held = try folders[current()]!.messages
+        var answer: [UID: [(section: Section, data: Data)]] = [:]
+        for request in requests {
+            guard let data = held[request.uid.value]?.parts.first(where: { $0.part.section == request.section })?.data
+            else { continue }
+            answer[request.uid, default: []].append((request.section, data))
+        }
+        return answer
+    }
 
     func folders() async throws -> [Mailbox.Info] {
         folders.keys.sorted().map { Mailbox.Info(name: $0, attributes: [], hierarchyDelimiter: "/") }

@@ -246,7 +246,7 @@ public actor MailEngine {
             // For each message, locate its plain and html text leaves (either may
             // be absent) from the cheap structure. The full structure is kept too,
             // so the attachment parts can be read off it without a second fetch.
-            var candidates: [(id: String, uid: UID, plain: MessagePart?, html: MessagePart?, calendar: MessagePart?, structure: [MessagePart])] = []
+            var candidates: [(id: String, uid: UID, plain: MessagePart?, trailing: [MessagePart], html: MessagePart?, calendar: MessagePart?, structure: [MessagePart])] = []
             for message in messages {
                 let uid = UID(message.uid)
                 let structure: [MessagePart]
@@ -261,6 +261,7 @@ public actor MailEngine {
                 candidates.append((
                     message.id, uid,
                     Self.textLeaf(in: structure, type: "text/plain"),
+                    Self.trailingTextLeaves(in: structure),
                     Self.textLeaf(in: structure, type: "text/html"),
                     Self.calendarPart(in: structure),
                     structure
@@ -271,6 +272,7 @@ public actor MailEngine {
             var requests: [(uid: UID, section: Section)] = []
             for c in candidates {
                 if let plain = c.plain { requests.append((c.uid, plain.section)) }
+                requests += c.trailing.map { (c.uid, $0.section) }
                 if let html = c.html { requests.append((c.uid, html.section)) }
                 if let calendar = c.calendar { requests.append((c.uid, calendar.section)) }
             }
@@ -290,7 +292,11 @@ public actor MailEngine {
             for c in candidates {
                 bodies[c.id] = Self.messageBody(
                     structure: c.structure,
-                    plain: c.plain.map { ($0, text(of: $0, uid: c.uid)) },
+                    plain: c.plain.map { plain in
+                        (plain, text(of: plain, uid: c.uid).map { first in
+                            Self.joinedText([first] + c.trailing.compactMap { text(of: $0, uid: c.uid) })
+                        })
+                    },
                     html: c.html.map { ($0, text(of: $0, uid: c.uid)) },
                     calendar: text(of: c.calendar, uid: c.uid)
                 )
@@ -893,6 +899,33 @@ public actor MailEngine {
         parts.first {
             $0.contentType.lowercased().hasPrefix(type) && $0.disposition?.lowercased() != "attachment"
         }
+    }
+
+    /// The top-level parts of a `multipart/mixed` message whose first part is
+    /// plain text that are further plain text written inline, such as the text
+    /// Apple Mail sends after an inline picture. A named text part is a file.
+    static func trailingTextLeaves(in parts: [MessagePart]) -> [MessagePart] {
+        let topOfMixed = parts.filter {
+            $0.section.components.count == 1
+                && $0.enclosingMultiparts == [EnclosingMultipart(path: [], subtype: "mixed")]
+        }
+        guard let first = topOfMixed.first, first.section.components == [1], isInlinePlainText(first) else { return [] }
+        return topOfMixed.dropFirst().filter(isInlinePlainText)
+    }
+
+    private static func isInlinePlainText(_ part: MessagePart) -> Bool {
+        part.contentType.lowercased().hasPrefix("text/plain")
+            && part.disposition?.lowercased() != "attachment"
+            && part.filename == nil
+    }
+
+    /// Pieces of body text in order, each trimmed at its end, blank ones left
+    /// out, a blank line between them.
+    static func joinedText(_ pieces: [String]) -> String {
+        pieces
+            .map { String($0.reversed().drop(while: \.isWhitespace).reversed()) }
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .joined(separator: "\n\n")
     }
 
     /// The message's calendar part, whatever its disposition: Outlook sends

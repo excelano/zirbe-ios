@@ -101,4 +101,38 @@ final class MailEngineTests: XCTestCase {
             XCTFail("a busy server is tried again later")
         } catch {}
     }
+
+    func testTheTextWrittenAfterAnInlinePictureIsRead() async throws {
+        let mixed = [EnclosingMultipart(path: [], subtype: "mixed")]
+        func leaf(_ section: String, _ type: String, filename: String? = nil, disposition: String? = nil) -> MessagePart {
+            MessagePart(sectionString: section, contentType: type, disposition: disposition, filename: filename, contentId: nil, enclosingMultiparts: mixed)
+        }
+        let fake = FakeIMAP()
+        await fake.deliver("Garden", parts: [
+            (leaf("1", "text/plain; charset=utf-8"), Data("The roses came up.\r\n".utf8)),
+            (leaf("2", "image/jpeg", filename: "roses.jpg", disposition: "inline"), Data([0xFF, 0xD8])),
+            (leaf("3", "text/plain; charset=utf-8"), Data("The tulips did not.\r\n".utf8)),
+            (leaf("4", "text/plain", filename: "notes.txt", disposition: "inline"), Data("A file.".utf8)),
+        ])
+        let engine = try await engine(fake)
+
+        let bodies = try await engine.fetchTextBodies(in: "INBOX", messages: [("garden", 1)])
+
+        XCTAssertEqual(bodies["garden"]?.text, "The roses came up.\n\nThe tulips did not.")
+        XCTAssertEqual(bodies["garden"]?.attachments.map(\.filename), ["roses.jpg", "notes.txt"])
+    }
+
+    func testOnlyTheTopOfAMixedMessageAddsTextAfterItsFirstPart() async throws {
+        let alternative = [EnclosingMultipart(path: [], subtype: "alternative")]
+        let fake = FakeIMAP()
+        await fake.deliver("Hello", parts: [
+            (MessagePart(sectionString: "1", contentType: "text/plain", disposition: nil, filename: nil, contentId: nil, enclosingMultiparts: alternative), Data("Hello.".utf8)),
+            (MessagePart(sectionString: "2", contentType: "text/plain", disposition: nil, filename: nil, contentId: nil, enclosingMultiparts: alternative), Data("Hello again.".utf8)),
+        ])
+        let engine = try await engine(fake)
+
+        let bodies = try await engine.fetchTextBodies(in: "INBOX", messages: [("hello", 1)])
+
+        XCTAssertEqual(bodies["hello"]?.text, "Hello.")
+    }
 }
