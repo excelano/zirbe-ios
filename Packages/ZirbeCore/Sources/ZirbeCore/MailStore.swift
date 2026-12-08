@@ -2503,7 +2503,14 @@ public final class MailStore: @unchecked Sendable {
                         WHERE message.accountID = \(table).\(account) AND message.id = \(table).\(column) AND uid IS NOT NULL)
                     """)
             }
-            try db.execute(sql: "UPDATE message SET id = 'uid:' || mailboxName || ':' || uid WHERE id LIKE 'uid:%' AND uid IS NOT NULL")
+            // A row two folders' messages shared may hold the other one's body
+            // and headers, so its body is fetched again and its headers reread.
+            try db.execute(sql: """
+                UPDATE message SET id = 'uid:' || mailboxName || ':' || uid, sentUID = NULL,
+                    bodyText = NULL, hasHTML = 0, attachments = '[]', snippet = NULL, transcript = NULL,
+                    invite = NULL, listMail = NULL
+                WHERE id LIKE 'uid:%' AND uid IS NOT NULL
+                """)
         }
         return migrator
     }()

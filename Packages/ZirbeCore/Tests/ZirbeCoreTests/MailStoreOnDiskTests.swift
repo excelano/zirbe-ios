@@ -63,8 +63,9 @@ final class MailStoreOnDiskTests: XCTestCase {
                     sql: """
                         INSERT INTO message
                             (id, accountID, mailboxName, uid, referenceIDs, toParticipants, ccParticipants,
-                             flags, hasHTML, attachments, sendState, subject, fromAddress, media)
-                        VALUES ('uid:5', ?, 'INBOX', 5, '[]', '[]', '[]', '[]', 0, '[]', 'sent', 'Plan', 'pat@x.com', 0)
+                             flags, hasHTML, attachments, sendState, subject, fromAddress, media, sentUID, bodyText, listMail)
+                        VALUES ('uid:5', ?, 'INBOX', 5, '[]', '[]', '[]', '[]', 0, '[]', 'sent', 'Plan', 'pat@x.com', 0,
+                                5, 'A body from the Sent copy', 0)
                         """,
                     arguments: [account.id]
                 )
@@ -76,6 +77,13 @@ final class MailStoreOnDiskTests: XCTestCase {
         }
         let store = try MailStore(path: path())
         try await store.upsert(account)
+        let upgraded: Row? = try await DatabaseQueue(path: path()).read { db in
+            try Row.fetchOne(db, sql: "SELECT id, sentUID, bodyText, listMail FROM message")
+        }
+        XCTAssertEqual(upgraded?["id"] as String?, "uid:INBOX:5")
+        XCTAssertNil(upgraded?["sentUID"] as Int64?)
+        XCTAssertNil(upgraded?["bodyText"] as String?)
+        XCTAssertNil(upgraded?["listMail"] as Bool?)
         let message = Message(
             uid: 5, subject: "Plan", from: Participant(address: "pat@x.com"),
             date: Date(timeIntervalSince1970: 60), flags: [.seen], mailboxName: "INBOX"

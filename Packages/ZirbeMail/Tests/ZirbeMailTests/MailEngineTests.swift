@@ -135,4 +135,14 @@ final class MailEngineTests: XCTestCase {
 
         XCTAssertEqual(bodies["hello"]?.text, "Hello.")
     }
+
+    func testATrailingTextPartTooLargeToReadIsLeftOut() {
+        let mixed = [EnclosingMultipart(path: [], subtype: "mixed")]
+        let parts = [
+            MessagePart(section: Section([1]), contentType: "text/plain", size: 10, enclosingMultiparts: mixed),
+            MessagePart(section: Section([2]), contentType: "text/plain", size: 10, enclosingMultiparts: mixed),
+            MessagePart(section: Section([3]), contentType: "text/plain", size: MailEngine.trailingTextUpTo + 1, enclosingMultiparts: mixed),
+        ]
+        XCTAssertEqual(MailEngine.trailingTextLeaves(in: parts).map(\.section), [Section([2])])
+    }
 }

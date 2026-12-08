@@ -910,8 +910,11 @@ public actor MailEngine {
                 && $0.enclosingMultiparts == [EnclosingMultipart(path: [], subtype: "mixed")]
         }
         guard let first = topOfMixed.first, first.section.components == [1], isInlinePlainText(first) else { return [] }
-        return topOfMixed.dropFirst().filter(isInlinePlainText)
+        return topOfMixed.dropFirst().filter { isInlinePlainText($0) && ($0.size ?? 0) <= trailingTextUpTo }
     }
+
+    /// The largest later text part a bubble reads.
+    static let trailingTextUpTo = 256 * 1024
 
     private static func isInlinePlainText(_ part: MessagePart) -> Bool {
         part.contentType.lowercased().hasPrefix("text/plain")
