@@ -256,6 +256,39 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertEqual(regrouped, [])
     }
 
+    func testAKnownSenderKeepsAListFromClaimingItWithContactsDenied() async throws {
+        center.book = DeviceAddressBook(reader: FakeContacts([], access: .none))
+        let mail = try MailStore()
+        try await mail.upsert(work)
+        let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
+        try await mail.save([
+            Message(messageID: "<e@x>", uid: 1, subject: "join", from: Participant(address: "evil@example.net"),
+                    to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 60), mailingList: claimed),
+            Message(messageID: "<d@x>", uid: 2, subject: "hello", from: Participant(address: "dan@example.net"),
+                    to: [Participant(address: "carol@example.com")], date: Date(timeIntervalSince1970: 120)),
+        ], accountID: work.id, mailboxName: "INBOX")
+        try await mail.rethread(accountID: work.id)
+        center.lists.lists.knownSenders.append(KnownSender(entry: "carol@example.com", name: nil))
+
+        center.judge([work], in: mail)
+        await settle()
+
+        let threads = try await mail.threadSummaries(accountID: work.id)
+        XCTAssertEqual(threads.count, 2)
+    }
+
+    func testAnErasedStoreIsGivenThePeopleAgain() async {
+        center.lists.lists.favorites = ["bob@example.org"]
+        await judge([work])
+        await store.seed(people: [])
+
+        center.storeWasErased()
+        await judge([work])
+
+        let people = await store.people
+        XCTAssertEqual(people, ["bob@example.org"])
+    }
+
     func testNothingIsRegroupedBeforeTheAddressBookHasBeenRead() async {
         book.hasRead = false
         center.lists.lists.favorites = ["bob@example.org"]

@@ -83,6 +83,27 @@ final class DeviceAddressBookTests: XCTestCase {
         XCTAssertTrue(book.people.isEmpty)
     }
 
+    func testABookWithoutAccessCountsAsRead() {
+        XCTAssertTrue(DeviceAddressBook(reader: FakeContacts([ana], access: .none)).hasRead)
+    }
+
+    func testABookWithAccessHasNotBeenReadUntilItIs() async {
+        let book = DeviceAddressBook(reader: FakeContacts([ana]))
+        XCTAssertFalse(book.hasRead)
+
+        book.readIfAccessChanged()
+        await settle(book)
+
+        XCTAssertTrue(book.hasRead)
+    }
+
+    func testABookInDemoModeCountsAsRead() {
+        UserDefaults.standard.set(true, forKey: DemoMode.userDefaultsKey)
+        let book = DeviceAddressBook(reader: FakeContacts([ana]))
+        book.reread()
+        XCTAssertTrue(book.hasRead)
+    }
+
     func testAChangeToTheContactsIsReadAgain() async {
         let contacts = FakeContacts([ana])
         let book = DeviceAddressBook(reader: contacts)

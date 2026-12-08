@@ -119,6 +119,7 @@ final class BackgroundRefreshTests: XCTestCase {
 
         let threads = try await store.threadSummaries(accountID: work.id)
         XCTAssertEqual(threads.count, 3, "the list and Dan's mail stay in separate conversations")
+        XCTAssertEqual(contacts.reads, 1)
     }
 
     func testAPollThatCannotReadContactsKeepsThePeopleTheStoreHolds() async throws {

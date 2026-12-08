@@ -87,6 +87,10 @@ public final class TrustCenter {
         Set(lists.knownAddresses + book.map { TrustText.addressKey($0.address) })
     }
 
+    public func storeWasErased() {
+        newSource = true
+    }
+
     public func judged(_ summary: ThreadSummary) -> (known: Bool, warned: Bool)? {
         judged(summary.key, holding: summary.signature)
     }

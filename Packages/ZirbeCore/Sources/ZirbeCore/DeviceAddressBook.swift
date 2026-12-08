@@ -17,7 +17,7 @@ public protocol ContactReader: Sendable {
 @Observable
 public final class DeviceAddressBook: AddressBook {
     public private(set) var people: [TrustPerson] = []
-    public private(set) var hasRead = false
+    public private(set) var hasRead: Bool
 
     @ObservationIgnored private let reader: any ContactReader
     @ObservationIgnored private var readWith = ContactAccess.none
@@ -26,6 +26,7 @@ public final class DeviceAddressBook: AddressBook {
 
     public init(reader: any ContactReader) {
         self.reader = reader
+        hasRead = reader.access == .none || DemoMode.isActive
     }
 
     public func readIfAccessChanged() {
@@ -35,7 +36,10 @@ public final class DeviceAddressBook: AddressBook {
     }
 
     public func reread() {
-        guard !DemoMode.isActive else { return }
+        guard !DemoMode.isActive else {
+            hasRead = true
+            return
+        }
         guard reading == nil else {
             again = true
             return

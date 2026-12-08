@@ -271,6 +271,7 @@ public final class AppSession {
         AttachmentCache.removeAll()
         if models.isEmpty {
             try? await store?.eraseAll()
+            trust.storeWasErased()
         } else {
             try? await store?.eraseAccount(accountID)
         }
