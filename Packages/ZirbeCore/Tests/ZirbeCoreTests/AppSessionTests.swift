@@ -410,6 +410,32 @@ final class AppSessionTests: XCTestCase {
         XCTAssertEqual(summaries.map(\.subject), ["Renewal"])
     }
 
+    func testAddingAKnownSenderRegroupsTheVisibleListWithNoSync() async throws {
+        try await store.upsert(work)
+        let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
+        try await store.save([
+            Message(messageID: "<e@x>", uid: 1, subject: "join", from: Participant(address: "evil@example.net"),
+                    to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 60), mailingList: claimed),
+            Message(messageID: "<d@x>", uid: 2, subject: "hello", from: Participant(address: "dan@example.net"),
+                    to: [Participant(address: "carol@example.com")], date: Date(timeIntervalSince1970: 120)),
+        ], accountID: work.id, mailboxName: "INBOX")
+        credentials = FakeCredentials([work.id: "work-pw"])
+        let session = makeSession()
+        await session.restore()
+        let judged = await eventually { session.trust.isSettled }
+        XCTAssertTrue(judged)
+        XCTAssertEqual(session.model?.summaries.count, 1)
+
+        session.trust.lists.lists.knownSenders.append(KnownSender(entry: "Carol@Example.com", name: nil))
+
+        let regrouped = await eventually { session.trust.isSettled && session.model?.summaries.count == 2 }
+        XCTAssertTrue(regrouped)
+        let summaries = try XCTUnwrap(session.model?.summaries)
+        XCTAssertTrue(summaries.allSatisfy { session.trust.judged($0) != nil })
+        let calls = await servers[work.id]!.calls
+        XCTAssertEqual(calls, [], "the list regrouped from the cache, with no sync")
+    }
+
     // MARK: All Inboxes
 
     func testRestoringSeveralAccountsOpensAllInboxesMergedByRecency() async throws {

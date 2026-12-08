@@ -62,6 +62,7 @@ public final class TrustCenter {
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var again = false
     @ObservationIgnored private var observing = false
+    @ObservationIgnored public var onRegrouped: (@MainActor () async -> Void)?
 
     private static let log = Logger(label: "zirbe.trust")
 
@@ -217,6 +218,7 @@ public final class TrustCenter {
 
     private func run() async {
         observe()
+        var rethreaded = false
         let people = Self.people(lists: lists.lists, book: book.people)
         if let source, book.hasRead {
             if newSource {
@@ -229,6 +231,7 @@ public final class TrustCenter {
                         for account in accounts {
                             try await source.rethread(accountID: account.id)
                         }
+                        rethreaded = true
                         needsFacts = true
                     }
                     regrouped = people
@@ -262,6 +265,9 @@ public final class TrustCenter {
         threads = result.threads
         messages = result.messages
         posts = result.posts
+        if rethreaded {
+            await onRegrouped?()
+        }
     }
 }
 

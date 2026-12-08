@@ -61,6 +61,11 @@ public final class AppSession {
         self.makeModel = makeModel
         self.defaults = defaults
         trust = TrustCenter(lists: TrustListsStore(defaults: defaults), book: NoAddressBook())
+        trust.onRegrouped = { [weak self] in
+            for model in self?.models ?? [] {
+                await model.loadCached()
+            }
+        }
     }
 
     public var model: InboxModel? {
