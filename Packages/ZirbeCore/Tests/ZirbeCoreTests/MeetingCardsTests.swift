@@ -323,7 +323,7 @@ extension MeetingCardsTests {
 
     private func delivered(_ mail: [(folder: String, name: String)]) throws -> [ZirbeCore.Thread] {
         let messages = try mail.map { folder, name in
-            var message = Message(try FixtureMessage.load(name).envelope)
+            var message = Message(try FixtureMessage.load(name).envelope, in: "INBOX")
             message.mailboxName = folder
             return message
         }

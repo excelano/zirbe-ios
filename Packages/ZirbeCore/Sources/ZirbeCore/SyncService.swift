@@ -142,7 +142,7 @@ public actor SyncService {
         try await store.upsert(account)
         try await store.upsert(Mailbox(accountID: account.id, name: mailbox, role: role))
 
-        let messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
+        let messages = envelopes.map { Message(Self.envelope($0, filledFrom: held), in: mailbox) }
         let renumberedInbox = validityChanged && mailbox == Self.inboxMailbox
         let known = renumberedInbox
             ? try await store.messageIDs(messages.map(\.id), filedIn: mailbox, accountID: account.id)
@@ -198,7 +198,7 @@ public actor SyncService {
                     guard try await stillNumbered(mailbox) else { break }
                     let held = try await store.heldCalendars(accountID: account.id, mailboxName: mailbox)
                     let envelopes = try await engine.fetchEnvelopes(in: mailbox, uids: batch.map(\.uid), calendarsHeld: Set(held.keys))
-                    let messages = envelopes.map { Message(Self.envelope($0, filledFrom: held)) }
+                    let messages = envelopes.map { Message(Self.envelope($0, filledFrom: held), in: mailbox) }
                     try await store.save(messages, accountID: account.id, mailboxName: mailbox)
                     try await store.headersReread(ids: batch.map(\.id), accountID: account.id)
                 } catch MailEngineError.mailboxNotFound {
@@ -229,7 +229,7 @@ public actor SyncService {
                     let wanted = Set(batch.map(\.messageID))
                     let held = try await store.heldCalendars(accountID: account.id, mailboxName: sent)
                     let found = try await engine.fetchEnvelopes(in: sent, uids: uids, calendarsHeld: Set(held.keys))
-                        .map { Message(Self.envelope($0, filledFrom: held)) }
+                        .map { Message(Self.envelope($0, filledFrom: held), in: sent) }
                         .filter { $0.messageID.map(wanted.contains) == true }
                     try await store.save(found, accountID: account.id, mailboxName: sent)
                 }
@@ -261,7 +261,7 @@ public actor SyncService {
 
     public func searchServer(_ query: String, in mailbox: String, login: MailLogin, limit: Int = 50) async throws -> [String] {
         try await engine.connect(username: account.username, login: login)
-        let messages = try await engine.searchEnvelopes(in: mailbox, text: query, limit: limit).map(Message.init)
+        let messages = try await engine.searchEnvelopes(in: mailbox, text: query, limit: limit).map { Message($0, in: mailbox) }
         guard !messages.isEmpty else { return [] }
         try await store.save(messages, accountID: account.id, mailboxName: mailbox)
         try await store.rethread(accountID: account.id)

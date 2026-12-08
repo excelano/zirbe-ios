@@ -118,6 +118,22 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(calls.first, .connect(username: account.username))
     }
 
+    func testMessagesWithoutAMessageIDAndTheSameUIDInTwoFoldersAreBothKept() async throws {
+        let headerless = { (subject: String) in
+            MailEnvelope(subject: subject, from: "pat@x.com", to: ["me@x.com"], date: Date(timeIntervalSince1970: 60))
+        }
+        let inInbox = await server.add(headerless("Plan"))
+        let inArchive = await server.add(headerless("Notes"), to: "Archive")
+        XCTAssertEqual(inInbox, inArchive)
+
+        try await sync.syncInbox(login: login)
+        try await sync.syncFolder(mailbox: "Archive", role: .archive, login: login)
+        try await sync.syncInbox(login: login)
+
+        let subjects = try await store.trustFacts(accountID: account.id).flatMap(\.messages).map(\.subject)
+        XCTAssertEqual(Set(subjects), ["Plan", "Notes"])
+    }
+
     func testDeletionMadeElsewhereIsPrunedOnTheNextSync() async throws {
         await server.add(incoming("Plan", id: "<a@x>"))
         let gone = await server.add(incoming("Spam", id: "<b@x>", minutes: 1))

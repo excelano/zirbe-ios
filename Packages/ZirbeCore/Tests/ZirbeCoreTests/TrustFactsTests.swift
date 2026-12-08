@@ -348,7 +348,8 @@ final class TrustFactsTests: XCTestCase {
 
     func testEveryMessageIsNamedByTheRowTheWindowReadsItFrom() async throws {
         let named = message("<n@x>", uid: 1, from: Participant(address: "pat@example.org"), subject: "Named", minutes: 1)
-        let unnamed = message(nil, uid: 2, from: Participant(address: "pat@example.org"), subject: "Unnamed", minutes: 2)
+        var unnamed = message(nil, uid: 2, from: Participant(address: "pat@example.org"), subject: "Unnamed", minutes: 2)
+        unnamed.mailboxName = "INBOX"
         try await store.save([named, unnamed], accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
 

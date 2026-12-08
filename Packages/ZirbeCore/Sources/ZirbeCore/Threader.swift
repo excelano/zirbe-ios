@@ -21,7 +21,7 @@ import ZirbeTrust
 
 public enum Threader {
     /// Raise whenever a grouping rule changes, so the next launch regroups what is cached.
-    public static let rules = 2
+    public static let rules = 3
 
     /// Group the messages held, every copy of each, into conversations.
     ///

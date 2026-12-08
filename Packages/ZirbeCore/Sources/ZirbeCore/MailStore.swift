@@ -65,7 +65,9 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     var listMail: Bool?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
-        self.id = message.id
+        var filed = message
+        filed.mailboxName = mailboxName
+        self.id = filed.id
         self.accountID = accountID
         self.mailboxName = mailboxName
         self.uid = message.uid.map(Int64.init)
@@ -2486,6 +2488,22 @@ public final class MailStore: @unchecked Sendable {
             try db.create(table: "knownPerson") { t in
                 t.primaryKey("address", .text)
             }
+        }
+        migrator.registerMigration("v40-folder-keyed-uids") { db in
+            let keyed = "SELECT 'uid:' || mailboxName || ':' || uid FROM message"
+            for (table, column, account) in [
+                ("messageSearch", "messageID", "accountID"), ("inviteRebuild", "id", "accountID"),
+                ("sentCopySearch", "id", "accountID"), ("thread", "contextMessageID", "accountID"),
+                ("pinnedThread", "threadID", "accountID"), ("threadAlert", "threadID", "accountID"),
+            ] {
+                try db.execute(sql: """
+                    UPDATE \(table) SET \(column) = (\(keyed)
+                        WHERE message.accountID = \(table).\(account) AND message.id = \(table).\(column))
+                    WHERE \(column) LIKE 'uid:%' AND EXISTS (SELECT 1 FROM message
+                        WHERE message.accountID = \(table).\(account) AND message.id = \(table).\(column) AND uid IS NOT NULL)
+                    """)
+            }
+            try db.execute(sql: "UPDATE message SET id = 'uid:' || mailboxName || ':' || uid WHERE id LIKE 'uid:%' AND uid IS NOT NULL")
         }
         return migrator
     }()

@@ -53,6 +53,42 @@ final class MailStoreOnDiskTests: XCTestCase {
         )
     }
 
+    func testAStoredMessageWithoutAMessageIDIsKeyedByItsFolderAfterTheUpgrade() async throws {
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        do {
+            let legacy = try DatabaseQueue(path: path())
+            try MailStore.migrator.migrate(legacy, upTo: "v39-known-people")
+            try await legacy.write { db in
+                try db.execute(
+                    sql: """
+                        INSERT INTO message
+                            (id, accountID, mailboxName, uid, referenceIDs, toParticipants, ccParticipants,
+                             flags, hasHTML, attachments, sendState, subject, fromAddress, media)
+                        VALUES ('uid:5', ?, 'INBOX', 5, '[]', '[]', '[]', '[]', 0, '[]', 'sent', 'Plan', 'pat@x.com', 0)
+                        """,
+                    arguments: [account.id]
+                )
+                try db.execute(
+                    sql: "INSERT INTO messageSearch (accountID, messageID, subject) VALUES (?, 'uid:5', 'Plan')",
+                    arguments: [account.id]
+                )
+            }
+        }
+        let store = try MailStore(path: path())
+        try await store.upsert(account)
+        let message = Message(
+            uid: 5, subject: "Plan", from: Participant(address: "pat@x.com"),
+            date: Date(timeIntervalSince1970: 60), flags: [.seen], mailboxName: "INBOX"
+        )
+        try await store.save([message], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+
+        let facts = try await store.trustFacts(accountID: account.id).flatMap(\.messages)
+        XCTAssertEqual(facts.map(\.subject), ["Plan"])
+        let found = try await store.searchThreads(accountID: account.id, query: "Plan")
+        XCTAssertEqual(found.count, 1)
+    }
+
     /// Reopening the same file keeps what was written, and re-running the migrator
     /// over an already-migrated database is a no-op rather than an error.
     func testReopeningAnExistingDatabaseKeepsItsContents() async throws {

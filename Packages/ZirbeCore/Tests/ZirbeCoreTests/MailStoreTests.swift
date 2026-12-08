@@ -1238,7 +1238,7 @@ extension MailStoreTests {
         do {
             let store = try MailStore(path: dbPath)
             try await store.upsert(account)
-            try await store.save([Message(envelope), msg(id: "<other@x>", subject: "Other", from: "pat@x.com", minutes: 1)], accountID: account.id, mailboxName: "INBOX")
+            try await store.save([Message(envelope, in: "INBOX"), msg(id: "<other@x>", subject: "Other", from: "pat@x.com", minutes: 1)], accountID: account.id, mailboxName: "INBOX")
         }
         let id = try "mid:\(XCTUnwrap(envelope.messageID))"
         let database = try DatabaseQueue(path: dbPath)
@@ -1262,7 +1262,7 @@ extension MailStoreTests {
         try await store.upsert(account)
         let (envelope, body) = try FixtureMessage.load("outlook-invitation")
         let invite = try XCTUnwrap(InviteParser.parse(iCalendar: XCTUnwrap(body.calendar)))
-        var header = Message(envelope)
+        var header = Message(envelope, in: "INBOX")
         header.invite = nil
         var withInvite = header
         withInvite.invite = invite
@@ -1283,7 +1283,7 @@ extension MailStoreTests {
         try await store.upsert(account)
         let (envelope, body) = try FixtureMessage.load("outlook-invitation")
         let invite = try XCTUnwrap(InviteParser.parse(iCalendar: XCTUnwrap(body.calendar)))
-        var held = Message(envelope)
+        var held = Message(envelope, in: "INBOX")
         held.invite = invite
         var reparsed = held
         reparsed.invite?.summary = "Parsed again"

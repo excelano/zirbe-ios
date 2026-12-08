@@ -151,10 +151,11 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var isFlagged: Bool { flags.contains(.flagged) }
 
     /// Stable identity for lists and storage: the Message-ID when present, then
-    /// the UID, then a content-derived fallback for the rare header-less case.
+    /// the folder and UID, since a UID is unique only within its folder, then a
+    /// content-derived fallback for the rare header-less case.
     public var id: String {
         if let messageID, !messageID.isEmpty { return "mid:\(messageID)" }
-        if let uid { return "uid:\(uid)" }
+        if let uid { return "uid:\(mailboxName ?? ""):\(uid)" }
         return "anon:\(subject ?? "")|\(date?.timeIntervalSince1970 ?? 0)|\(from?.address ?? "")"
     }
 }

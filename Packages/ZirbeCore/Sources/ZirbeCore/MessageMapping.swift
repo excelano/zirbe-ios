@@ -10,7 +10,7 @@ import ZirbeMail
 extension Message {
     /// Build a domain message from a fetched envelope, parsing the raw address
     /// strings into participants and normalizing the flags.
-    public init(_ envelope: MailEnvelope) {
+    public init(_ envelope: MailEnvelope, in mailbox: String) {
         self.init(
             messageID: envelope.messageID,
             uid: envelope.uid,
@@ -31,7 +31,8 @@ extension Message {
             },
             unsubscribe: envelope.unsubscribe,
             isListMail: envelope.listHeaders,
-            kinds: MessageKind.classify(MessageKind.facts(of: envelope))
+            kinds: MessageKind.classify(MessageKind.facts(of: envelope)),
+            mailboxName: mailbox
         )
     }
 }

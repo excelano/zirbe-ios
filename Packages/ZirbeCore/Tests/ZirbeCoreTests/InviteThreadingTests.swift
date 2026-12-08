@@ -177,21 +177,21 @@ final class InviteThreadingTests: XCTestCase {
         let eves = meeting(nil, from: eve, minutes: 5, organizer: "eve@y.net", imapUID: 9)
         let pats = meeting("<a>", from: pat, minutes: 5)
         let update = meeting("<update>", from: pat, minutes: 7)
-        XCTAssertEqual(conversations([pats, update, eves]), [["uid:9"], ["mid:<a>"], ["mid:<update>"]])
+        XCTAssertEqual(conversations([pats, update, eves]), [["uid:INBOX:9"], ["mid:<a>"], ["mid:<update>"]])
     }
 
     func testAtTheSameMomentTheFolderNameDecidesTheMeeting() {
         let eves = meeting(nil, from: eve, minutes: 5, organizer: "eve@y.net", mailbox: "Archive", imapUID: 9)
         let pats = meeting(nil, from: pat, minutes: 5, mailbox: "INBOX", imapUID: 3)
         let update = meeting("<update>", from: pat, minutes: 7)
-        XCTAssertEqual(conversations([pats, update, eves]), [["uid:9"], ["uid:3"], ["mid:<update>"]])
+        XCTAssertEqual(conversations([pats, update, eves]), [["uid:Archive:9"], ["uid:INBOX:3"], ["mid:<update>"]])
     }
 
     func testInOneFolderAtTheSameMomentTheIMAPUIDDecidesTheMeeting() {
         let pats = meeting(nil, from: pat, minutes: 5, imapUID: 3)
         let eves = meeting(nil, from: eve, minutes: 5, organizer: "eve@y.net", imapUID: 9)
         let update = meeting("<update>", from: pat, minutes: 7)
-        XCTAssertEqual(conversations([eves, update, pats]), [["uid:3", "mid:<update>"], ["uid:9"]])
+        XCTAssertEqual(conversations([eves, update, pats]), [["uid:INBOX:3", "mid:<update>"], ["uid:INBOX:9"]])
     }
 
     func testTheWholeThreadJoins() {
@@ -253,7 +253,7 @@ final class InviteThreadingTests: XCTestCase {
     }
 
     private func fixture(_ name: String, in mailbox: String = "INBOX") throws -> Message {
-        var message = Message(try FixtureMessage.load(name).envelope)
+        var message = Message(try FixtureMessage.load(name).envelope, in: "INBOX")
         message.mailboxName = mailbox
         return message
     }

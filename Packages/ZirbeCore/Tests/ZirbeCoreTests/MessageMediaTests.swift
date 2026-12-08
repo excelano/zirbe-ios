@@ -45,9 +45,9 @@ final class MessageMediaTests: XCTestCase {
 
     func testAThreadCarriesTheMediaOfItsMessages() async throws {
         let (store, acct) = try await store()
-        let voice = Message(envelope(uid: 1, subject: "Voice", mimeTypes: ["text/plain", "audio/mp4"]))
-        let video = Message(envelope(uid: 2, subject: "Video", mimeTypes: ["video/mp4"]))
-        let plain = Message(envelope(uid: 3, subject: "Plain", mimeTypes: ["text/plain"]))
+        let voice = Message(envelope(uid: 1, subject: "Voice", mimeTypes: ["text/plain", "audio/mp4"]), in: "INBOX")
+        let video = Message(envelope(uid: 2, subject: "Video", mimeTypes: ["video/mp4"]), in: "INBOX")
+        let plain = Message(envelope(uid: 3, subject: "Plain", mimeTypes: ["text/plain"]), in: "INBOX")
         try await store.save([voice, video, plain], accountID: acct.id, mailboxName: "INBOX")
         try await store.rethread(accountID: acct.id)
 
@@ -60,7 +60,7 @@ final class MessageMediaTests: XCTestCase {
 
     func testAStoredBodyAddsTheMediaOfItsAttachments() async throws {
         let (store, acct) = try await store()
-        let older = Message(envelope(uid: 1, subject: "Voice", mimeTypes: []))
+        let older = Message(envelope(uid: 1, subject: "Voice", mimeTypes: []), in: "INBOX")
         try await store.save([older], accountID: acct.id, mailboxName: "INBOX")
         let voice = MessageAttachment(filename: "Voice Message.m4a", mimeType: "audio/mp4", partID: "2")
         try await store.storeBodies([older.id: (text: "", hasHTML: false, attachments: [voice])], accountID: acct.id)
@@ -72,7 +72,7 @@ final class MessageMediaTests: XCTestCase {
 
     func testAHeaderResaveKeepsTheMediaItsBodyFound() async throws {
         let (store, acct) = try await store()
-        let older = Message(envelope(uid: 1, subject: "Voice", mimeTypes: []))
+        let older = Message(envelope(uid: 1, subject: "Voice", mimeTypes: []), in: "INBOX")
         try await store.save([older], accountID: acct.id, mailboxName: "INBOX")
         let voice = MessageAttachment(filename: "Voice Message.m4a", mimeType: "audio/mp4", partID: "2")
         try await store.storeBodies([older.id: (text: "", hasHTML: false, attachments: [voice])], accountID: acct.id)

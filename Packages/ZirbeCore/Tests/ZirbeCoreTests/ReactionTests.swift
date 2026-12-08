@@ -92,7 +92,7 @@ final class ReactionTests: XCTestCase {
             uid: 5, subject: "Re: Plan", from: "sam@x.com",
             messageID: "<r@x>", inReplyTo: "<a@x>", reaction: "👍"
         )
-        let m = Message(env)
+        let m = Message(env, in: "INBOX")
         XCTAssertEqual(m.reaction, "👍")
         XCTAssertTrue(m.isReaction)
         XCTAssertEqual(m.inReplyTo, "<a@x>")

@@ -118,7 +118,7 @@ final class InboxModelTests: XCTestCase {
 
     func testResumeShowsTheCacheWithoutTheNetwork() async throws {
         try await store.upsert(account)
-        try await store.save([Message(incoming("Cached", id: "<c@x>"))], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([Message(incoming("Cached", id: "<c@x>"), in: "INBOX")], accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
 
         await model.resume(password: "pw")
@@ -153,7 +153,7 @@ final class InboxModelTests: XCTestCase {
     func testCachedConversationReadsTheStoreWithoutFetchingBodies() async throws {
         await server.add(incoming("Plan", id: "<a@x>"), body: MessageBody(text: "Lunch?", hasHTML: false))
         try await store.upsert(account)
-        try await store.save([Message(incoming("Plan", id: "<a@x>"))], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([Message(incoming("Plan", id: "<a@x>"), in: "INBOX")], accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
         let summaries = try await store.threadSummaries(accountID: account.id)
         let id = try XCTUnwrap(summaries.first?.id)
@@ -184,7 +184,7 @@ final class InboxModelTests: XCTestCase {
 
     func testLoadCachedReadsTheStoreWithoutTheNetwork() async throws {
         try await store.upsert(account)
-        try await store.save([Message(incoming("Cached", id: "<c@x>"))], accountID: account.id, mailboxName: "INBOX")
+        try await store.save([Message(incoming("Cached", id: "<c@x>"), in: "INBOX")], accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
 
         await model.loadCached()
@@ -225,7 +225,7 @@ final class InboxModelTests: XCTestCase {
     }
 
     func testReplyWithoutAConnectionReturnsNil() async throws {
-        let thread = ZirbeCore.Thread(id: "t", subject: "Plan", messages: [Message(incoming("Plan", id: "<a@x>"))], participants: [pat], lastActivity: nil)
+        let thread = ZirbeCore.Thread(id: "t", subject: "Plan", messages: [Message(incoming("Plan", id: "<a@x>"), in: "INBOX")], participants: [pat], lastActivity: nil)
 
         let result = await model.sendReply(to: thread, body: "Hi")
 
