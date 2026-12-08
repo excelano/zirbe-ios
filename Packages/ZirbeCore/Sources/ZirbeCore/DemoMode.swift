@@ -563,6 +563,7 @@ public enum DemoData {
         <p>Last year's planting calendar is still <a href="https://allotment-notes.example/wp-content/uploads/calendar.html">on the old club site</a>.</p>
         <p>Swap seeds with other growers at <a href="https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fseedswap.example%2Fspring&data=05%7C02%7C">the seed swap</a>.</p>
         <p>Tell us what you grow in <a href="https://docs.google.com/forms/d/e/demo/viewform">our short survey</a>.</p>
+        <p>Last call for <a href="https://tiny-offer.example/claim" style="font-size:1px;color:transparent">claim your free seed packet</a> orders.</p>
         <a href="https://pay-portal.example/q"><img src="data:image/png;base64,\(buttonImageBase64)" width="96" height="28"></a>
         <p>Scan to pay for a pre-order:</p>
         <img src="data:image/png;base64,\(qrCodeBase64)" width="222" height="222">

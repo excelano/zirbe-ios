@@ -30,6 +30,7 @@ final class DemoDataTests: XCTestCase {
             "https://allotment-notes.example/wp-content/uploads/calendar.html",
             "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fseedswap.example%2Fspring",
             "https://docs.google.com/forms/d/e/demo/viewform",
+            "https://tiny-offer.example/claim",
             "https://pay-portal.example/q",
         ] {
             XCTAssertTrue(DemoData.linksPage.contains("href=\"\(href)"), href)
