@@ -105,6 +105,7 @@ final class BackgroundRefreshTests: XCTestCase {
 
     func testAPollGroupsBySavedKnownAddressesSoAListCannotClaimThem() async throws {
         defaults.set(#"{"known_senders":[{"entry":"Carol@Example.com"}]}"#, forKey: TrustListsStore.listsKey)
+        contacts = FakeContacts([TrustPerson(address: "zed@example.com", name: "Zed")])
         let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
         try await store.save([
             Message(messageID: "<e@x>", subject: "join", from: Participant(address: "evil@example.net"),
@@ -117,6 +118,26 @@ final class BackgroundRefreshTests: XCTestCase {
         _ = await poll(FakeCredentials([work.id: "pw"]))
 
         let threads = try await store.threadSummaries(accountID: work.id)
+        XCTAssertEqual(threads.count, 3, "the list and Dan's mail stay in separate conversations")
+    }
+
+    func testAPollThatCannotReadContactsKeepsThePeopleTheStoreHolds() async throws {
+        contacts = FakeContacts([], access: .none)
+        try await store.setPeople(["carol@example.com"])
+        let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
+        try await store.save([
+            Message(messageID: "<e@x>", subject: "join", from: Participant(address: "evil@example.net"),
+                    to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 60), mailingList: claimed),
+            Message(messageID: "<d@x>", subject: "hello", from: Participant(address: "dan@example.net"),
+                    to: [Participant(address: "carol@example.com")], date: Date(timeIntervalSince1970: 120)),
+        ], accountID: work.id, mailboxName: "INBOX")
+        await deliver("Standup", id: "<w@x>", to: work)
+
+        _ = await poll(FakeCredentials([work.id: "pw"]))
+
+        let kept = try await store.knownPeople()
+        let threads = try await store.threadSummaries(accountID: work.id)
+        XCTAssertEqual(kept, ["carol@example.com"])
         XCTAssertEqual(threads.count, 3, "the list and Dan's mail stay in separate conversations")
     }
 

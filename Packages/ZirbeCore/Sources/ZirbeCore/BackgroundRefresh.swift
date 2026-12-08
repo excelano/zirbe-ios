@@ -65,7 +65,9 @@ public enum BackgroundRefresh {
     ) async -> BackgroundRefreshResult {
         guard let accounts = try? await store.accounts() else { return .failed }
         let contacts = readBook(book)
-        try? await store.setPeople(TrustCenter.people(lists: TrustListsStore.saved(in: defaults), book: contacts))
+        if !contacts.isEmpty {
+            try? await store.setPeople(TrustCenter.people(lists: TrustListsStore.saved(in: defaults), book: contacts))
+        }
         var arrivals: [NewMailItem] = []
         var anySynced = false
         for account in accounts {
