@@ -50,13 +50,14 @@ public enum Threader {
             held.map { trustMessage($0, sentMailbox: sentMailbox) },
             account: account
         )
-        let held = refusingPostingAddresses(of: people, in: held.filter { message in
+        let unsent = held.filter { message in
             !message.isReaction || message.inReplyTo.map(ids.contains) == true
         }.map { message in
             var message = message
             if sent.contains(message.messageID) { message.mailingList = nil }
             return message
-        }, sent: sent)
+        }
+        let held = refusingPostingAddresses(of: people, in: unsent, sent: sent)
         let messages = withoutDuplicates(held, sentMailbox: sentMailbox)
         let (lists, rest, events) = partitionLists(messages, events: meetingEvents(messages), held: held)
         let listed = Set(lists.values.joined().compactMap(\.messageID))
@@ -109,10 +110,13 @@ public enum Threader {
     }
 
     private static func refusingPostingAddresses(of people: Set<String>, in held: [Message], sent: SentByUser) -> [Message] {
-        let listed = Set(held.filter { $0.mailingList != nil }.compactMap(\.messageID).filter { !$0.isEmpty })
+        func id(_ message: Message) -> String? {
+            message.messageID.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        let listed = Set(held.filter { $0.mailingList != nil }.compactMap(id))
         let writers = Set(held.compactMap { message -> String? in
             guard message.mailingList == nil, let from = message.from,
-                  message.messageID.flatMap({ $0.isEmpty ? nil : $0 }).map({ !sent.contains($0) && !listed.contains($0) }) ?? true
+                  id(message).map({ !sent.contains($0) && !listed.contains($0) }) ?? true
             else { return nil }
             return TrustText.addressKey(from.address)
         })

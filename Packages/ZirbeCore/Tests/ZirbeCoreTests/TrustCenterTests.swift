@@ -13,6 +13,7 @@ actor FakeTrustFacts: TrustFactsSource {
     private(set) var reads = 0
     private(set) var people: Set<String> = []
     private(set) var regrouped: [String] = []
+    private(set) var setCalls = 0
     private var failing = false
 
     struct ReadFailed: Error {}
@@ -26,6 +27,15 @@ actor FakeTrustFacts: TrustFactsSource {
     }
 
     func setPeople(_ people: Set<String>) {
+        setCalls += 1
+        self.people = people
+    }
+
+    func knownPeople() -> Set<String> {
+        people
+    }
+
+    func seed(people: Set<String>) {
         self.people = people
     }
 
@@ -77,6 +87,7 @@ actor FakeTrustFacts: TrustFactsSource {
 @Observable
 final class FakeAddressBook: AddressBook {
     var people: [TrustPerson] = []
+    var hasRead = true
 }
 
 @MainActor
@@ -216,6 +227,47 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertEqual(judged("t1")?.warned, false)
         let after = await store.reads
         XCTAssertEqual(after, reads)
+        let regrouped = await store.regrouped
+        XCTAssertEqual(regrouped, [])
+    }
+
+    func testAStoreAlreadyHoldingTheCurrentPeopleIsNotRethreadedAtLaunch() async {
+        center.lists.lists.favorites = ["bob@example.org"]
+        await store.seed(people: ["bob@example.org"])
+
+        await judge([work, home])
+
+        let regrouped = await store.regrouped
+        XCTAssertEqual(regrouped, [])
+    }
+
+    func testANewStoreIsGivenThePeopleEvenWhenItAlreadyHoldsThem() async {
+        center.lists.lists.favorites = ["bob@example.org"]
+        await judge([work])
+        let next = FakeTrustFacts()
+        await next.seed(people: ["bob@example.org"])
+
+        center.judge([work], in: next)
+        await settle()
+
+        let calls = await next.setCalls
+        let regrouped = await next.regrouped
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(regrouped, [])
+    }
+
+    func testNothingIsRegroupedBeforeTheAddressBookHasBeenRead() async {
+        book.hasRead = false
+        center.lists.lists.favorites = ["bob@example.org"]
+        await judge([work])
+        var regrouped = await store.regrouped
+        XCTAssertEqual(regrouped, [])
+
+        book.hasRead = true
+        await settle()
+
+        regrouped = await store.regrouped
+        XCTAssertEqual(regrouped, [work.id])
     }
 
     func testReplyingMakesTheConversationKnownAndNotTheSender() async {

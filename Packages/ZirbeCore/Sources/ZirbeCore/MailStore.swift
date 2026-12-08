@@ -9,7 +9,6 @@
 
 import Foundation
 import GRDB
-import Synchronization
 import ZirbeTrust
 
 // MARK: - Stored records
@@ -566,8 +565,6 @@ public final class MailStore: @unchecked Sendable {
     /// The database. A `DatabasePool` on disk and a `DatabaseQueue` in memory, so
     /// the type is the protocol both satisfy.
     private let database: any DatabaseWriter
-
-    private let heldPeople = Mutex<Set<String>>([])
 
     /// Open (or create) a store. Pass a file path for the app's persistent
     /// database, or omit it for an in-memory store (tests, previews).
@@ -1363,10 +1360,24 @@ public final class MailStore: @unchecked Sendable {
         return (uid: UInt32(truncatingIfNeeded: uid), mailbox: row["mailboxName"])
     }
 
-    /// The addresses the user knows, lowercased. No list can claim one as its
-    /// posting address, so the grouping the next `rethread` makes depends on them.
-    public func setPeople(_ people: Set<String>) {
-        heldPeople.withLock { $0 = people }
+    /// The addresses the user knows, lowercased, kept with the mail so every
+    /// `rethread`, from launch or a sync, groups by the last set applied. No list
+    /// can claim one as its posting address.
+    public func setPeople(_ people: Set<String>) async throws {
+        try await database.write { db in
+            try db.execute(sql: "DELETE FROM knownPerson")
+            for address in people {
+                try db.execute(sql: "INSERT INTO knownPerson (address) VALUES (?)", arguments: [address])
+            }
+        }
+    }
+
+    public func knownPeople() async throws -> Set<String> {
+        try await database.read { db in try Self.knownPeople(in: db) }
+    }
+
+    private static func knownPeople(in db: Database) throws -> Set<String> {
+        Set(try String.fetchAll(db, sql: "SELECT address FROM knownPerson"))
     }
 
     /// Recompute the conversation grouping for an account from all its stored
@@ -1374,8 +1385,8 @@ public final class MailStore: @unchecked Sendable {
     /// message with its thread id. A full recompute is correct (a new message
     /// can bridge two previously separate threads) and fast at this scale.
     public func rethread(accountID: String) async throws {
-        let people = heldPeople.withLock { $0 }
         try await database.write { db in
+            let people = try Self.knownPeople(in: db)
             // Headers and stored previews only. A rethread never needs a body: the
             // threading pass reads the RFC 5322 headers, a thread row reads flags,
             // participants, and dates, and the preview was already derived when the
@@ -2470,6 +2481,11 @@ public final class MailStore: @unchecked Sendable {
                 WHERE sentUID IS NULL AND messageID IS NOT NULL AND messageID != ''
                     AND mailboxName NOT IN (SELECT name FROM mailbox WHERE mailbox.accountID = message.accountID AND role = 'sent')
                 """)
+        }
+        migrator.registerMigration("v39-known-people") { db in
+            try db.create(table: "knownPerson") { t in
+                t.primaryKey("address", .text)
+            }
         }
         return migrator
     }()

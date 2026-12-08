@@ -9,7 +9,8 @@ import ZirbeTrust
 public protocol TrustFactsSource: Sendable {
     func threadSignatures(accountID: String) async throws -> [String: ThreadSignature]
     func trustFacts(accountID: String) async throws -> [TrustConversation]
-    func setPeople(_ people: Set<String>) async
+    func setPeople(_ people: Set<String>) async throws
+    func knownPeople() async throws -> Set<String>
     func rethread(accountID: String) async throws
 }
 
@@ -18,6 +19,11 @@ extension MailStore: TrustFactsSource {}
 @MainActor
 public protocol AddressBook: AnyObject, Observable {
     var people: [TrustPerson] { get }
+    var hasRead: Bool { get }
+}
+
+extension AddressBook {
+    public var hasRead: Bool { true }
 }
 
 @MainActor
@@ -52,6 +58,7 @@ public final class TrustCenter {
     @ObservationIgnored private var facts: [String: AccountFacts] = [:]
     @ObservationIgnored private var needsFacts = false
     @ObservationIgnored private var regrouped: Set<String> = []
+    @ObservationIgnored private var newSource = false
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var again = false
     @ObservationIgnored private var observing = false
@@ -70,6 +77,7 @@ public final class TrustCenter {
 
     public func judge(_ accounts: [Account], in source: any TrustFactsSource) {
         self.accounts = accounts
+        newSource = newSource || self.source.map { ($0 as AnyObject) !== (source as AnyObject) } ?? true
         self.source = source
         needsFacts = true
         request()
@@ -179,6 +187,7 @@ public final class TrustCenter {
         withObservationTracking {
             _ = lists.lists
             _ = book.people
+            _ = book.hasRead
         } onChange: { [weak self] in
             MainActor.assumeIsolated {
                 self?.observing = false
@@ -205,16 +214,24 @@ public final class TrustCenter {
     private func run() async {
         observe()
         let people = Self.people(lists: lists.lists, book: book.people)
-        if let source, people != regrouped {
-            await source.setPeople(people)
-            do {
-                for account in accounts {
-                    try await source.rethread(accountID: account.id)
+        if let source, book.hasRead {
+            if newSource {
+                regrouped = (try? await source.knownPeople()) ?? []
+            }
+            if newSource || people != regrouped {
+                do {
+                    try await source.setPeople(people)
+                    if people != regrouped {
+                        for account in accounts {
+                            try await source.rethread(accountID: account.id)
+                        }
+                        needsFacts = true
+                    }
+                    regrouped = people
+                    newSource = false
+                } catch {
+                    Self.log.error("Regrouping conversations for the people the user knows failed: \(String(describing: error))")
                 }
-                regrouped = people
-                needsFacts = true
-            } catch {
-                Self.log.error("Regrouping conversations for the people the user knows failed: \(String(describing: error))")
             }
         }
         let fetches = needsFacts

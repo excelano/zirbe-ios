@@ -17,6 +17,7 @@ public protocol ContactReader: Sendable {
 @Observable
 public final class DeviceAddressBook: AddressBook {
     public private(set) var people: [TrustPerson] = []
+    public private(set) var hasRead = false
 
     @ObservationIgnored private let reader: any ContactReader
     @ObservationIgnored private var readWith = ContactAccess.none
@@ -61,5 +62,6 @@ public final class DeviceAddressBook: AddressBook {
         if !same {
             people = read
         }
+        hasRead = true
     }
 }

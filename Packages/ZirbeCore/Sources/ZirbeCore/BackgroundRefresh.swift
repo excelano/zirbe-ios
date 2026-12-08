@@ -64,7 +64,8 @@ public enum BackgroundRefresh {
         makeSync: (Account) -> SyncService
     ) async -> BackgroundRefreshResult {
         guard let accounts = try? await store.accounts() else { return .failed }
-        store.setPeople(TrustCenter.people(lists: TrustListsStore.saved(in: defaults), book: readBook(book)))
+        let contacts = readBook(book)
+        try? await store.setPeople(TrustCenter.people(lists: TrustListsStore.saved(in: defaults), book: contacts))
         var arrivals: [NewMailItem] = []
         var anySynced = false
         for account in accounts {
@@ -91,20 +92,20 @@ public enum BackgroundRefresh {
         for account in accounts {
             unread += (try? await store.unreadInboxItems(accountID: account.id)) ?? []
         }
-        let trust = trust(accounts: accounts, defaults: defaults, book: book)
+        let trust = trust(accounts: accounts, defaults: defaults, book: contacts)
         guard !arrivals.isEmpty else { return .upToDate(unread: unread, trust: trust) }
         return .newMail(arrivals, unread: unread, trust: trust)
     }
 
-    static func trust(accounts: [Account], defaults: UserDefaults, book: any ContactReader) -> Trust {
+    static func trust(accounts: [Account], defaults: UserDefaults, book: [TrustPerson]) -> Trust {
         Trust(
             lists: TrustListsStore.saved(in: defaults),
-            book: readBook(book).map { (address: $0.address, name: $0.name) },
+            book: book.map { (address: $0.address, name: $0.name) },
             accounts: accounts.map(\.trustAccount)
         )
     }
 
-    private static func readBook(_ book: any ContactReader) -> [TrustPerson] {
+    static func readBook(_ book: any ContactReader) -> [TrustPerson] {
         DemoMode.isActive || book.access == .none ? [] : book.read()
     }
 

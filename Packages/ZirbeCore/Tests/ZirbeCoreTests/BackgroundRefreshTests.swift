@@ -103,6 +103,23 @@ final class BackgroundRefreshTests: XCTestCase {
         guard case .failed = await poll(FakeCredentials()) else { return XCTFail("expected a failed poll") }
     }
 
+    func testAPollGroupsBySavedKnownAddressesSoAListCannotClaimThem() async throws {
+        defaults.set(#"{"known_senders":[{"entry":"Carol@Example.com"}]}"#, forKey: TrustListsStore.listsKey)
+        let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
+        try await store.save([
+            Message(messageID: "<e@x>", subject: "join", from: Participant(address: "evil@example.net"),
+                    to: [Participant(address: work.emailAddress)], date: Date(timeIntervalSince1970: 60), mailingList: claimed),
+            Message(messageID: "<d@x>", subject: "hello", from: Participant(address: "dan@example.net"),
+                    to: [Participant(address: "carol@example.com")], date: Date(timeIntervalSince1970: 120)),
+        ], accountID: work.id, mailboxName: "INBOX")
+        await deliver("Standup", id: "<w@x>", to: work)
+
+        _ = await poll(FakeCredentials([work.id: "pw"]))
+
+        let threads = try await store.threadSummaries(accountID: work.id)
+        XCTAssertEqual(threads.count, 3, "the list and Dan's mail stay in separate conversations")
+    }
+
     private func saveLists() {
         defaults.set(#"{"known_senders":[{"entry":"pat@x.com","name":"Pat Lee"}]}"#, forKey: TrustListsStore.listsKey)
         defaults.set("family.example\ngmail.com", forKey: TrustListsStore.favoritesKey)
@@ -112,7 +129,7 @@ final class BackgroundRefreshTests: XCTestCase {
         saveLists()
         contacts = FakeContacts([TrustPerson(address: "ben@x.com", name: "Ben Ode")])
 
-        let trust = BackgroundRefresh.trust(accounts: [work, home], defaults: defaults, book: contacts)
+        let trust = BackgroundRefresh.trust(accounts: [work, home], defaults: defaults, book: BackgroundRefresh.readBook(contacts))
 
         XCTAssertTrue(trust.knows("pat@x.com"))
         XCTAssertTrue(trust.knows("ben@x.com"))
@@ -128,7 +145,7 @@ final class BackgroundRefreshTests: XCTestCase {
     func testTheBackgroundReadsNoBookWithoutAccess() {
         contacts = FakeContacts([TrustPerson(address: "ben@x.com", name: "Ben Ode")], access: .none)
 
-        let trust = BackgroundRefresh.trust(accounts: [work], defaults: defaults, book: contacts)
+        let trust = BackgroundRefresh.trust(accounts: [work], defaults: defaults, book: BackgroundRefresh.readBook(contacts))
 
         XCTAssertEqual(contacts.reads, 0)
         XCTAssertFalse(trust.knows("ben@x.com"))

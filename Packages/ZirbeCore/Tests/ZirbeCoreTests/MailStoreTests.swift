@@ -1296,4 +1296,37 @@ extension MailStoreTests {
         let thread = try await store.thread(id: XCTUnwrap(threadID), accountID: account.id)
         XCTAssertEqual(thread?.messages.first?.invite, invite)
     }
+
+    func testThePeopleAStoreWasGivenSurviveReopeningIt() async throws {
+        let dbPath = NSTemporaryDirectory() + "people-\(UUID().uuidString).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: dbPath) }
+        let first = try MailStore(path: dbPath)
+        try await first.setPeople(["ana@example.com", "bob@example.com"])
+
+        let reopened = try MailStore(path: dbPath)
+
+        let people = try await reopened.knownPeople()
+        XCTAssertEqual(people, ["ana@example.com", "bob@example.com"])
+    }
+
+    func testARethreadAfterSettingPeopleGroupsByTheNewSet() async throws {
+        let store = try MailStore()
+        let account = Account(emailAddress: "me@x.com", imapHost: "imap.x.com", smtpHost: "smtp.x.com")
+        try await store.upsert(account)
+        let claimed = MailingList(id: "evil.example", name: "Evil", post: "carol@example.com")
+        try await store.save([
+            Message(messageID: "<e@x>", subject: "join", from: Participant(address: "evil@example.net"),
+                    to: [Participant(address: "me@x.com")], date: Date(timeIntervalSince1970: 60), mailingList: claimed),
+            Message(messageID: "<d@x>", subject: "hello", from: Participant(address: "dan@example.net"),
+                    to: [Participant(address: "carol@example.com")], date: Date(timeIntervalSince1970: 120)),
+        ], accountID: account.id, mailboxName: "INBOX")
+        try await store.rethread(accountID: account.id)
+        let before = try await store.threadSummaries(accountID: account.id).count
+
+        try await store.setPeople(["carol@example.com"])
+        try await store.rethread(accountID: account.id)
+
+        let after = try await store.threadSummaries(accountID: account.id).count
+        XCTAssertEqual([before, after], [1, 2])
+    }
 }
