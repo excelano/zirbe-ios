@@ -293,9 +293,8 @@ public actor MailEngine {
                 bodies[c.id] = Self.messageBody(
                     structure: c.structure,
                     plain: c.plain.map { plain in
-                        (plain, text(of: plain, uid: c.uid).map { first in
-                            Self.joinedText([first] + c.trailing.compactMap { text(of: $0, uid: c.uid) })
-                        })
+                        let pieces = ([plain] + c.trailing).map { text(of: $0, uid: c.uid) }
+                        return (plain, pieces.contains(nil) ? nil : Self.joinedText(pieces.compactMap { $0 }))
                     },
                     html: c.html.map { ($0, text(of: $0, uid: c.uid)) },
                     calendar: text(of: c.calendar, uid: c.uid)

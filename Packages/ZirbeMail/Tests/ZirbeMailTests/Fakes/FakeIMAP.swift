@@ -19,7 +19,7 @@ actor FakeIMAP: IMAPConnection {
     struct Stored {
         var subject: String
         var deleted = false
-        var parts: [(part: MessagePart, data: Data)] = []
+        var parts: [(part: MessagePart, data: Data?)] = []
     }
 
     enum Role {
@@ -57,7 +57,7 @@ actor FakeIMAP: IMAPConnection {
     func deliver(
         _ subject: String,
         to name: String = "INBOX",
-        parts: [(part: MessagePart, data: Data)] = []
+        parts: [(part: MessagePart, data: Data?)] = []
     ) -> UInt32 {
         let uid = folders[name]!.next
         folders[name]!.next += 1
@@ -154,7 +154,7 @@ actor FakeIMAP: IMAPConnection {
         let held = try folders[current()]!.messages
         var answer: [UID: [(section: Section, data: Data)]] = [:]
         for request in requests {
-            guard let data = held[request.uid.value]?.parts.first(where: { $0.part.section == request.section })?.data
+            guard let data = held[request.uid.value]?.parts.first(where: { $0.part.section == request.section })?.data ?? nil
             else { continue }
             answer[request.uid, default: []].append((request.section, data))
         }

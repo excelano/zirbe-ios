@@ -122,6 +122,20 @@ final class MailEngineTests: XCTestCase {
         XCTAssertEqual(bodies["garden"]?.attachments.map(\.filename), ["roses.jpg", "notes.txt"])
     }
 
+    func testAMessageWhoseLaterTextDidNotArriveIsReadAgainLater() async throws {
+        let mixed = [EnclosingMultipart(path: [], subtype: "mixed")]
+        let fake = FakeIMAP()
+        await fake.deliver("Garden", parts: [
+            (MessagePart(sectionString: "1", contentType: "text/plain", disposition: nil, filename: nil, contentId: nil, enclosingMultiparts: mixed), Data("The roses came up.".utf8)),
+            (MessagePart(sectionString: "2", contentType: "text/plain", disposition: nil, filename: nil, contentId: nil, enclosingMultiparts: mixed), nil),
+        ])
+        let engine = try await engine(fake)
+
+        let bodies = try await engine.fetchTextBodies(in: "INBOX", messages: [("garden", 1)])
+
+        XCTAssertNil(bodies["garden"])
+    }
+
     func testOnlyTheTopOfAMixedMessageAddsTextAfterItsFirstPart() async throws {
         let alternative = [EnclosingMultipart(path: [], subtype: "alternative")]
         let fake = FakeIMAP()

@@ -2508,7 +2508,7 @@ public final class MailStore: @unchecked Sendable {
             try db.execute(sql: """
                 UPDATE message SET id = 'uid:' || mailboxName || ':' || uid, sentUID = NULL,
                     bodyText = NULL, hasHTML = 0, attachments = '[]', snippet = NULL, transcript = NULL,
-                    invite = NULL, listMail = NULL
+                    invite = NULL, listMail = NULL, media = 0
                 WHERE id LIKE 'uid:%' AND uid IS NOT NULL
                 """)
         }
