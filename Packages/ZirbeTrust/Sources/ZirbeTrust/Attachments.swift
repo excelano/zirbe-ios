@@ -21,7 +21,7 @@ public enum AttachmentGroup: Int, CaseIterable, Comparable, Sendable {
     }
 }
 
-public enum AttachmentReason: String, CaseIterable, Sendable {
+public enum AttachmentReason: Int, CaseIterable, Sendable {
     case windowsProgram
     case linuxProgram
     case macProgram
@@ -41,12 +41,44 @@ public enum AttachmentReason: String, CaseIterable, Sendable {
     case encrypted
     case ordinary
 
+    var key: String {
+        switch self {
+        case .windowsProgram: "windowsProgram"
+        case .linuxProgram: "linuxProgram"
+        case .macProgram: "macProgram"
+        case .script: "script"
+        case .shortcut: "shortcut"
+        case .launcher: "launcher"
+        case .installer: "installer"
+        case .diskImage: "diskImage"
+        case .profile: "profile"
+        case .blocked: "blocked"
+        case .webPage: "webPage"
+        case .macros: "macros"
+        case .commands: "commands"
+        case .archive: "archive"
+        case .email: "email"
+        case .unlisted: "unlisted"
+        case .encrypted: "encrypted"
+        case .ordinary: "ordinary"
+        }
+    }
+
+    init?(key: String) {
+        guard let found = Self.allCases.first(where: { TrustText.same($0.key, key) }) else { return nil }
+        self = found
+    }
+
     public var text: String {
-        AttachmentTables.reasonTexts[self]!
+        AttachmentTables.reasonTexts[rawValue]
     }
 
     public var group: AttachmentGroup {
-        AttachmentTables.reasonGroups[self]!
+        AttachmentTables.reasonGroups[rawValue]
+    }
+
+    func raised(_ other: AttachmentReason) -> AttachmentReason {
+        other.group > group ? other : self
     }
 }
 
@@ -63,7 +95,7 @@ public struct AttachmentVerdict: Equatable, Sendable {
 
     public var text: String {
         guard let inside else { return reason.text }
-        return "This archive holds a program: \(Attachments.shownName(inside))."
+        return AttachmentTables.programInside.filled(Attachments.shownName(inside))
     }
 
     func raised(_ other: AttachmentVerdict) -> AttachmentVerdict {
@@ -72,13 +104,12 @@ public struct AttachmentVerdict: Equatable, Sendable {
 }
 
 public enum Attachments {
-    static let longestFileName = 255
+    typealias Scalars = ArraySlice<Unicode.Scalar>
 
     public static func byName(_ name: String, mime: String) -> AttachmentVerdict {
-        let byExtension = realExtension(name).map(extensionReason) ?? .ordinary
-        let essence = TrustText.trimmed(String(String.UnicodeScalarView(mime.unicodeScalars.prefix { $0 != ";" })))
+        let essence = TrustText.trimmed(String(mime.unicodeScalars.prefix { $0 != ";" }))
         let byType = AttachmentTables.typeReasons[Array(TrustText.asciiLowercased(essence).utf8)] ?? .ordinary
-        return AttachmentVerdict(byExtension).raised(AttachmentVerdict(byType))
+        return AttachmentVerdict(nameReason(scalars(name)).raised(byType))
     }
 
     public static func byBytes(_ name: String, mime: String, bytes: [UInt8]) -> AttachmentVerdict {
@@ -89,36 +120,22 @@ public enum Attachments {
     }
 
     public static func realExtension(_ name: String) -> String? {
-        lastDot(Array(diskName(name).unicodeScalars)[...]).map { TrustText.string(folded($0.extension)) }
+        lastDot(diskScalars(scalars(name))[...]).map { TrustText.string(folded($0.extension)) }
     }
 
     public static func diskName(_ name: String) -> String {
-        let kept = withoutFormat(name)
-        let mapped = withoutTrailing(kept).map { scalar -> Unicode.Scalar in
-            isControl(scalar) || reserved.contains(scalar) ? "_" : scalar
-        }
-        var written = Array(mapped.drop { $0 == "." || TrustText.isWhitespace($0) })
-        if written.isEmpty {
-            return "attachment"
-        }
-        while true {
-            written = fitted(written)
-            if !isDevice(written) {
-                return TrustText.string(written)
-            }
-            written.insert("_", at: 0)
-        }
+        TrustText.string(diskScalars(scalars(name)))
     }
 
     public static func shownName(_ name: String) -> String {
         let scalars = Array(name.unicodeScalars)
         func loneSpace(_ at: Int) -> Bool {
             scalars[at] == " " && at > 0 && at + 1 < scalars.count
-                && !TrustText.isWhitespace(scalars[at + 1]) && !TrustText.isWhitespace(scalars[at - 1])
+                && !isWhitespace(scalars[at + 1]) && !isWhitespace(scalars[at - 1])
         }
         var shown = ""
         for (at, scalar) in scalars.enumerated() {
-            if TrustText.isFormat(scalar) || (TrustText.isWhitespace(scalar) && !loneSpace(at)) {
+            if isFormat(scalar) || (isWhitespace(scalar) && !loneSpace(at)) {
                 shown += TrustText.writtenOut(String(scalar)) { _ in true }
             } else {
                 shown.unicodeScalars.append(scalar)
@@ -129,101 +146,143 @@ public enum Attachments {
 
     public static func hiddenType(_ name: String) -> String? {
         guard misleading(name) else { return nil }
-        guard let found = realExtension(name) else { return "The name hides its real type." }
-        return "The name hides its real type: it ends in .\(shownName(found))."
+        guard let found = realExtension(name) else { return GeneratedTables.attachmentHiddenType }
+        return AttachmentTables.hiddenExtension.filled(shownName(found))
     }
 
     public static func misleading(_ name: String) -> Bool {
-        if name.unicodeScalars.contains(where: TrustText.isFormat) || name.unicodeScalars.last.map(isTrailing) == true {
+        if name.unicodeScalars.contains(where: isFormat) || name.unicodeScalars.last.map(isTrailing) == true {
             return true
         }
-        let clean = Array(diskName(name).unicodeScalars)
+        let clean = diskScalars(scalars(name))
         guard let (stem, found) = lastDot(clean[...]) else { return false }
         if !found.allSatisfy(\.isASCII) {
             return true
         }
-        let padded = stem.reversed().prefix(while: TrustText.isWhitespace).count >= 2
+        let padded = stem.reversed().prefix(while: isWhitespace).count >= 2
         let secondExtension = lastDot(withoutTrailingWhitespace(stem)).map {
-            AttachmentTables.trustedExtensions.contains(Array(TrustText.string(folded($0.extension)).utf8))
+            AttachmentTables.trustedExtensions.contains(extensionKey($0.extension))
         } ?? false
-        let program = byName(TrustText.string(clean), mime: "").group == .program
-        return padded || (secondExtension && program)
+        return padded || (secondExtension && nameReason(clean[...]).group == .program)
     }
 
-    static func entryVerdict(_ name: String) -> AttachmentVerdict {
-        let unzipped = lastDot(withoutTrailing(withoutFormat(name)))
-            .map { extensionReason(TrustText.string(folded($0.extension))) } ?? .ordinary
-        return byName(name, mime: "").raised(AttachmentVerdict(unzipped))
+    static func entryReason(_ name: Scalars) -> AttachmentReason {
+        guard name.contains(".") else { return .ordinary }
+        let unzipped = lastDot(withoutTrailing(withoutFormat(name))).map { extensionReason($0.extension) } ?? .ordinary
+        return nameReason(name).raised(unzipped)
     }
 
-    private static let reserved: [Unicode.Scalar] = [":", "<", ">", "\"", "|", "?", "*", "/", "\\"]
+    private static func scalars(_ name: String) -> Scalars {
+        Array(name.unicodeScalars)[...]
+    }
+
+    private static func nameReason(_ name: Scalars) -> AttachmentReason {
+        lastDot(diskScalars(name)[...]).map { extensionReason($0.extension) } ?? .ordinary
+    }
+
+    private static func extensionReason(_ found: Scalars) -> AttachmentReason {
+        AttachmentTables.extensionReasons[extensionKey(found)] ?? .ordinary
+    }
+
+    private static func diskScalars(_ name: Scalars) -> [Unicode.Scalar] {
+        let kept = withoutTrailing(withoutFormat(name))
+        let mapped: Scalars
+        if kept.contains(where: isReplaced) {
+            mapped = kept.map { isReplaced($0) ? "_" : $0 }[...]
+        } else {
+            mapped = kept
+        }
+        guard let start = mapped.firstIndex(where: { $0 != "." && !isWhitespace($0) }) else {
+            return AttachmentTables.emptyName
+        }
+        var written = Array(mapped[start...])
+        while true {
+            written = fitted(written)
+            if !isDevice(written) {
+                return written
+            }
+            written.insert("_", at: 0)
+        }
+    }
+
+    private static let asciiWhitespace = (0..<128).map { TrustText.isWhitespace(Unicode.Scalar(UInt8($0))) }
+    private static let asciiFormat = (0..<128).map { TrustText.isFormat(Unicode.Scalar(UInt8($0))) }
+
+    private static func isWhitespace(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 128 ? asciiWhitespace[Int(scalar.value)] : TrustText.isWhitespace(scalar)
+    }
+
+    private static func isFormat(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 128 ? asciiFormat[Int(scalar.value)] : TrustText.isFormat(scalar)
+    }
 
     private static func isTrailing(_ scalar: Unicode.Scalar) -> Bool {
-        scalar == "." || TrustText.isWhitespace(scalar)
+        scalar == "." || isWhitespace(scalar)
     }
 
-    private static func isControl(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value)
+    private static func isReplaced(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) || AttachmentTables.reserved.contains(scalar)
     }
 
-    private static func withoutFormat(_ name: String) -> ArraySlice<Unicode.Scalar> {
-        ArraySlice(name.unicodeScalars.filter { !TrustText.isFormat($0) })
+    private static func withoutFormat(_ name: Scalars) -> Scalars {
+        name.contains(where: isFormat) ? name.filter { !isFormat($0) }[...] : name
     }
 
-    private static func withoutTrailing(_ scalars: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar> {
+    private static func withoutTrailing(_ scalars: Scalars) -> Scalars {
         scalars[..<(scalars.lastIndex { !isTrailing($0) }.map { $0 + 1 } ?? scalars.startIndex)]
     }
 
-    private static func withoutTrailingWhitespace(_ scalars: ArraySlice<Unicode.Scalar>) -> ArraySlice<Unicode.Scalar> {
-        scalars[..<(scalars.lastIndex { !TrustText.isWhitespace($0) }.map { $0 + 1 } ?? scalars.startIndex)]
+    private static func withoutTrailingWhitespace(_ scalars: Scalars) -> Scalars {
+        scalars[..<(scalars.lastIndex { !isWhitespace($0) }.map { $0 + 1 } ?? scalars.startIndex)]
     }
 
-    private static func lastDot(
-        _ scalars: ArraySlice<Unicode.Scalar>
-    ) -> (stem: ArraySlice<Unicode.Scalar>, extension: ArraySlice<Unicode.Scalar>)? {
+    private static func lastDot(_ scalars: Scalars) -> (stem: Scalars, extension: Scalars)? {
         guard let dot = scalars.lastIndex(of: ".") else { return nil }
         return (scalars[..<dot], scalars[(dot + 1)...])
     }
 
-    private static func folded(_ scalars: ArraySlice<Unicode.Scalar>) -> [Unicode.Scalar] {
+    private static func folded(_ scalars: Scalars) -> [Unicode.Scalar] {
         var folded: [Unicode.Scalar] = []
         for scalar in scalars {
-            for upper in scalar.properties.uppercaseMapping.unicodeScalars {
-                folded += UnicodeTables.lowercase[upper] ?? [upper]
+            if let mapped = UnicodeTables.extensionFold[scalar] ?? UnicodeTables.lowercase[scalar] {
+                folded += mapped
+            } else {
+                folded.append(scalar)
             }
         }
         return folded
     }
 
-    private static func extensionReason(_ found: String) -> AttachmentReason {
-        AttachmentTables.extensionReasons[Array(found.utf8)] ?? .ordinary
+    private static func extensionKey(_ scalars: Scalars) -> [UInt8] {
+        guard scalars.allSatisfy(\.isASCII) else { return Array(TrustText.string(folded(scalars)).utf8) }
+        return scalars.map { scalar in
+            let byte = UInt8(scalar.value)
+            return (0x41...0x5A).contains(byte) ? byte + 0x20 : byte
+        }
     }
-
-    private static let numberedDevices: [[UInt8]] = ["COM", "LPT"].flatMap { prefix in
-        ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u{B9}", "\u{B2}", "\u{B3}"].map { Array((prefix + $0).utf8) }
-    }
-
-    private static let devices: [[UInt8]] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].map { Array($0.utf8) }
 
     private static func isDevice(_ name: [Unicode.Scalar]) -> Bool {
         let stem = withoutTrailingWhitespace(name.prefix { $0 != "." })
+        guard stem.count <= AttachmentTables.longestDevice else { return false }
         let device = Array(TrustText.string(Array(stem)).utf8).map { (0x61...0x7A).contains($0) ? $0 - 0x20 : $0 }
-        return (numberedDevices + devices).contains(device)
+        return AttachmentTables.devices.contains(device)
     }
 
     private static func fitted(_ name: [Unicode.Scalar]) -> [Unicode.Scalar] {
-        func units(_ scalars: ArraySlice<Unicode.Scalar>) -> (bytes: Int, wide: Int) {
+        let longest = GeneratedTables.attachmentLongestFileName
+        guard name.count * 4 > longest else { return name }
+        func units(_ scalars: Scalars) -> (bytes: Int, wide: Int) {
             scalars.reduce((0, 0)) { ($0.0 + UTF8.width($1), $0.1 + UTF16.width($1)) }
         }
         let whole = units(name[...])
-        if whole.bytes <= longestFileName && whole.wide <= longestFileName {
+        if whole.bytes <= longest && whole.wide <= longest {
             return name
         }
         var stem = name[...]
         var ending = name[name.endIndex...]
         if let (split, found) = lastDot(name[...]), !split.isEmpty {
             let size = units(found)
-            if size.bytes < longestFileName - 4 && size.wide < longestFileName - 2 {
+            if size.bytes < longest - 4 && size.wide < longest - 2 {
                 stem = split
                 ending = name[split.endIndex...]
             }
@@ -232,7 +291,7 @@ public enum Attachments {
         let kept = stem.prefix { scalar in
             bytes += UTF8.width(scalar)
             wide += UTF16.width(scalar)
-            return bytes <= longestFileName && wide <= longestFileName
+            return bytes <= longest && wide <= longest
         }
         return ending.isEmpty ? Array(withoutTrailing(kept)) : Array(kept + ending)
     }
@@ -257,7 +316,10 @@ public enum Attachments {
         if text.starts(with: AttachmentTables.desktopEntry) {
             return .launcher
         }
-        return AttachmentTables.htmlStarts.contains { startsIgnoringCase(text, $0) } ? .webPage : .ordinary
+        let opens = AttachmentTables.htmlStarts.contains { start in
+            text.count >= start.count && zip(text, start).allSatisfy { lowered($0) == lowered($1) }
+        }
+        return opens ? .webPage : .ordinary
     }
 
     private static func byListing(_ bytes: [UInt8]) -> AttachmentVerdict {
@@ -271,15 +333,16 @@ public enum Attachments {
         if entries.contains(where: \.encrypted) {
             return AttachmentVerdict(.encrypted)
         }
-        func named(_ wanted: [UInt8]) -> Bool {
-            entries.contains { equalIgnoringCase(Array($0.name.utf8), wanted) }
+        func named(_ wanted: [Unicode.Scalar]) -> Bool {
+            entries.contains { $0.name.count == wanted.count && startsIgnoringCase($0.name[...], wanted) }
         }
-        func under(_ folder: [UInt8]) -> Bool {
-            names.contains { startsIgnoringCase(Array($0.utf8)[...], folder) }
+        func under(_ folder: [Unicode.Scalar]) -> Bool {
+            names.contains { startsIgnoringCase($0[...], folder) }
         }
+        let vbaProject = AttachmentTables.vbaProject
         let officeMacros = names.contains { name in
-            let file = name.unicodeScalars.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last ?? []
-            return equalIgnoringCase(Array(String(String.UnicodeScalarView(file)).utf8), AttachmentTables.vbaProject)
+            let file = name[((name.lastIndex { $0 == "/" || $0 == "\\" } ?? -1) + 1)...]
+            return file.count == vbaProject.count && startsIgnoringCase(file, vbaProject)
         }
         let kind: AttachmentReason
         if named(AttachmentTables.contentTypes) {
@@ -290,30 +353,25 @@ public enum Attachments {
             kind = .archive
         }
         return names.reduce(AttachmentVerdict(kind)) { found, name in
-            let inner = entryVerdict(name)
-            return inner.group == .risky ? found.raised(inner) : found
+            let inner = entryReason(name[...])
+            return inner.group == .risky ? found.raised(AttachmentVerdict(inner)) : found
         }
     }
 
-    private static func programInside(_ entry: String) -> (String, AttachmentReason)? {
-        let scalars = Array(entry.unicodeScalars)
+    private static func programInside(_ entry: [Unicode.Scalar]) -> (String, AttachmentReason)? {
         var start = 0
-        for end in 0...scalars.count where end == scalars.count || scalars[end] == "/" || scalars[end] == "\\" {
-            let verdict = entryVerdict(TrustText.string(Array(scalars[start..<end])))
-            if verdict.group == .program {
-                return (TrustText.string(Array(scalars[..<end])), verdict.reason)
+        for end in 0...entry.count where end == entry.count || entry[end] == "/" || entry[end] == "\\" {
+            let reason = entryReason(entry[start..<end])
+            if reason.group == .program {
+                return (TrustText.string(Array(entry[..<end])), reason)
             }
             start = end + 1
         }
         return nil
     }
 
-    private static func equalIgnoringCase(_ left: [UInt8], _ right: [UInt8]) -> Bool {
-        left.count == right.count && startsIgnoringCase(left[...], right)
-    }
-
-    private static func startsIgnoringCase(_ bytes: ArraySlice<UInt8>, _ start: [UInt8]) -> Bool {
-        bytes.count >= start.count && zip(bytes, start).allSatisfy { lowered($0) == lowered($1) }
+    private static func startsIgnoringCase(_ scalars: Scalars, _ start: [Unicode.Scalar]) -> Bool {
+        scalars.count >= start.count && zip(scalars, start).allSatisfy { TrustText.asciiLowercased($0) == TrustText.asciiLowercased($1) }
     }
 
     private static func lowered(_ byte: UInt8) -> UInt8 {
@@ -322,11 +380,11 @@ public enum Attachments {
 }
 
 struct ZipEntry {
-    let name: String
-    let unicodeName: String?
+    let name: [Unicode.Scalar]
+    let unicodeName: [Unicode.Scalar]?
     let encrypted: Bool
 
-    var names: [String] {
+    var names: [[Unicode.Scalar]] {
         [name] + (unicodeName.map { [$0] } ?? [])
     }
 }
@@ -366,13 +424,11 @@ enum ZipListing {
             let next = nameStart + nameLength + extraLength + commentLength
             guard nameLength <= GeneratedTables.attachmentLongestName, next <= end else { throw Unlisted() }
             let raw = bytes[nameStart..<(nameStart + nameLength)]
-            let name = flags & utf8NameFlag != 0
-                ? String(decoding: raw, as: UTF8.self)
-                : TrustText.string(raw.map { Unicode.Scalar($0) })
+            let name = flags & utf8NameFlag != 0 ? decoded(raw) : raw.map { Unicode.Scalar($0) }
             let extraStart = nameStart + nameLength
             entries.append(ZipEntry(
                 name: name,
-                unicodeName: try unicodePath(Array(bytes[extraStart..<(extraStart + extraLength)])),
+                unicodeName: try unicodePath(bytes[extraStart..<(extraStart + extraLength)]),
                 encrypted: flags & encryptedFlag != 0
             ))
             at = next
@@ -381,21 +437,25 @@ enum ZipListing {
         return entries
     }
 
-    private static func unicodePath(_ extra: [UInt8]) throws -> String? {
-        var at = 0
-        while at + 4 <= extra.count {
+    private static func unicodePath(_ extra: ArraySlice<UInt8>) throws -> [Unicode.Scalar]? {
+        var at = extra.startIndex
+        while at + 4 <= extra.endIndex {
             let id = try number(extra, at, 2)
             let size = try number(extra, at + 2, 2)
-            guard at + 4 + size <= extra.count else { break }
+            guard at + 4 + size <= extra.endIndex else { break }
             let field = extra[(at + 4)..<(at + 4 + size)]
             if id == unicodePathField && field.count > 5 && field.first == 1 {
                 let name = field.dropFirst(5)
                 guard name.count <= GeneratedTables.attachmentLongestName else { throw Unlisted() }
-                return String(decoding: name, as: UTF8.self)
+                return decoded(name)
             }
             at += 4 + size
         }
         return nil
+    }
+
+    private static func decoded(_ bytes: ArraySlice<UInt8>) -> [Unicode.Scalar] {
+        Array(String(decoding: bytes, as: UTF8.self).unicodeScalars)
     }
 
     static func endRecord(_ bytes: [UInt8]) -> Int? {
@@ -404,20 +464,41 @@ enum ZipListing {
         let first = max(0, bytes.count - GeneratedTables.attachmentEndSearch)
         return (first...last).reversed().first { at in
             bytes[at...].starts(with: endSignature)
-                && (try? number(bytes, at + 20, 2)).map { at + endRecordSize + $0 == bytes.count } == true
+                && (try? number(bytes[...], at + 20, 2)).map { at + endRecordSize + $0 == bytes.count } == true
         }
     }
 
     private static func number(_ bytes: [UInt8], _ at: Int, _ width: Int) throws -> Int {
-        guard at + width <= bytes.count else { throw Unlisted() }
+        try number(bytes[...], at, width)
+    }
+
+    private static func number(_ bytes: ArraySlice<UInt8>, _ at: Int, _ width: Int) throws -> Int {
+        guard at >= bytes.startIndex, at + width <= bytes.endIndex else { throw Unlisted() }
         return bytes[at..<(at + width)].reversed().reduce(0) { $0 << 8 | Int($1) }
+    }
+}
+
+struct Template: Sendable {
+    let before: String
+    let after: String
+
+    init(_ text: String, placeholder: String) {
+        let scalars = Array(text.unicodeScalars)
+        let mark = Array(placeholder.unicodeScalars)
+        let at = (0...(scalars.count - mark.count)).first { scalars[$0..<($0 + mark.count)].elementsEqual(mark) }!
+        before = TrustText.string(Array(scalars[..<at]))
+        after = TrustText.string(Array(scalars[(at + mark.count)...]))
+    }
+
+    func filled(_ value: String) -> String {
+        before + value + after
     }
 }
 
 enum AttachmentTables {
     static let reasonTexts = byReason(GeneratedTables.attachmentReasonTexts) { $0 }
     static let reasonGroups = byReason(GeneratedTables.attachmentReasonGroups) { name in
-        AttachmentGroup.allCases.first { $0.key == name }!
+        AttachmentGroup.allCases.first { TrustText.same($0.key, name) }!
     }
 
     static let extensionReasons = keyed(
@@ -443,7 +524,7 @@ enum AttachmentTables {
     static let trustedExtensions = Set(lines(GeneratedTables.attachmentTrustedExtensions).map { Array($0.utf8) })
     static let signatures: [(start: [UInt8], reason: AttachmentReason)] = lines(GeneratedTables.attachmentSignatures).map { line in
         let fields = TrustText.split(line, on: "|", keepingEmpty: true)
-        return (hexBytes(fields[0]), AttachmentReason(rawValue: fields[1])!)
+        return (hexBytes(fields[0]), AttachmentReason(key: fields[1])!)
     }
 
     static let zipStarts = lines(GeneratedTables.attachmentZipStarts).map(hexBytes)
@@ -451,29 +532,42 @@ enum AttachmentTables {
     static let byteOrderMark = hexBytes(GeneratedTables.attachmentByteOrderMark)
     static let desktopEntry = Array(GeneratedTables.attachmentDesktopEntry.utf8)
     static let htmlStarts = lines(GeneratedTables.attachmentHtmlStarts).map { Array($0.utf8) }
-    static let contentTypes = Array(GeneratedTables.attachmentContentTypes.utf8)
-    static let mimetype = Array(GeneratedTables.attachmentMimetype.utf8)
-    static let vbaProject = Array(GeneratedTables.attachmentVbaProject.utf8)
-    static let odfMacroFolders = lines(GeneratedTables.attachmentOdfMacroFolders).map { Array($0.utf8) }
+    static let contentTypes = Array(GeneratedTables.attachmentContentTypes.unicodeScalars)
+    static let mimetype = Array(GeneratedTables.attachmentMimetype.unicodeScalars)
+    static let vbaProject = Array(GeneratedTables.attachmentVbaProject.unicodeScalars)
+    static let odfMacroFolders = lines(GeneratedTables.attachmentOdfMacroFolders).map { Array($0.unicodeScalars) }
+    static let reserved = Array(GeneratedTables.attachmentReserved.unicodeScalars)
+    static let emptyName = Array(GeneratedTables.attachmentEmptyName.unicodeScalars)
+    static let programInside = Template(GeneratedTables.attachmentProgramInside, placeholder: "{entry}")
+    static let hiddenExtension = Template(GeneratedTables.attachmentHiddenExtension, placeholder: "{extension}")
+
+    static let devices: Set<[UInt8]> = {
+        let numbered = lines(GeneratedTables.attachmentNumberedDevices).flatMap { prefix in
+            lines(GeneratedTables.attachmentDeviceNumbers).map { Array((prefix + $0).utf8) }
+        }
+        return Set(lines(GeneratedTables.attachmentDevices).map { Array($0.utf8) } + numbered)
+    }()
+
+    static let longestDevice = devices.map { String(decoding: $0, as: UTF8.self).unicodeScalars.count }.max()!
 
     private static func lines(_ table: String) -> [String] {
         TrustText.split(table, on: "\n")
     }
 
-    private static func byReason<Value>(_ table: String, value: (String) -> Value) -> [AttachmentReason: Value] {
+    private static func byReason<Value>(_ table: String, value: (String) -> Value) -> [Value] {
         var found: [AttachmentReason: Value] = [:]
         for line in lines(table) {
             let fields = TrustText.split(line, on: "|", limit: 1, keepingEmpty: true)
-            found[AttachmentReason(rawValue: fields[0])!] = value(fields[1])
+            found[AttachmentReason(key: fields[0])!] = value(fields[1])
         }
-        return found
+        return AttachmentReason.allCases.map { found[$0]! }
     }
 
     private static func keyed(programs: String, others: [(String, AttachmentReason)]) -> [[UInt8]: AttachmentReason] {
         var found: [[UInt8]: AttachmentReason] = [:]
         for line in lines(programs) {
             let fields = TrustText.split(line, on: "|", keepingEmpty: true)
-            found[Array(fields[0].utf8)] = AttachmentReason(rawValue: fields[1])!
+            found[Array(fields[0].utf8)] = AttachmentReason(key: fields[1])!
         }
         for (table, reason) in others {
             for key in lines(table) where found[Array(key.utf8)] == nil {

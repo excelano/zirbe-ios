@@ -84,6 +84,7 @@ enum UnicodeTables {
     static let compatibility = ScalarMap(GeneratedUnicode.compatibility)
     static let combiningClasses = RangeTable(GeneratedUnicode.combiningClasses) { UInt8($0[0])! }
     static let lowercase = ScalarMap(GeneratedUnicode.lowercase)
+    static let extensionFold = ScalarMap(GeneratedUnicode.extensionFold)
     static let caseIgnorable = RangeTable<Bool>(GeneratedUnicode.caseIgnorable)
     static let cased = RangeTable<Bool>(GeneratedUnicode.cased)
 

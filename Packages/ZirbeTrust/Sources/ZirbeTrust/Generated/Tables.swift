@@ -213,6 +213,48 @@ enum GeneratedTables {
 
     static let attachmentLongestName = 1024
 
+    static let attachmentLongestFileName = 255
+
+    static let attachmentEmptyName = "attachment"
+
+    static let attachmentReserved = ":<>\"|?*/\\"
+
+    static let attachmentDevices = """
+    CON
+    PRN
+    AUX
+    NUL
+    CONIN$
+    CONOUT$
+    """
+
+    static let attachmentNumberedDevices = """
+    COM
+    LPT
+    """
+
+    static let attachmentDeviceNumbers = """
+    0
+    1
+    2
+    3
+    4
+    5
+    6
+    7
+    8
+    9
+    ¹
+    ²
+    ³
+    """
+
+    static let attachmentProgramInside = "This archive holds a program: {entry}."
+
+    static let attachmentHiddenType = "The name hides its real type."
+
+    static let attachmentHiddenExtension = "The name hides its real type: it ends in .{extension}."
+
     static let attachmentEndSearch = 65557
 
     static let attachmentCompoundFile = "D0CF11E0A1B11AE1"

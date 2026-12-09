@@ -10,7 +10,7 @@ extension Runners {
         let name = try testCase.string("name")
         let verdict = Attachments.byName(name, mime: try testCase.string("mime"))
         check.equal("group", verdict.group.key)
-        check.equal("reason", verdict.reason.rawValue)
+        check.equal("reason", verdict.reason.key)
         check.equal("text", verdict.text)
         check.equal("misleading", Attachments.misleading(name))
         check.equal("disk_name", Attachments.diskName(name))
@@ -25,7 +25,7 @@ extension Runners {
         }
         let verdict = Attachments.byBytes(try testCase.string("name"), mime: try testCase.string("mime"), bytes: Array(bytes))
         check.equal("group", verdict.group.key)
-        check.equal("reason", verdict.reason.rawValue)
+        check.equal("reason", verdict.reason.key)
         check.equal("inside", verdict.inside)
         check.equal("text", verdict.text)
     }
@@ -34,7 +34,7 @@ extension Runners {
 final class AttachmentsTests: XCTestCase {
     func testEveryReasonHasATextAndAGroupFromTheTables() {
         for reason in AttachmentReason.allCases {
-            XCTAssertFalse(reason.text.isEmpty, reason.rawValue)
+            XCTAssertFalse(reason.text.isEmpty, reason.key)
         }
         XCTAssertEqual(AttachmentReason.windowsProgram.group, .program)
         XCTAssertEqual(AttachmentReason.encrypted.group, .risky)
