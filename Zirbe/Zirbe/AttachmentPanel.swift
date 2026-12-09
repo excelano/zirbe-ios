@@ -35,7 +35,7 @@ struct ProgramPanelRequest: Identifiable {
     let verdict: AttachmentVerdict
 }
 
-struct AttachmentPanel: View {
+struct ProgramPanel: View {
     let request: ProgramPanelRequest
 
     @Environment(\.dismiss) private var dismiss
@@ -48,9 +48,9 @@ struct AttachmentPanel: View {
                         Text(verbatim: Attachments.shownName(request.attachment.filename))
                             .font(.headline)
                     } icon: {
-                        Image(systemName: request.verdict.group.mark ?? "doc")
+                        Image(systemName: "xmark.octagon.fill")
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, request.verdict.group.markColor)
+                            .foregroundStyle(.white, AttachmentGroup.program.markColor)
                     }
                     ForEach(request.attachment.warning(request.verdict), id: \.self) { line in
                         Text(verbatim: line)

@@ -14,6 +14,7 @@ struct TranscribedAttachment<Media: View>: View {
     let waitingColor: Color
     @ViewBuilder let media: Media
 
+    @Environment(AttachmentVerdicts.self) private var verdicts
     @State private var heard: String?
     @State private var isTranscribing = false
 
@@ -33,7 +34,7 @@ struct TranscribedAttachment<Media: View>: View {
         .task {
             guard transcribes, transcript == nil else { return }
             isTranscribing = true
-            heard = await TranscriptionQueue.transcribe(message, index: index, in: model)
+            heard = await TranscriptionQueue.transcribe(message, index: index, in: model, verdicts: verdicts)
             isTranscribing = false
         }
     }

@@ -4,6 +4,7 @@
 import AVFoundation
 import Speech
 import ZirbeCore
+import ZirbeTrust
 
 enum Transcriber {
     static func transcribe(_ file: URL) async throws -> String {
@@ -54,14 +55,16 @@ enum TranscriptionQueue {
     private static var tail: Task<Void, Never>?
     private static var tasks: [String: Task<String?, Never>] = [:]
 
-    static func transcribe(_ message: Message, index: Int, in model: InboxModel) async -> String? {
+    static func transcribe(_ message: Message, index: Int, in model: InboxModel, verdicts: AttachmentVerdicts) async -> String? {
         let messageID = message.id
         let attachment = message.attachments[index]
         if let task = tasks[messageID] { return await task.value }
         let previous = tail
         let work = Task { () -> String? in
             await previous?.value
-            guard let data = await model.cachedAttachmentData(message: message, index: index) else { return nil }
+            guard let data = await model.cachedAttachmentData(message: message, index: index),
+                  await verdicts.judged(data, account: model.account.id, message: message, index: index).group == .ordinary
+            else { return nil }
             let isVideo = attachment.mimeType.lowercased().hasPrefix("video/")
             let named = (attachment.filename as NSString).pathExtension
             let ext = named.isEmpty ? (isVideo ? "mp4" : "m4a") : named

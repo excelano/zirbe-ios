@@ -898,9 +898,6 @@ public final class InboxModel {
         }
     }
 
-    /// Fetch one attachment's decoded bytes, by message id and MIME part id, on
-    /// demand when the user taps its chip. Returns nil if not connected, the
-    /// message is unknown or purely local, or the fetch fails, with any error in
     public func attachmentData(messageID: String, partID: String) async -> Data? {
         guard let login else {
             errorMessage = "Connect an account first."

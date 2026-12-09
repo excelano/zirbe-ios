@@ -138,6 +138,14 @@ public enum DemoMode {
         #endif
     }
 
+    public static var hasAttachmentSamples: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-attachments")
+        #else
+        return false
+        #endif
+    }
+
     public static var opensAttachment: String? {
         #if DEBUG
         let prefix = "--demo-open-attachment="
@@ -320,7 +328,9 @@ public enum DemoData {
         if DemoMode.hasWarningSamples {
             try await store.save(warningSamples(), accountID: account.id, mailboxName: "INBOX")
         }
-        try await store.save([attachmentSample()], accountID: account.id, mailboxName: "INBOX")
+        if DemoMode.hasAttachmentSamples {
+            try await store.save([attachmentSample()], accountID: account.id, mailboxName: "INBOX")
+        }
         try await store.rethread(accountID: account.id)
         for address in ["offers@megasale.example", "winner@prize-alerts.example"] {
             try await store.setBlocked(true, address: address, accountID: account.id)

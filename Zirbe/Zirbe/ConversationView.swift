@@ -854,24 +854,10 @@ struct ConversationView: View {
         activeWeb?.showImages = true
     }
 
-    /// A message's real attachments, for the web view's row.
-    ///
-    /// Only the ones the rendered page doesn't already show: a part the markup
-    /// references with `cid:` is joined into the body upstream and never reaches
-    /// `attachments`, so nothing in the row duplicates the page under it.
     private func attached(_ messageID: String) -> Message? {
         stack.first { $0.id == messageID }?.message
     }
 
-    /// The attachment row above the rendered page.
-    ///
-    /// Chat view hangs attachments off the bubble, and the web view replaces the
-    /// whole message stack, so without this an HTML message's attachments can't be
-    /// reached without switching back to chat view first — which reads as the
-    /// attachments not being there at all. They're chips here rather than the
-    /// bubble's inline thumbnails and players: the page is what the reader came
-    /// for, and the row shouldn't take the height from it. Tapping opens the same
-    /// QuickLook as everywhere else.
     private func webAttachmentRow(_ message: Message) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -2079,6 +2065,12 @@ struct AttachmentChip: View {
         verdict.group != .program && AttachmentPage.opensOnDesktopOnly(attachment.judgedName)
     }
 
+    private var hint: String {
+        let hidden = Attachments.hiddenType(attachment.filename).map { [$0] } ?? []
+        let warned = [.program, .risky].contains(verdict.group) ? [verdict.text] : []
+        return (hidden + warned).joined(separator: " ")
+    }
+
     private var caption: String? {
         if verdict.group == .program { return verdict.text }
         return desktopOnly ? AttachmentText.desktopOnly : nil
@@ -2120,10 +2112,10 @@ struct AttachmentChip: View {
         }
         .buttonStyle(.plain)
         .disabled(isLoading || desktopOnly || (attachment.partID.isEmpty && group != .program))
-        .accessibilityHint(Text(verbatim: attachment.warning(verdict).joined(separator: " ")))
+        .accessibilityHint(Text(verbatim: hint))
         .quickLook($preview)
         .sheet(item: $panel) { request in
-            AttachmentPanel(request: request)
+            ProgramPanel(request: request)
         }
         #if DEBUG
         .task {
