@@ -12,8 +12,7 @@ https://excelano.com/zirbe/ is the product page for every platform.
 
 *Zirbe* is German for the Swiss stone pine, the pine of the Alps. The name
 continues a lineage of text-mode mail clients that runs **Elm → Pine → Alpine**,
-and lands on another pine. The hidden meaning is the point: it reads like a
-coined word and rewards anyone who looks it up.
+and lands on another pine.
 
 ## What it is
 
