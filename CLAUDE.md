@@ -65,7 +65,8 @@ Attachments are judged in ZirbeCore and the app as well. `AttachmentVerdicts.swi
 keeps each attachment's group, raised once its downloaded bytes are read,
 `AttachmentPage.swift` prepares an attached web page for Zirbe's own view,
 and `AttachmentCache.swift` keeps downloaded files per account and part. In the
-app, `AttachmentPanel.swift` is the panel a program opens, and a risky file
+app, `AttachmentPanel.swift` holds the panel a program opens and the sheet an
+attached web page opens in, and a risky file
 gets its warning in `QuickLookPreview.swift`, an alert before it is shared or
 saved to Files, which also turns off the preview's drag interactions.
 
