@@ -39,8 +39,9 @@ Four layers, each depending only on the ones below:
   for IMAP/SMTP. The only place that talks to a server.
 - **ZirbeTrust** (`Packages/ZirbeTrust/`) — the trust rules of zirbe-desktop's
   `TRUST.md` (sender and link warnings, look-alike letters, public suffixes,
-  list titles) as pure Swift that imports nothing, not even Foundation, below
-  ZirbeCore. It runs `swift test` on Linux as well as on the Mac. Its tables in
+  list titles, and the attachment groups of `Attachments.swift`) as pure Swift
+  that imports nothing, not even Foundation, below ZirbeCore. It runs
+  `swift test` on Linux as well as on the Mac. Its tables in
   `Sources/ZirbeTrust/Generated/` and its test cases in
   `Tests/ZirbeTrustTests/Fixtures/vectors.json` are written by zirbe-desktop's
   parity example (`cargo run --example parity -p zirbe-store -- tables <dir>`
@@ -59,6 +60,14 @@ Four layers, each depending only on the ones below:
   `Data/public_suffix_list.dat`, pinned to the upstream commit that matches the
   snapshot in the desktop's `psl` crate; its rules are looked up in the form the
   list writes them and in ASCII, as the crate does.
+
+Attachments are judged in ZirbeCore and the app as well. `AttachmentVerdicts.swift`
+keeps each attachment's group, raised once its downloaded bytes are read,
+`AttachmentPage.swift` prepares an attached web page for Zirbe's own view,
+and `AttachmentCache.swift` keeps downloaded files per account and part. In the
+app, `AttachmentPanel.swift` is the panel a program or risky file opens, and
+`QuickLookPreview.swift` holds the guard that asks before a risky file is
+shared or saved to Files and turns off dragging it out of the preview.
 
 Email content parsing (HTML → text, quote folding, signatures, inline images) is
 not done in this repo. It comes from the shared package `excelano/klartext`

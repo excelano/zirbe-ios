@@ -138,14 +138,6 @@ public enum DemoMode {
         #endif
     }
 
-    public static var hasAttachmentSamples: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("--demo-attachments")
-        #else
-        return false
-        #endif
-    }
-
     public static var opensAttachment: String? {
         #if DEBUG
         let prefix = "--demo-open-attachment="
@@ -328,9 +320,7 @@ public enum DemoData {
         if DemoMode.hasWarningSamples {
             try await store.save(warningSamples(), accountID: account.id, mailboxName: "INBOX")
         }
-        if DemoMode.hasAttachmentSamples {
-            try await store.save([attachmentSample()], accountID: account.id, mailboxName: "INBOX")
-        }
+        try await store.save([attachmentSample()], accountID: account.id, mailboxName: "INBOX")
         try await store.rethread(accountID: account.id)
         for address in ["offers@megasale.example", "winner@prize-alerts.example"] {
             try await store.setBlocked(true, address: address, accountID: account.id)
@@ -616,8 +606,20 @@ public enum DemoData {
         (MessageAttachment(filename: "scan.pdf", mimeType: "application/pdf", partID: "files-scan"), Data([0x4D, 0x5A, 0x90, 0x00])),
         (MessageAttachment(filename: "Lisbon.zip", mimeType: "application/zip", partID: "files-zip"), Data(base64Encoded: "UEsDBBQAAAAAANFCiV02KOb0GwAAABsAAAAUAAAATGlzYm9uL2l0aW5lcmFyeS50eHREYXkgMTogQWxmYW1hCkRheSAyOiBCZWxlbQpQSwMEFAAAAAAA0UKJXR1gzvMRAAAAEQAAABIAAABMaXNib24vcGFja2luZy50eHRQYXNzcG9ydApDaGFyZ2VyClBLAQIUAxQAAAAAANFCiV02KOb0GwAAABsAAAAUAAAAAAAAAAAAAACAAQAAAABMaXNib24vaXRpbmVyYXJ5LnR4dFBLAQIUAxQAAAAAANFCiV0dYM7zEQAAABEAAAASAAAAAAAAAAAAAACAAU0AAABMaXNib24vcGFja2luZy50eHRQSwUGAAAAAAIAAgCCAAAAjgAAAAAA") ?? Data()),
         (MessageAttachment(filename: "itinerary.html", mimeType: "text/html", partID: "files-html"), Data(attachmentPage.utf8)),
+        (MessageAttachment(filename: "budget.xlsm", mimeType: "application/vnd.ms-excel.sheet.macroEnabled.12", partID: "files-xlsm"), Data([0x50, 0x4B, 0x03, 0x04])),
+        (MessageAttachment(filename: "forwarded.eml", mimeType: "message/rfc822", partID: "files-eml"), Data("From: agency@example.com\r\nSubject: Booking\r\n\r\nYour booking is confirmed.\r\n".utf8)),
+        (MessageAttachment(filename: "menu.pdf", mimeType: "application/pdf", partID: "files-menu"), Data(menuPDF.utf8)),
         (MessageAttachment(filename: "booking.mht", mimeType: "multipart/related", partID: "files-mht"), Data()),
     ]
+
+    private static let menuPDF = """
+    %PDF-1.1
+    1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+    2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+    3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj
+    trailer<</Root 1 0 R>>
+    %%EOF
+    """
 
     private static let attachmentPage = """
     <html><body style="font-family: -apple-system; padding: 16px">

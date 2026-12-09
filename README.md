@@ -23,6 +23,21 @@ the members, and each message is one bubble in time order.
 [CONVERSATIONS.md](https://github.com/excelano/zirbe-desktop/blob/main/CONVERSATIONS.md) defines how messages are grouped, when a
 private reply starts a conversation of its own, and how reactions travel.
 Starting a new conversation requires naming it, and that name is the subject.
+## Attachments
+
+Zirbe sorts every attachment by what it is, and who sent it makes no
+difference. A program (an installer, a script, a shortcut, or an archive that
+holds one) never opens, is never shared to another app and is never saved to
+Files; its chip is marked, and tapping it says what the file is. A risky file,
+such as a document that can run macros, an archive or an attached email, shows
+a preview, and a warning names the risk before Share or Save to Files. A web
+page opens in Zirbe, never in a browser, with its links checked and its images
+off until you choose to load them. A saved web archive (`.mht`) opens only in
+the desktop app. An ordinary file opens as any file does. A name that hides
+its type, such as `invoice.pdf.exe`, is judged by what the file is. The rules
+are in zirbe-desktop's
+[TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md).
+
 
 ## Principles
 
