@@ -7,6 +7,8 @@ import XCTest
 enum Runners {
     static let run: [String: Runner] = [
         "addresses": addresses,
+        "attachments_by_bytes": attachmentsByBytes,
+        "attachments_by_name": attachmentsByName,
         "broad_reasons": broadReasons,
         "hosts": hosts,
         "link_warning_texts": linkWarningTexts,
@@ -29,6 +31,8 @@ enum Runners {
 
     static let inputs: [String: Set<String>] = [
         "addresses": ["address"],
+        "attachments_by_bytes": ["bytes", "label", "mime", "name"],
+        "attachments_by_name": ["mime", "name"],
         "broad_reasons": ["broad"],
         "hosts": ["host"],
         "link_warning_texts": ["host"],
