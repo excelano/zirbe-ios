@@ -12,6 +12,7 @@
 import SwiftUI
 import AVFoundation
 import ZirbeCore
+import ZirbeTrust
 
 /// Owns the AVAudioPlayer for one bubble and publishes play state and progress.
 /// Time is polled off the player rather than driven by its delegate, so playback
@@ -106,12 +107,13 @@ final class AudioPlayback {
 
 struct InlineAttachmentAudio: View {
     let model: InboxModel
-    let messageID: String
-    let attachment: MessageAttachment
+    let message: Message
+    let index: Int
     let isOwn: Bool
     let transcript: String?
     let transcribes: Bool
 
+    @Environment(AttachmentVerdicts.self) private var verdicts
     @State private var playback = AudioPlayback()
     @State private var isLoading = false
     /// Set once the bytes can't be loaded, switching to the chip fallback.
@@ -121,13 +123,15 @@ struct InlineAttachmentAudio: View {
     /// chip's tinting so a voice message reads as part of its bubble either way.
     private var tint: Color { isOwn ? .white : .accentColor }
 
+    private var attachment: MessageAttachment { message.attachments[index] }
+
     var body: some View {
         if failed {
-            AttachmentChip(model: model, messageID: messageID, attachment: attachment, isOwn: isOwn)
+            AttachmentChip(model: model, message: message, index: index, isOwn: isOwn)
         } else {
             TranscribedAttachment(
                 model: model,
-                messageID: messageID,
+                messageID: message.id,
                 attachment: attachment,
                 isOwn: isOwn,
                 transcript: transcript,
@@ -192,9 +196,12 @@ struct InlineAttachmentAudio: View {
         guard !isLoading else { return }
         isLoading = true
         Task {
-            let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment)
+            let data = await model.cachedAttachmentData(messageID: message.id, attachment: attachment)
+            guard let data else { isLoading = false; failed = true; return }
+            let judged = await verdicts.judged(data, account: model.account.id, message: message, index: index)
             isLoading = false
-            guard let data, playback.load(data) else { failed = true; return }
+            guard judged.group == .ordinary else { return }
+            guard playback.load(data) else { failed = true; return }
             playback.toggle()
         }
     }

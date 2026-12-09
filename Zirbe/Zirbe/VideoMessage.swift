@@ -7,6 +7,7 @@ import CoreTransferable
 import UniformTypeIdentifiers
 import UIKit
 import ZirbeCore
+import ZirbeTrust
 
 nonisolated enum VideoExport {
     static let byteBudget: Int64 = 14_000_000
@@ -131,25 +132,28 @@ struct VideoCamera: UIViewControllerRepresentable {
 
 struct InlineAttachmentVideo: View {
     let model: InboxModel
-    let messageID: String
-    let attachment: MessageAttachment
+    let message: Message
+    let index: Int
     let isOwn: Bool
     let transcript: String?
     let transcribes: Bool
 
+    @Environment(AttachmentVerdicts.self) private var verdicts
     @State private var poster: UIImage?
     @State private var duration: TimeInterval = 0
     @State private var fileURL: URL?
     @State private var failed = false
-    @State private var previewURL: URL?
+    @State private var preview: QuickLookItem?
+
+    private var attachment: MessageAttachment { message.attachments[index] }
 
     var body: some View {
         if failed {
-            AttachmentChip(model: model, messageID: messageID, attachment: attachment, isOwn: isOwn)
+            AttachmentChip(model: model, message: message, index: index, isOwn: isOwn)
         } else {
             TranscribedAttachment(
                 model: model,
-                messageID: messageID,
+                messageID: message.id,
                 attachment: attachment,
                 isOwn: isOwn,
                 transcript: transcript,
@@ -159,7 +163,7 @@ struct InlineAttachmentVideo: View {
                 frame
             }
             .task { await load() }
-            .quickLook($previewURL)
+            .quickLook($preview)
         }
     }
 
@@ -187,7 +191,7 @@ struct InlineAttachmentVideo: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .onTapGesture { previewURL = fileURL }
+                .onTapGesture { preview = fileURL.map { QuickLookItem(url: $0, attachment: attachment) } }
                 .accessibilityLabel("Video message, \(VoiceRecorder.clock(duration))")
                 .accessibilityAddTraits(.isButton)
         } else {
@@ -200,8 +204,17 @@ struct InlineAttachmentVideo: View {
 
     private func load() async {
         guard poster == nil, !failed else { return }
-        guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment),
-              let url = try? AttachmentFile.write(data, filename: attachment.filename, mimeType: attachment.mimeType),
+        let attachment = attachment
+        let messageID = message.id
+        guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment) else {
+            failed = true
+            return
+        }
+        let judged = await verdicts.judged(data, account: model.account.id, message: message, index: index)
+        guard judged.group == .ordinary else { return }
+        guard let url = await Task.detached(priority: .userInitiated, operation: {
+                  AttachmentCache.save(data, messageID: messageID, filename: attachment.filename, mimeType: attachment.mimeType)
+              }).value,
               let loaded = await VideoExport.poster(of: url) else {
             failed = true
             return

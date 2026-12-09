@@ -11,6 +11,7 @@
 
 import SwiftUI
 import ZirbeCore
+import ZirbeTrust
 
 struct ForwardView: View {
     let model: InboxModel
@@ -97,7 +98,7 @@ struct ForwardView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "paperclip")
                         .font(.caption)
-                    Text(attachment.filename)
+                    Text(verbatim: Attachments.shownName(attachment.filename))
                         .font(.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)

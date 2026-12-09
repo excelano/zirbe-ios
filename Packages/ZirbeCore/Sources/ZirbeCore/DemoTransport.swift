@@ -34,7 +34,9 @@ struct DemoTransport: IMAPTransport, SMTPTransport {
         switch partID {
         case DemoData.qrAttachmentPart: return DemoData.qrCode
         case DemoData.longQRAttachmentPart: return DemoData.longQRCode
-        default: throw Offline()
+        default:
+            guard let file = DemoData.attachmentFiles.first(where: { $0.attachment.partID == partID }) else { throw Offline() }
+            return file.data
         }
     }
     func saveToSent(_ outgoing: OutgoingMessage) async throws {}

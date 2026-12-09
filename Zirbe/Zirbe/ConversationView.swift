@@ -10,8 +10,6 @@
 
 import SwiftUI
 import UIKit
-import QuickLook
-import UniformTypeIdentifiers
 import ZirbeCore
 import ZirbeTrust
 import KlartextUI
@@ -130,6 +128,7 @@ struct ConversationView: View {
     /// The unsubscribe request awaiting confirmation, set when "Unsubscribe" is chosen.
     @State private var pendingUnsubscribe: Unsubscribe?
     @State private var pendingLink: LinkPanelRequest?
+    @State private var attachmentPage: AttachmentPageRequest?
     @State private var followedDemoLink = false
     @Environment(\.openURL) private var openURL
     /// The message the user chose to forward, presenting the forward composer;
@@ -295,6 +294,12 @@ struct ConversationView: View {
         .sheet(item: $pendingLink) { request in
             LinkPanel(request: request)
         }
+        .sheet(item: $attachmentPage) { page in
+            AttachmentPageSheet(page: page, marks: marks(for: page.messageID)) { href, text in
+                linkRequest(href, text: text, inMessage: page.messageID)
+            }
+        }
+        .environment(\.openAttachmentPage) { attachmentPage = $0 }
         .sheet(isPresented: $isMoving) {
             MailboxesView(
                 model: model,
@@ -756,15 +761,14 @@ struct ConversationView: View {
                     .padding(.vertical, 8)
                 Divider()
             }
-            let attached = attachments(of: active.messageID)
-            if !attached.isEmpty {
-                webAttachmentRow(attached, messageID: active.messageID)
+            if let message = attached(active.messageID), !message.attachments.isEmpty {
+                webAttachmentRow(message)
                 Divider()
             }
             MarkedEmailView(
                 messageID: active.messageID,
                 email: active.body,
-                marks: pageMarks(active),
+                marks: marks(for: active.messageID),
                 showImages: active.showImages,
                 onLink: { link in follow(link.url.absoluteString, text: link.text, inMessage: active.messageID) },
                 onRefused: {
@@ -784,7 +788,7 @@ struct ConversationView: View {
     }
 
     private func pageCodeStrip(_ active: ActiveWeb) -> some View {
-        let marks = pageMarks(active)
+        let marks = marks(for: active.messageID)
         return VStack(alignment: .leading, spacing: 6) {
             Text("QR codes on this page")
                 .font(.caption)
@@ -802,26 +806,32 @@ struct ConversationView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func pageMarks(_ active: ActiveWeb) -> LinkMarks {
-        var marks = trust.linkSource(messageID: active.messageID, in: thread, accountID: model.account.id).marks
+    private func marks(for messageID: String) -> LinkMarks {
+        var marks = trust.linkSource(messageID: messageID, in: thread, accountID: model.account.id).marks
         marks.asAddresses = linksAsAddresses
         return marks
     }
 
     private func follow(_ href: String, text: String = "", inMessage messageID: String?, offered: Bool = false) {
+        if let request = linkRequest(href, text: text, inMessage: messageID, offered: offered) {
+            pendingLink = request
+        }
+    }
+
+    private func linkRequest(_ href: String, text: String, inMessage messageID: String?, offered: Bool = false) -> LinkPanelRequest? {
         let trimmed = href.trimmingCharacters(in: .whitespaces)
         if trimmed.lowercased().hasPrefix("mailto:") {
             if let url = URL(string: trimmed) { openURL(url) }
-            return
+            return nil
         }
         let source = trust.linkSource(messageID: messageID, in: thread, accountID: model.account.id)
-        guard let link = source.marks.judge(href: href, text: text) else { return }
+        guard let link = source.marks.judge(href: href, text: text) else { return nil }
         let origin = offered ? source.origin.offeredOutsidePage : source.origin
         if LinkPanelButtons.opensAtOnce(link, from: origin) {
             if let url = URL(string: link.address) { openURL(url) }
-            return
+            return nil
         }
-        pendingLink = LinkPanelRequest(link: link, origin: origin, sender: source.sender)
+        return LinkPanelRequest(link: link, origin: origin, sender: source.sender)
     }
 
     private func unsubscribe(_ request: Unsubscribe, from messageID: String) {
@@ -849,8 +859,8 @@ struct ConversationView: View {
     /// Only the ones the rendered page doesn't already show: a part the markup
     /// references with `cid:` is joined into the body upstream and never reaches
     /// `attachments`, so nothing in the row duplicates the page under it.
-    private func attachments(of messageID: String) -> [MessageAttachment] {
-        stack.first { $0.id == messageID }?.message.attachments ?? []
+    private func attached(_ messageID: String) -> Message? {
+        stack.first { $0.id == messageID }?.message
     }
 
     /// The attachment row above the rendered page.
@@ -862,16 +872,11 @@ struct ConversationView: View {
     /// bubble's inline thumbnails and players: the page is what the reader came
     /// for, and the row shouldn't take the height from it. Tapping opens the same
     /// QuickLook as everywhere else.
-    private func webAttachmentRow(_ attachments: [MessageAttachment], messageID: String) -> some View {
+    private func webAttachmentRow(_ message: Message) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Array(attachments.enumerated()), id: \.offset) { _, attachment in
-                    AttachmentChip(
-                        model: model,
-                        messageID: messageID,
-                        attachment: attachment,
-                        isOwn: false
-                    )
+                ForEach(message.attachments.indices, id: \.self) { index in
+                    AttachmentChip(model: model, message: message, index: index, isOwn: false)
                 }
             }
             .padding(.horizontal)
@@ -1571,6 +1576,7 @@ private struct ReplyTargetChip: View {
 /// first, with the original one tap away.
 private struct MessageBubble: View {
     @Environment(TrustCenter.self) private var trust
+    @Environment(AttachmentVerdicts.self) private var verdicts
     let model: InboxModel
     let message: Message
     let card: MeetingCard?
@@ -1814,38 +1820,40 @@ private struct MessageBubble: View {
             }
             if !message.attachments.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(imageAttachments.enumerated()), id: \.offset) { _, attachment in
+                    ForEach(imageAttachments, id: \.self) { index in
                         InlineAttachmentImage(
                             model: model,
-                            messageID: message.id,
-                            attachment: attachment,
+                            message: message,
+                            index: index,
                             isOwn: isOwn,
                             qrChip: qrChip,
                             onQRLink: onQRLink
                         )
                     }
-                    ForEach(Array(videoAttachments.enumerated()), id: \.offset) { index, attachment in
+                    ForEach(videoAttachments, id: \.self) { index in
+                        let first = index == videoAttachments.first && audioAttachments.isEmpty
                         InlineAttachmentVideo(
                             model: model,
-                            messageID: message.id,
-                            attachment: attachment,
+                            message: message,
+                            index: index,
                             isOwn: isOwn,
-                            transcript: index == 0 && audioAttachments.isEmpty ? message.transcript : nil,
-                            transcribes: index == 0 && audioAttachments.isEmpty && !hasVisibleBody
+                            transcript: first ? message.transcript : nil,
+                            transcribes: first && !hasVisibleBody
                         )
                     }
-                    ForEach(Array(audioAttachments.enumerated()), id: \.offset) { index, attachment in
+                    ForEach(audioAttachments, id: \.self) { index in
+                        let first = index == audioAttachments.first
                         InlineAttachmentAudio(
                             model: model,
-                            messageID: message.id,
-                            attachment: attachment,
+                            message: message,
+                            index: index,
                             isOwn: isOwn,
-                            transcript: index == 0 ? message.transcript : nil,
-                            transcribes: index == 0 && !hasVisibleBody
+                            transcript: first ? message.transcript : nil,
+                            transcribes: first && !hasVisibleBody
                         )
                     }
-                    ForEach(Array(fileAttachments.enumerated()), id: \.offset) { _, attachment in
-                        AttachmentChip(model: model, messageID: message.id, attachment: attachment, isOwn: isOwn)
+                    ForEach(fileAttachments, id: \.self) { index in
+                        AttachmentChip(model: model, message: message, index: index, isOwn: isOwn)
                     }
                 }
                 .padding(.top, 2)
@@ -2030,112 +2038,130 @@ private struct MessageBubble: View {
 
     private var showsBody: Bool { card == nil || showsDetails }
 
-    /// Image attachments, rendered inline as thumbnails.
-    private var imageAttachments: [MessageAttachment] {
-        message.attachments.filter { $0.mimeType.lowercased().hasPrefix("image/") }
+    private func inline(_ index: Int) -> String? {
+        guard verdicts.verdict(account: model.account.id, message: message, index: index).group == .ordinary else { return nil }
+        let type = message.attachments[index].mimeType.lowercased()
+        return ["image/", "audio/", "video/"].first { type.hasPrefix($0) }
     }
 
-    /// Audio attachments, rendered inline as a small player (a voice message, or
-    /// any audio file).
-    private var audioAttachments: [MessageAttachment] {
-        message.attachments.filter { $0.mimeType.lowercased().hasPrefix("audio/") }
+    private func attachments(_ kind: String?) -> [Int] {
+        message.attachments.indices.filter { inline($0) == kind }
     }
 
-    private var videoAttachments: [MessageAttachment] {
-        message.attachments.filter { $0.mimeType.lowercased().hasPrefix("video/") }
-    }
+    private var imageAttachments: [Int] { attachments("image/") }
 
-    /// Everything else, rendered as a tappable chip.
-    private var fileAttachments: [MessageAttachment] {
-        message.attachments.filter {
-            let type = $0.mimeType.lowercased()
-            return !type.hasPrefix("image/") && !type.hasPrefix("audio/") && !type.hasPrefix("video/")
-        }
-    }
+    private var audioAttachments: [Int] { attachments("audio/") }
+
+    private var videoAttachments: [Int] { attachments("video/") }
+
+    private var fileAttachments: [Int] { attachments(nil) }
 }
 
-/// One attachment shown under a message bubble: a small capsule with a
-/// type-appropriate icon and the file's name. Tapping fetches its bytes over the
-/// warm session and opens them in QuickLook; the icon becomes a spinner while the
-/// fetch is in flight. Tinted to sit on its bubble: light on an own (accent)
-/// bubble, secondary on an incoming one. Long names truncate in the middle so the
-/// extension stays visible.
 struct AttachmentChip: View {
     let model: InboxModel
-    let messageID: String
-    let attachment: MessageAttachment
+    let message: Message
+    let index: Int
     let isOwn: Bool
 
+    @Environment(AttachmentVerdicts.self) private var verdicts
+    @Environment(\.openAttachmentPage) private var openPage
     @State private var isLoading = false
-    /// The temp file the fetched bytes were written to; setting it presents the
-    /// QuickLook preview, and it clears when the preview is dismissed.
-    @State private var previewURL: URL?
+    @State private var preview: QuickLookItem?
+    @State private var panel: ProgramPanelRequest?
+
+    private var attachment: MessageAttachment { message.attachments[index] }
+
+    private var verdict: AttachmentVerdict {
+        verdicts.verdict(account: model.account.id, message: message, index: index)
+    }
+
+    private var desktopOnly: Bool {
+        verdict.group != .program && AttachmentPage.opensOnDesktopOnly(attachment.judgedName)
+    }
+
+    private var caption: String? {
+        if verdict.group == .program { return verdict.text }
+        return desktopOnly ? AttachmentText.desktopOnly : nil
+    }
 
     var body: some View {
+        let group = verdict.group
         Button(action: open) {
             HStack(spacing: 5) {
                 if isLoading {
                     ProgressView().controlSize(.mini)
+                } else if let mark = group.mark {
+                    Image(systemName: mark)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, group.markColor)
                 } else {
                     Image(systemName: AttachmentSymbol.symbol(for: attachment.mimeType))
                 }
-                Text(attachment.filename)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: Attachments.shownName(attachment.filename))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let caption {
+                        Text(verbatim: caption)
+                            .font(.caption2)
+                            .lineLimit(2)
+                    }
+                }
             }
             .font(.footnote)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(
                 isOwn ? AnyShapeStyle(Color.white.opacity(0.18)) : AnyShapeStyle(Color(.tertiarySystemFill)),
-                in: Capsule()
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .foregroundStyle(isOwn ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        // A chip cached before part ids were tracked can't be opened (its body
-        // re-fetches on next open); until then it's a plain, non-tappable label.
-        .disabled(isLoading || attachment.partID.isEmpty)
-        .quickLook($previewURL)
+        .disabled(isLoading || desktopOnly || (attachment.partID.isEmpty && group != .program))
+        .accessibilityHint(Text(verbatim: AttachmentText.lines(attachment, verdict).joined(separator: " ")))
+        .quickLook($preview)
+        .sheet(item: $panel) { request in
+            AttachmentPanel(request: request)
+        }
+        #if DEBUG
+        .task {
+            if DemoMode.opensAttachment == attachment.filename { open() }
+        }
+        #endif
     }
 
-    /// Fetch the attachment's bytes over the warm session, write them to a temp
-    /// file named for the attachment, and open it in QuickLook. A failure leaves
-    /// the model's `errorMessage` set; nothing opens.
     private func open() {
-        guard !isLoading, !attachment.partID.isEmpty else { return }
+        guard !isLoading, !desktopOnly else { return }
+        if verdict.group == .program {
+            panel = ProgramPanelRequest(attachment: attachment, verdict: verdict)
+            return
+        }
+        guard !attachment.partID.isEmpty else { return }
         isLoading = true
+        let attachment = attachment
+        let message = message
         Task {
-            let data = await model.attachmentData(messageID: messageID, partID: attachment.partID)
-            isLoading = false
-            guard let data else { return }
-            previewURL = try? AttachmentFile.write(data, filename: attachment.filename, mimeType: attachment.mimeType)
+            defer { isLoading = false }
+            guard let data = await model.attachmentData(messageID: message.id, partID: attachment.partID) else { return }
+            let judged = await verdicts.judged(data, account: model.account.id, message: message, index: index)
+            switch judged.group {
+            case .program:
+                panel = ProgramPanelRequest(attachment: attachment, verdict: judged)
+            case .webPage:
+                guard !AttachmentPage.opensOnDesktopOnly(attachment.judgedName) else { return }
+                let html = await Task.detached(priority: .userInitiated) {
+                    AttachmentPage.html(name: attachment.judgedName, data: data)
+                }.value
+                openPage?(AttachmentPageRequest(messageID: message.id, index: index, attachment: attachment, html: html))
+            case .risky, .ordinary:
+                guard let url = await Task.detached(priority: .userInitiated, operation: {
+                    AttachmentCache.save(data, messageID: message.id, filename: attachment.filename, mimeType: attachment.mimeType)
+                }).value else { return }
+                preview = QuickLookItem(url: url, attachment: attachment, risky: judged.group == .risky ? judged : nil)
+            }
         }
-    }
-}
-
-/// Writes an attachment's decoded bytes to a temp file so QuickLook can open it.
-/// The file is named for the attachment, with an extension supplied from the MIME
-/// type when the name carries none, so QuickLook picks the right type. Files land
-/// in a dedicated temp subdirectory the OS reclaims; a repeat open overwrites in
-/// place.
-enum AttachmentFile {
-    static func write(_ data: Data, filename: String, mimeType: String) throws -> URL {
-        var name = filename
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: ":", with: "_")
-        if name.isEmpty { name = "Attachment" }
-        if (name as NSString).pathExtension.isEmpty,
-           let ext = UTType(mimeType: mimeType)?.preferredFilenameExtension {
-            name += ".\(ext)"
-        }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("attachments", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent(name)
-        try data.write(to: url, options: .atomic)
-        return url
     }
 }
 

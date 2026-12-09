@@ -17,8 +17,8 @@ import ZirbeTrust
 
 struct InlineAttachmentImage: View {
     let model: InboxModel
-    let messageID: String
-    let attachment: MessageAttachment
+    let message: Message
+    let index: Int
     let isOwn: Bool
     let qrChip: (String) -> QRChip?
     let onQRLink: (String) -> Void
@@ -27,9 +27,11 @@ struct InlineAttachmentImage: View {
     @State private var thumbnail: UIImage?
     /// Set once a load fails, switching to the chip fallback.
     @State private var failed = false
-    /// The temp file the full image was written to; setting it presents QuickLook.
-    @State private var previewURL: URL?
+    @State private var preview: QuickLookItem?
+    @Environment(AttachmentVerdicts.self) private var verdicts
     @State private var codes: [String] = []
+
+    private var attachment: MessageAttachment { message.attachments[index] }
 
     private let maxWidth: CGFloat = 240
     private let maxHeight: CGFloat = 320
@@ -45,20 +47,20 @@ struct InlineAttachmentImage: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .onTapGesture(perform: openFull)
-                        .accessibilityLabel("Image, \(attachment.filename)")
+                        .accessibilityLabel("Image, \(Attachments.shownName(attachment.filename))")
                         .accessibilityAddTraits(.isButton)
                     QRCodeChips(links: codes, chip: qrChip, hint: "A web address read from a QR code in this image") { link in
                         onQRLink(link)
                     }
                 }
             } else if failed {
-                AttachmentChip(model: model, messageID: messageID, attachment: attachment, isOwn: isOwn)
+                AttachmentChip(model: model, message: message, index: index, isOwn: isOwn)
             } else {
                 placeholder
             }
         }
         .task { await load() }
-        .quickLook($previewURL)
+        .quickLook($preview)
     }
 
     /// A sized stand-in while the bytes load, tinted to sit on its bubble.
@@ -73,10 +75,11 @@ struct InlineAttachmentImage: View {
     /// missing or undecodable image drops to the chip fallback.
     private func load() async {
         guard thumbnail == nil, !failed else { return }
-        guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment) else {
+        guard let data = await model.cachedAttachmentData(messageID: message.id, attachment: attachment) else {
             failed = true
             return
         }
+        guard await isOrdinary(data) else { return }
         let image = await Task.detached(priority: .userInitiated) {
             ImageDownsampler.thumbnail(from: data, maxPixelSize: 700)
         }.value
@@ -88,13 +91,20 @@ struct InlineAttachmentImage: View {
         }
     }
 
-    /// Write the full bytes to a temp file named for the attachment and open them
-    /// in QuickLook, where the image can be zoomed, saved, and shared. The bytes
-    /// come back from the attachment cache the thumbnail load filled.
+    private func isOrdinary(_ data: Data) async -> Bool {
+        await verdicts.judged(data, account: model.account.id, message: message, index: index).group == .ordinary
+    }
+
     private func openFull() {
+        let attachment = attachment
+        let messageID = message.id
         Task {
-            guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment) else { return }
-            previewURL = try? AttachmentFile.write(data, filename: attachment.filename, mimeType: attachment.mimeType)
+            guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment),
+                  await isOrdinary(data),
+                  let url = await Task.detached(priority: .userInitiated, operation: {
+                      AttachmentCache.save(data, messageID: messageID, filename: attachment.filename, mimeType: attachment.mimeType)
+                  }).value else { return }
+            preview = QuickLookItem(url: url, attachment: attachment)
         }
     }
 }

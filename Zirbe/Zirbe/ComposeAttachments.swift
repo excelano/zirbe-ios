@@ -13,6 +13,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import UIKit
 import ZirbeCore
+import ZirbeTrust
 
 /// A picked file held in the composer with a stable identity, so the tray can
 /// list it and remove it. Wraps the domain value the send path actually takes.
@@ -134,7 +135,7 @@ struct AttachmentTray: View {
                     ForEach(attachments) { staged in
                         HStack(spacing: 5) {
                             Image(systemName: AttachmentSymbol.symbol(for: staged.attachment.mimeType))
-                            Text(staged.attachment.filename)
+                            Text(verbatim: Attachments.shownName(staged.attachment.filename))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Button {
@@ -143,7 +144,7 @@ struct AttachmentTray: View {
                                 Image(systemName: "xmark.circle.fill")
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Remove \(staged.attachment.filename)")
+                            .accessibilityLabel("Remove \(Attachments.shownName(staged.attachment.filename))")
                         }
                         .font(.footnote)
                         .foregroundStyle(.secondary)

@@ -925,8 +925,9 @@ public final class InboxModel {
     /// back to a chip rather than interrupting the reader.
     public func cachedAttachmentData(messageID: String, attachment: MessageAttachment) async -> Data? {
         let filename = attachment.filename
+        let mimeType = attachment.mimeType
         if let cached = await Task.detached(priority: .userInitiated, operation: {
-            AttachmentCache.data(messageID: messageID, filename: filename)
+            AttachmentCache.data(messageID: messageID, filename: filename, mimeType: mimeType)
         }).value {
             return cached
         }
@@ -935,7 +936,7 @@ public final class InboxModel {
             return nil
         }
         Task.detached(priority: .utility) {
-            AttachmentCache.save(data, messageID: messageID, filename: filename)
+            AttachmentCache.save(data, messageID: messageID, filename: filename, mimeType: mimeType)
         }
         return data
     }

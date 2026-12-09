@@ -427,7 +427,7 @@ public actor SyncService {
         for attachment in draft.attachments {
             let type = attachment.mimeType.lowercased()
             guard type.hasPrefix("image/") || type.hasPrefix("audio/") || type.hasPrefix("video/") else { continue }
-            AttachmentCache.save(attachment.data, messageID: local.id, filename: attachment.filename)
+            AttachmentCache.save(attachment.data, messageID: local.id, filename: attachment.filename, mimeType: attachment.mimeType)
         }
     }
 

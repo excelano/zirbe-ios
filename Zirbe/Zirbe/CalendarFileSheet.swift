@@ -3,6 +3,7 @@
 
 import SwiftUI
 import UIKit
+import ZirbeCore
 
 struct CalendarFileSheet: UIViewRepresentable {
     let ics: String
@@ -18,7 +19,7 @@ struct CalendarFileSheet: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onDismiss = { isPresented = false }
         guard isPresented, !coordinator.isPresenting else { return }
-        guard let url = try? AttachmentFile.write(Data(ics.utf8), filename: "invite.ics", mimeType: "text/calendar") else {
+        guard let url = AttachmentCache.save(Data(ics.utf8), messageID: "invite", filename: "invite.ics", mimeType: "text/calendar") else {
             DispatchQueue.main.async { isPresented = false }
             return
         }

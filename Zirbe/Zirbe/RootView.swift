@@ -19,6 +19,7 @@ struct RootView: View {
     @State private var path: [ThreadSummary] = []
     @State private var senderView = SenderView.known
     @State private var book = DeviceAddressBook(reader: ContactsReader())
+    @State private var verdicts = AttachmentVerdicts()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @ObservedObject private var notifier = NewMailNotifier.shared
@@ -78,6 +79,7 @@ struct RootView: View {
         }
         .environment(session.trustLists)
         .environment(session.trust)
+        .environment(verdicts)
         .task { await session.restore() }
         .task {
             if session.trust.book !== book {
