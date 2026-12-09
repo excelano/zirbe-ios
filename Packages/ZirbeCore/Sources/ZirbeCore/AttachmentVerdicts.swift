@@ -62,4 +62,8 @@ extension MessageAttachment {
     public var judgedName: String {
         AttachmentCache.judgedName(filename: filename, mimeType: mimeType)
     }
+
+    public func warning(_ verdict: AttachmentVerdict) -> [String] {
+        [verdict.text] + (Attachments.hiddenType(filename).map { [$0] } ?? [])
+    }
 }

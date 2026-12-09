@@ -11,10 +11,14 @@ final class AttachmentCacheNameTests: XCTestCase {
         super.tearDown()
     }
 
+    private func entry(account: String = "me", message: String = "mid:one", index: Int = 0, _ name: String, _ mime: String = "application/octet-stream") -> AttachmentCache.Entry {
+        AttachmentCache.Entry(accountID: account, messageID: message, index: index, filename: name, mimeType: mime)
+    }
+
     func testTheFileWrittenIsNamedAsJudged() throws {
         let names = ["invoice\u{202E}fdp.exe", "report.pdf.exe.", "CON.txt", "run.bat\t", "a/b:c.zip"]
         for name in names {
-            let url = try XCTUnwrap(AttachmentCache.save(Data("x".utf8), messageID: "mid:one", filename: name, mimeType: "application/octet-stream"))
+            let url = try XCTUnwrap(AttachmentCache.save(Data("x".utf8), as: entry(name)))
             XCTAssertEqual(url.lastPathComponent, Attachments.diskName(name), name)
             XCTAssertEqual(AttachmentCache.writtenName(filename: name, mimeType: "application/octet-stream"), Attachments.diskName(name))
         }
@@ -29,16 +33,24 @@ final class AttachmentCacheNameTests: XCTestCase {
 
     func testTheCacheReadsBackWhatItSaved() {
         let bytes = Data([1, 2, 3])
-        AttachmentCache.save(bytes, messageID: "mid:two", filename: "photo.jpg", mimeType: "image/jpeg")
-        XCTAssertEqual(AttachmentCache.data(messageID: "mid:two", filename: "photo.jpg", mimeType: "image/jpeg"), bytes)
-        XCTAssertNil(AttachmentCache.data(messageID: "mid:three", filename: "photo.jpg", mimeType: "image/jpeg"))
+        AttachmentCache.save(bytes, as: entry(message: "mid:two", "photo.jpg", "image/jpeg"))
+        XCTAssertEqual(AttachmentCache.data(entry(message: "mid:two", "photo.jpg", "image/jpeg")), bytes)
+        XCTAssertNil(AttachmentCache.data(entry(message: "mid:three", "photo.jpg", "image/jpeg")))
     }
 
-    func testTwoMessagesWithOneFileNameDoNotShareAFile() throws {
-        let first = try XCTUnwrap(AttachmentCache.save(Data("a".utf8), messageID: "mid:a", filename: "same.pdf", mimeType: "application/pdf"))
-        let second = try XCTUnwrap(AttachmentCache.save(Data("b".utf8), messageID: "mid:b", filename: "same.pdf", mimeType: "application/pdf"))
-        XCTAssertNotEqual(first, second)
-        XCTAssertEqual(try Data(contentsOf: first), Data("a".utf8))
+    func testFilesOfOneNameAreKeptPerAccountMessageAndPart() throws {
+        let first = entry("same.pdf", "application/pdf")
+        let others = [
+            entry(message: "mid:b", "same.pdf", "application/pdf"),
+            entry(index: 1, "same.pdf", "application/pdf"),
+            entry(account: "other", "same.pdf", "application/pdf"),
+        ]
+        let kept = try XCTUnwrap(AttachmentCache.save(Data("a".utf8), as: first))
+        for (number, other) in others.enumerated() {
+            let url = try XCTUnwrap(AttachmentCache.save(Data("\(number)".utf8), as: other))
+            XCTAssertNotEqual(url, kept)
+        }
+        XCTAssertEqual(try Data(contentsOf: kept), Data("a".utf8))
     }
 }
 
@@ -95,6 +107,15 @@ final class AttachmentVerdictsTests: XCTestCase {
         _ = await verdicts.judged(windowsProgram, account: "me", message: message(uid: nil), index: 0)
         XCTAssertEqual(verdicts.verdict(account: "me", message: message(uid: nil, mailbox: "Sent"), index: 0).group, .program)
         XCTAssertEqual(verdicts.verdict(account: "me", message: message(uid: nil, id: "<b@example.com>"), index: 0).group, .ordinary)
+    }
+
+    func testTheHiddenTypeIsJudgedByTheNameTheFileWasSentUnder() throws {
+        for (name, mime) in [("invoice.", "application/pdf"), ("invoice\t", "image/png")] {
+            let attachment = MessageAttachment(filename: name, mimeType: mime, partID: "2")
+            let hidden = try XCTUnwrap(Attachments.hiddenType(name), name)
+            let verdict = Attachments.byName(attachment.judgedName, mime: mime)
+            XCTAssertEqual(attachment.warning(verdict), [verdict.text, hidden], name)
+        }
     }
 
     func testOrdinaryBytesLeaveTheVerdictAsTheNameGaveIt() async {

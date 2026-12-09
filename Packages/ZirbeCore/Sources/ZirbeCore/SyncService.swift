@@ -424,10 +424,14 @@ public actor SyncService {
         // Inline-rendered attachments (images, voice memos) are stashed so the
         // bubble can show or play them before the Sent re-sync supplies a part
         // section to fetch by.
-        for attachment in draft.attachments {
+        for (index, attachment) in draft.attachments.enumerated() {
             let type = attachment.mimeType.lowercased()
             guard type.hasPrefix("image/") || type.hasPrefix("audio/") || type.hasPrefix("video/") else { continue }
-            AttachmentCache.save(attachment.data, messageID: local.id, filename: attachment.filename, mimeType: attachment.mimeType)
+            let entry = AttachmentCache.Entry(
+                accountID: account.id, messageID: local.id, index: index,
+                filename: attachment.filename, mimeType: attachment.mimeType
+            )
+            AttachmentCache.save(attachment.data, as: entry)
         }
     }
 

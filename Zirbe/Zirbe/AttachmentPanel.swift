@@ -9,10 +9,6 @@ import KlartextUI
 enum AttachmentText {
     static let programs = "Zirbe doesn't open programs."
     static let desktopOnly = "Opens only in Zirbe for desktop."
-
-    static func lines(_ attachment: MessageAttachment, _ verdict: AttachmentVerdict) -> [String] {
-        [verdict.text] + (Attachments.hiddenType(attachment.judgedName).map { [$0] } ?? [])
-    }
 }
 
 extension AttachmentGroup {
@@ -56,7 +52,7 @@ struct AttachmentPanel: View {
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, request.verdict.group.markColor)
                     }
-                    ForEach(AttachmentText.lines(request.attachment, request.verdict), id: \.self) { line in
+                    ForEach(request.attachment.warning(request.verdict), id: \.self) { line in
                         Text(verbatim: line)
                             .foregroundStyle(.red)
                             .accessibilityLabel("Warning: \(line)")
@@ -100,7 +96,7 @@ struct AttachmentPageSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if let hidden = Attachments.hiddenType(page.attachment.judgedName) {
+                if let hidden = Attachments.hiddenType(page.attachment.filename) {
                     Text(verbatim: hidden)
                         .font(.footnote)
                         .foregroundStyle(.orange)

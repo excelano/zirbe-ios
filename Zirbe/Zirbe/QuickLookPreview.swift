@@ -17,7 +17,7 @@ struct QuickLookItem: Identifiable {
     init(url: URL, attachment: MessageAttachment, risky verdict: AttachmentVerdict? = nil) {
         self.url = url
         title = Attachments.shownName(attachment.filename)
-        warning = verdict.map { AttachmentText.lines(attachment, $0) }
+        warning = verdict.map(attachment.warning)
     }
 }
 
@@ -80,6 +80,7 @@ private final class GuardedPreviewController: UIViewController {
     private let preview: QLPreviewController
     private let item: QuickLookItem
     private let warning: [String]
+    private var askedInDemo = false
 
     init(preview: QLPreviewController, item: QuickLookItem, warning: [String]) {
         self.preview = preview
@@ -109,6 +110,25 @@ private final class GuardedPreviewController: UIViewController {
         let save = UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(askToSave(_:)))
         save.accessibilityLabel = "Save to Files"
         navigationItem.rightBarButtonItems = [share, save]
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        func withoutDrags(_ view: UIView) {
+            for case let drag as UIDragInteraction in view.interactions {
+                drag.isEnabled = false
+            }
+            view.subviews.forEach(withoutDrags)
+        }
+        withoutDrags(preview.view)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if DemoMode.asksToShareAttachment, !askedInDemo, let share = navigationItem.rightBarButtonItems?.first {
+            askedInDemo = true
+            askToShare(share)
+        }
     }
 
     @objc private func askToShare(_ sender: UIBarButtonItem) {

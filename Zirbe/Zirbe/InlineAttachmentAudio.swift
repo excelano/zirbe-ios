@@ -131,8 +131,8 @@ struct InlineAttachmentAudio: View {
         } else {
             TranscribedAttachment(
                 model: model,
-                messageID: message.id,
-                attachment: attachment,
+                message: message,
+                index: index,
                 isOwn: isOwn,
                 transcript: transcript,
                 transcribes: transcribes,
@@ -196,7 +196,7 @@ struct InlineAttachmentAudio: View {
         guard !isLoading else { return }
         isLoading = true
         Task {
-            let data = await model.cachedAttachmentData(messageID: message.id, attachment: attachment)
+            let data = await model.cachedAttachmentData(message: message, index: index)
             guard let data else { isLoading = false; failed = true; return }
             let judged = await verdicts.judged(data, account: model.account.id, message: message, index: index)
             isLoading = false

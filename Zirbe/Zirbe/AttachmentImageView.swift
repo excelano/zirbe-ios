@@ -75,7 +75,7 @@ struct InlineAttachmentImage: View {
     /// missing or undecodable image drops to the chip fallback.
     private func load() async {
         guard thumbnail == nil, !failed else { return }
-        guard let data = await model.cachedAttachmentData(messageID: message.id, attachment: attachment) else {
+        guard let data = await model.cachedAttachmentData(message: message, index: index) else {
             failed = true
             return
         }
@@ -97,12 +97,13 @@ struct InlineAttachmentImage: View {
 
     private func openFull() {
         let attachment = attachment
-        let messageID = message.id
+        let message = message
+        let entry = AttachmentCache.Entry(accountID: model.account.id, message: message, index: index)
         Task {
-            guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment),
+            guard let data = await model.cachedAttachmentData(message: message, index: index),
                   await isOrdinary(data),
                   let url = await Task.detached(priority: .userInitiated, operation: {
-                      AttachmentCache.save(data, messageID: messageID, filename: attachment.filename, mimeType: attachment.mimeType)
+                      AttachmentCache.save(data, as: entry)
                   }).value else { return }
             preview = QuickLookItem(url: url, attachment: attachment)
         }

@@ -6,8 +6,8 @@ import ZirbeCore
 
 struct TranscribedAttachment<Media: View>: View {
     let model: InboxModel
-    let messageID: String
-    let attachment: MessageAttachment
+    let message: Message
+    let index: Int
     let isOwn: Bool
     let transcript: String?
     let transcribes: Bool
@@ -33,7 +33,7 @@ struct TranscribedAttachment<Media: View>: View {
         .task {
             guard transcribes, transcript == nil else { return }
             isTranscribing = true
-            heard = await TranscriptionQueue.transcribe(attachment, of: messageID, in: model)
+            heard = await TranscriptionQueue.transcribe(message, index: index, in: model)
             isTranscribing = false
         }
     }

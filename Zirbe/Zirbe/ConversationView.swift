@@ -2120,7 +2120,7 @@ struct AttachmentChip: View {
         }
         .buttonStyle(.plain)
         .disabled(isLoading || desktopOnly || (attachment.partID.isEmpty && group != .program))
-        .accessibilityHint(Text(verbatim: AttachmentText.lines(attachment, verdict).joined(separator: " ")))
+        .accessibilityHint(Text(verbatim: attachment.warning(verdict).joined(separator: " ")))
         .quickLook($preview)
         .sheet(item: $panel) { request in
             AttachmentPanel(request: request)
@@ -2156,8 +2156,9 @@ struct AttachmentChip: View {
                 }.value
                 openPage?(AttachmentPageRequest(messageID: message.id, index: index, attachment: attachment, html: html))
             case .risky, .ordinary:
+                let entry = AttachmentCache.Entry(accountID: model.account.id, message: message, index: index)
                 guard let url = await Task.detached(priority: .userInitiated, operation: {
-                    AttachmentCache.save(data, messageID: message.id, filename: attachment.filename, mimeType: attachment.mimeType)
+                    AttachmentCache.save(data, as: entry)
                 }).value else { return }
                 preview = QuickLookItem(url: url, attachment: attachment, risky: judged.group == .risky ? judged : nil)
             }

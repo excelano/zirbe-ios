@@ -26,16 +26,37 @@ public enum AttachmentCache {
         Attachments.diskName(judgedName(filename: filename, mimeType: mimeType))
     }
 
-    private static func fileURL(messageID: String, filename: String, mimeType: String) throws -> URL {
-        let key = Data("\(messageID)\n\(filename)".utf8)
+    public struct Entry: Sendable {
+        public let accountID: String
+        public let messageID: String
+        public let index: Int
+        public let filename: String
+        public let mimeType: String
+
+        public init(accountID: String, messageID: String, index: Int, filename: String, mimeType: String) {
+            self.accountID = accountID
+            self.messageID = messageID
+            self.index = index
+            self.filename = filename
+            self.mimeType = mimeType
+        }
+
+        public init(accountID: String, message: Message, index: Int) {
+            let attachment = message.attachments[index]
+            self.init(accountID: accountID, messageID: message.id, index: index, filename: attachment.filename, mimeType: attachment.mimeType)
+        }
+    }
+
+    private static func fileURL(_ entry: Entry) throws -> URL {
+        let key = Data([entry.accountID, entry.messageID, String(entry.index), entry.filename].joined(separator: "\n").utf8)
         let folder = SHA256.hash(data: key).map { String(format: "%02x", $0) }.joined()
         return try directory()
             .appendingPathComponent(folder, isDirectory: true)
-            .appendingPathComponent(writtenName(filename: filename, mimeType: mimeType))
+            .appendingPathComponent(writtenName(filename: entry.filename, mimeType: entry.mimeType))
     }
 
-    public static func data(messageID: String, filename: String, mimeType: String) -> Data? {
-        guard let url = try? fileURL(messageID: messageID, filename: filename, mimeType: mimeType) else { return nil }
+    public static func data(_ entry: Entry) -> Data? {
+        guard let url = try? fileURL(entry) else { return nil }
         return try? Data(contentsOf: url)
     }
 
@@ -45,8 +66,8 @@ public enum AttachmentCache {
     }
 
     @discardableResult
-    public static func save(_ data: Data, messageID: String, filename: String, mimeType: String) -> URL? {
-        guard let url = try? fileURL(messageID: messageID, filename: filename, mimeType: mimeType) else { return nil }
+    public static func save(_ data: Data, as entry: Entry) -> URL? {
+        guard let url = try? fileURL(entry) else { return nil }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)

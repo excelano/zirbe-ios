@@ -901,8 +901,6 @@ public final class InboxModel {
     /// Fetch one attachment's decoded bytes, by message id and MIME part id, on
     /// demand when the user taps its chip. Returns nil if not connected, the
     /// message is unknown or purely local, or the fetch fails, with any error in
-    /// `errorMessage`. The bytes are not cached; they're pulled fresh each open and
-    /// the caller writes them to a temp file for the preview.
     public func attachmentData(messageID: String, partID: String) async -> Data? {
         guard let login else {
             errorMessage = "Connect an account first."
@@ -923,20 +921,20 @@ public final class InboxModel {
     /// nil for a purely local attachment that was never cached, or on a failed
     /// fetch; no error is surfaced, since an inline view that can't load falls
     /// back to a chip rather than interrupting the reader.
-    public func cachedAttachmentData(messageID: String, attachment: MessageAttachment) async -> Data? {
-        let filename = attachment.filename
-        let mimeType = attachment.mimeType
+    public func cachedAttachmentData(message: Message, index: Int) async -> Data? {
+        let entry = AttachmentCache.Entry(accountID: account.id, message: message, index: index)
         if let cached = await Task.detached(priority: .userInitiated, operation: {
-            AttachmentCache.data(messageID: messageID, filename: filename, mimeType: mimeType)
+            AttachmentCache.data(entry)
         }).value {
             return cached
         }
-        guard !attachment.partID.isEmpty, let login else { return nil }
-        guard let data = try? await sync.fetchAttachment(messageID: messageID, partID: attachment.partID, login: login) else {
+        let partID = message.attachments[index].partID
+        guard !partID.isEmpty, let login else { return nil }
+        guard let data = try? await sync.fetchAttachment(messageID: message.id, partID: partID, login: login) else {
             return nil
         }
         Task.detached(priority: .utility) {
-            AttachmentCache.save(data, messageID: messageID, filename: filename, mimeType: mimeType)
+            AttachmentCache.save(data, as: entry)
         }
         return data
     }

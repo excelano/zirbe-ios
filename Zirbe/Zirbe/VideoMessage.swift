@@ -153,8 +153,8 @@ struct InlineAttachmentVideo: View {
         } else {
             TranscribedAttachment(
                 model: model,
-                messageID: message.id,
-                attachment: attachment,
+                message: message,
+                index: index,
                 isOwn: isOwn,
                 transcript: transcript,
                 transcribes: transcribes,
@@ -204,16 +204,15 @@ struct InlineAttachmentVideo: View {
 
     private func load() async {
         guard poster == nil, !failed else { return }
-        let attachment = attachment
-        let messageID = message.id
-        guard let data = await model.cachedAttachmentData(messageID: messageID, attachment: attachment) else {
+        let entry = AttachmentCache.Entry(accountID: model.account.id, message: message, index: index)
+        guard let data = await model.cachedAttachmentData(message: message, index: index) else {
             failed = true
             return
         }
         let judged = await verdicts.judged(data, account: model.account.id, message: message, index: index)
         guard judged.group == .ordinary else { return }
         guard let url = await Task.detached(priority: .userInitiated, operation: {
-                  AttachmentCache.save(data, messageID: messageID, filename: attachment.filename, mimeType: attachment.mimeType)
+                  AttachmentCache.save(data, as: entry)
               }).value,
               let loaded = await VideoExport.poster(of: url) else {
             failed = true

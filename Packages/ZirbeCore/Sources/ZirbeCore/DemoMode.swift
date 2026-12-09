@@ -155,6 +155,14 @@ public enum DemoMode {
         #endif
     }
 
+    public static var asksToShareAttachment: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--demo-share-alert")
+        #else
+        return false
+        #endif
+    }
+
     public static var qrPage: (opens: Bool, remoteImage: String?) {
         #if DEBUG
         let prefix = "--demo-qr-page"
