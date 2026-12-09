@@ -23,6 +23,7 @@ the members, and each message is one bubble in time order.
 [CONVERSATIONS.md](https://github.com/excelano/zirbe-desktop/blob/main/CONVERSATIONS.md) defines how messages are grouped, when a
 private reply starts a conversation of its own, and how reactions travel.
 Starting a new conversation requires naming it, and that name is the subject.
+
 ## Attachments
 
 Zirbe sorts every attachment by what it is, and who sent it makes no
@@ -37,7 +38,6 @@ the desktop app. An ordinary file opens as any file does. A name that hides
 its type, such as `invoice.pdf.exe`, is judged by what the file is. The rules
 are in zirbe-desktop's
 [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md).
-
 
 ## Principles
 
