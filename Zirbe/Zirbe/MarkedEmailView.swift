@@ -173,6 +173,7 @@ struct TrackersLeftOut: View {
                 .italic()
                 .foregroundStyle(.secondary)
                 .onTapGesture { explaining = true }
+                .accessibilityAddTraits(.isButton)
                 .accessibilityHint(trackersExplained)
                 .popover(isPresented: $explaining) {
                     Text(trackersExplained)
