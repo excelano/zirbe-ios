@@ -144,12 +144,7 @@ nonisolated final class ImageHosts: Sendable {
     }
 
     func record(_ sources: [String]) {
-        let hosts = sources.compactMap(ImagePolicy.webHost).reduce(into: [String]()) { hosts, host in
-            if !hosts.contains(host) {
-                hosts.append(host)
-            }
-        }
-        guard !hosts.isEmpty else { return }
+        guard let hosts = ImagePolicy.webHosts(sources), !hosts.isEmpty else { return }
         images.withLock { images in
             if !images.contains(hosts) {
                 images.append(hosts)

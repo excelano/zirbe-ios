@@ -151,6 +151,13 @@ final class ImagesTests: XCTestCase {
         XCTAssertEqual(ImagesPressed.hide.allowed(.sender("a@b.example")), .show)
     }
 
+    func testAPictureWithASourceItCannotLoadHasNoWebHosts() {
+        XCTAssertEqual(ImagePolicy.webHosts(["cid:logo", "https://img.cdn.example/a.png", "http://IMG.cdn.example/b.png"]), ["img.cdn.example"])
+        XCTAssertNil(ImagePolicy.webHosts(["https://cdn.example/a.png", "ftp://cdn.example/b.png"]))
+        XCTAssertNil(ImagePolicy.webHosts(["https://cdn.example/a.png", "//cdn.example/b.png"]))
+        XCTAssertEqual(ImagePolicy.webHosts(["data:image/png;base64,AAAA"]), [])
+    }
+
     func testTheMenuOffersTheSenderItsDomainAndUpToThreeSites() {
         let policy = ImagePolicy(all: false, sites: ["mail.example"], recipient: recipient)
         let offers = ImageOffer.offers(

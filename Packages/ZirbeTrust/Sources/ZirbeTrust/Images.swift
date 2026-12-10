@@ -109,8 +109,19 @@ public struct ImagePolicy: Equatable, Sendable {
         if all {
             return .load
         }
-        let hosts = sources.filter { !Self.embedded($0) }.map(Self.webHost)
-        return !hosts.isEmpty && hosts.allSatisfy({ $0.map(loads) ?? false }) ? .load : .leave
+        guard let hosts = Self.webHosts(sources), !hosts.isEmpty else { return .leave }
+        return hosts.allSatisfy(loads) ? .load : .leave
+    }
+
+    public static func webHosts(_ sources: [String]) -> [String]? {
+        var hosts: [String] = []
+        for source in sources where !embedded(source) {
+            guard let host = webHost(source) else { return nil }
+            if !hosts.contains(host) {
+                hosts.append(host)
+            }
+        }
+        return hosts
     }
 
     public static func webHost(_ source: String) -> String? {
