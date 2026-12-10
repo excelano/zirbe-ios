@@ -14,7 +14,7 @@ struct ZirbeApp: App {
         // that woke the app from the lock screen (its thread is buffered until
         // RootView is up to route it).
         NewMailNotifier.shared.registerAsDelegate()
-        SettingsKeys.settleImages()
+        ImagesSetting.settle(in: .standard)
     }
 
     var body: some Scene {

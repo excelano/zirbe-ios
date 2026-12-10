@@ -8,14 +8,11 @@ import ZirbeCore
 import ZirbeTrust
 
 /// UserDefaults keys for the app's reading preferences, shared by the settings
-/// toggles here and the conversation view that honors them. The HTML pair default
-/// off: Zirbe shows the plain-text version with remote images blocked unless the
-/// user opts into the richer, less private behavior.
+/// here and the views that honor them.
 enum SettingsKeys {
     /// Open an HTML email in Web View automatically instead of the chat bubble.
     static let openHTMLInWebView = "settings.openHTMLInWebView"
-    static let images = "settings.images"
-    private static let loadRemoteImages = "settings.loadRemoteImages"
+    static let images = ImagesSetting.key
     static let linksAsAddresses = "settings.linksAsAddresses"
     /// Post a banner when a background check finds new mail. Defaults on; the
     /// notifier reads the same key and treats an unset value as on.
@@ -29,13 +26,6 @@ enum SettingsKeys {
     /// Defaults to 2; the inbox row reads the same key.
     static let previewLineCount = "settings.previewLineCount"
     static let showAllSenders = "settings.showAllSenders"
-
-    static func settleImages(in defaults: UserDefaults = .standard) {
-        let legacy = defaults.object(forKey: loadRemoteImages) as? Bool
-        let images = ImagesFrom.stored(defaults.string(forKey: Self.images), loadedRemoteImages: legacy)
-        defaults.set(images.rawValue, forKey: Self.images)
-        defaults.removeObject(forKey: loadRemoteImages)
-    }
 }
 
 struct SettingsView: View {

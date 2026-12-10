@@ -93,7 +93,7 @@ public struct ImagePolicy: Equatable, Sendable {
         all || hosts.contains(where: loads)
     }
 
-    public func verdict(attributes: [String: String], sources: [String]) -> ImageVerdict {
+    public func verdict(tag: String, attributes: [String: String], sources: [String]) -> ImageVerdict {
         let declared = declaredTracker(
             width: attributes["width"],
             height: attributes["height"],
@@ -102,6 +102,9 @@ public struct ImagePolicy: Equatable, Sendable {
         )
         if declared != nil || sources.contains(where: { tracker(url: $0, recipient: recipient) != nil }) {
             return .tracker
+        }
+        if TrustText.asciiLowercased(tag) == "image" {
+            return .leave
         }
         if all {
             return .load

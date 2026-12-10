@@ -1974,9 +1974,8 @@ private struct MessageBubble: View {
                 title: "Web View", systemImage: "safari", edge: .leading,
                 isLoading: loadingWithImages == false
             ) { openWebView(showImages: false) }
-            // When images already load by default the second button would just
-            // repeat the first, so it only appears in the privacy-default mode as
-            // the one-tap way to bring images in.
+            // When the message is known for images the second button would just
+            // repeat the first.
             if !imagesByDefault {
                 Divider().frame(height: 18)
                 WebControlButton(

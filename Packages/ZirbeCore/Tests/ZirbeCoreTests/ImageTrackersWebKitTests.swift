@@ -75,7 +75,7 @@ final class ImageTrackersWebKitTests: XCTestCase {
         let view = EmailHTMLView(
             content: EmailContent(html: html),
             images: { image in
-                switch policy.verdict(attributes: image.attributes, sources: image.sources) {
+                switch policy.verdict(tag: image.tag, attributes: image.attributes, sources: image.sources) {
                 case .load: .load
                 case .leave: .leave
                 case .tracker: .tracker

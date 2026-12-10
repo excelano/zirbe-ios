@@ -640,6 +640,43 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertTrue(try link().opensAtOnce)
     }
 
+    func testAMessageIsKnownForImagesOnlyOnceJudgedWithoutWarnings() async throws {
+        await set([invoice], work)
+        XCTAssertFalse(center.knownForImages(.knownSenders, messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id))
+        XCTAssertTrue(center.knownForImages(.always, messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id))
+        await judge([work])
+        XCTAssertFalse(center.knownForImages(.knownSenders, messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id))
+
+        try center.lists.lists.know("vendor.example")
+        await settle()
+        XCTAssertTrue(center.knownForImages(.knownSenders, messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id))
+        XCTAssertFalse(center.knownForImages(.never, messageID: "mid:<a@x>", in: invoiceThread(), accountID: work.id))
+        let policy = center.imagePolicy(.knownSenders, messageID: "mid:<a@x>", in: invoiceThread(), account: work, pressed: .neither)
+        XCTAssertEqual(policy, ImagePolicy(all: true, sites: [], recipient: Recipient(["me@example.com"])))
+        let hidden = center.imagePolicy(.always, messageID: "mid:<a@x>", in: invoiceThread(), account: work, pressed: .hide)
+        XCTAssertFalse(hidden.all)
+    }
+
+    func testImageOffersNameTheSenderOnlyWhenItsMessageIsUnwarnedAndNotTheUsers() async throws {
+        await set([invoice], work)
+        await judge([work])
+        let none = ImagePolicy(all: false, sites: [], recipient: Recipient([]))
+        let warned = center.imageOffers(messageID: "mid:<a@x>", in: invoiceThread(), account: work, policy: none, hosts: ["img.vendor.example"])
+        XCTAssertEqual(warned, [.site("vendor.example")])
+
+        try center.lists.lists.know("vendor.example")
+        await settle()
+        let offers = center.imageOffers(messageID: "mid:<a@x>", in: invoiceThread(), account: work, policy: none, hosts: [])
+        XCTAssertEqual(offers, [.sender("billing@vendor.example"), .sender("vendor.example")])
+
+        let mine = ZirbeCore.Thread(
+            id: "t1", subject: "Invoice",
+            messages: [Message(messageID: "<a@x>", subject: "Re: Invoice", from: Participant(address: "me@example.com"))],
+            participants: [], lastActivity: nil
+        )
+        XCTAssertEqual(center.imageOffers(messageID: "mid:<a@x>", in: mine, account: work, policy: none, hosts: []), [])
+    }
+
     func testALinkFromOutsideAMessageHasNoSender() {
         let source = center.linkSource(messageID: nil, in: invoiceThread(), accountID: work.id)
         XCTAssertNil(source.sender)

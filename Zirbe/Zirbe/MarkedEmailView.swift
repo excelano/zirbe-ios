@@ -94,15 +94,14 @@ struct MarkedEmailView: View {
         let policy = images
         let hosts = hosts
         return { image in
-            switch policy.verdict(attributes: image.attributes, sources: image.sources) {
-            case .load:
+            let verdict = policy.verdict(tag: image.tag, attributes: image.attributes, sources: image.sources)
+            if verdict != .tracker, image.tag != "image" {
                 hosts.record(image.sources)
-                return .load
-            case .leave:
-                hosts.record(image.sources)
-                return .leave
-            case .tracker:
-                return .tracker
+            }
+            return switch verdict {
+            case .load: .load
+            case .leave: .leave
+            case .tracker: .tracker
             }
         }
     }

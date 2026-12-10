@@ -110,23 +110,31 @@ final class ImagesTests: XCTestCase {
 
     func testATrackerIsLeftOutWhateverTheMessageAllows() {
         let all = ImagePolicy(all: true, sites: [], recipient: recipient)
-        XCTAssertEqual(all.verdict(attributes: ["width": "1", "height": "1"], sources: ["https://shop.example/a.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(attributes: ["style": "display:none"], sources: ["https://shop.example/a.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(attributes: ["hidden": ""], sources: ["https://shop.example/a.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(attributes: [:], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(attributes: [:], sources: ["https://shop.example/a.png", "https://shop.example/o?u=sam@mail.example"]), .tracker)
-        XCTAssertEqual(all.verdict(attributes: [:], sources: ["https://shop.example/a.png"]), .load)
+        XCTAssertEqual(all.verdict(tag: "img", attributes: ["width": "1", "height": "1"], sources: ["https://shop.example/a.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", attributes: ["style": "display:none"], sources: ["https://shop.example/a.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", attributes: ["hidden": ""], sources: ["https://shop.example/a.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", attributes: [:], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", attributes: [:], sources: ["https://shop.example/a.png", "https://shop.example/o?u=sam@mail.example"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", attributes: [:], sources: ["https://shop.example/a.png"]), .load)
     }
 
     func testAnImageLoadsWithoutTheMessageOnlyWhenEverySourceIsOnAnImageSite() {
         let sites = ImagePolicy(all: false, sites: ["cdn.example"], recipient: recipient)
-        XCTAssertEqual(sites.verdict(attributes: [:], sources: ["https://img.cdn.example/a.png"]), .load)
-        XCTAssertEqual(sites.verdict(attributes: [:], sources: ["cid:logo", "https://cdn.example/a.png"]), .load)
-        XCTAssertEqual(sites.verdict(attributes: [:], sources: ["https://cdn.example/a.png", "https://other.example/b.png"]), .leave)
-        XCTAssertEqual(sites.verdict(attributes: [:], sources: ["https://other.example/b.png"]), .leave)
-        XCTAssertEqual(sites.verdict(attributes: [:], sources: ["//cdn.example/a.png"]), .leave)
+        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["https://img.cdn.example/a.png"]), .load)
+        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["cid:logo", "https://cdn.example/a.png"]), .load)
+        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["https://cdn.example/a.png", "https://other.example/b.png"]), .leave)
+        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["https://other.example/b.png"]), .leave)
+        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["//cdn.example/a.png"]), .leave)
         let none = ImagePolicy(all: false, sites: [], recipient: recipient)
-        XCTAssertEqual(none.verdict(attributes: [:], sources: ["https://cdn.example/a.png"]), .leave)
+        XCTAssertEqual(none.verdict(tag: "img", attributes: [:], sources: ["https://cdn.example/a.png"]), .leave)
+    }
+
+    func testAnSVGImageIsNeverFetchedButItsTrackersAreCounted() {
+        let all = ImagePolicy(all: true, sites: ["shop.example"], recipient: recipient)
+        XCTAssertEqual(all.verdict(tag: "image", attributes: [:], sources: ["https://shop.example/a.png"]), .leave)
+        XCTAssertEqual(all.verdict(tag: "image", attributes: ["width": "1"], sources: ["https://shop.example/a.png"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "image", attributes: [:], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "picture", attributes: [:], sources: ["https://shop.example/a.png"]), .load)
     }
 
     func testHideImagesShowsWhenAnyImageOfThePageIsAllowed() {
