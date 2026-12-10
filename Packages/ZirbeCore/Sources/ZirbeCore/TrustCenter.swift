@@ -141,13 +141,9 @@ public final class TrustCenter {
         guard let messageID else {
             return LinkSource(marks: marks(sites: trust.sites(for: nil), claimed: nil), origin: .outside, sender: nil)
         }
-        let context = thread?.context.flatMap { $0.id == messageID ? $0 : nil }
-        guard let thread, let message = context ?? thread.messages.first(where: { $0.id == messageID }) else {
+        guard let (message, warnings) = judged(messageID: messageID, in: thread, accountID: accountID) else {
             return LinkSource(marks: marks(sites: trust.sites(for: nil), claimed: nil), origin: .message(warnings: nil), sender: nil)
         }
-        let warnings = context == nil
-            ? warnings(messageID: messageID, accountID: accountID)
-            : postWarnings(threadID: thread.id, accountID: accountID)
         let vouching = message.from.flatMap { from in
             warnings.map { TrustMessage(from: TrustPerson(address: from.address), warnings: $0) }
         }
@@ -156,6 +152,57 @@ public final class TrustCenter {
             origin: .message(warnings: warnings),
             sender: message.from?.address
         )
+    }
+
+    public func imagePolicy(
+        _ images: ImagesFrom,
+        messageID: String,
+        in thread: Thread?,
+        account: Account,
+        pressed: ImagesPressed
+    ) -> ImagePolicy {
+        let judged = judged(messageID: messageID, in: thread, accountID: account.id)
+        return ImagePolicy(
+            images,
+            lists: lists.lists,
+            trust: trust,
+            sender: judged?.message.from?.address,
+            warnings: judged?.warnings,
+            recipient: account.recipient,
+            pressed: pressed
+        )
+    }
+
+    public func knownForImages(_ images: ImagesFrom, messageID: String, in thread: Thread?, accountID: String) -> Bool {
+        let judged = judged(messageID: messageID, in: thread, accountID: accountID)
+        return ZirbeTrust.knownForImages(images, lists: lists.lists, trust: trust, sender: judged?.message.from?.address, warnings: judged?.warnings)
+    }
+
+    public func imageOffers(
+        messageID: String,
+        in thread: Thread?,
+        account: Account,
+        policy: ImagePolicy,
+        hosts: [String]
+    ) -> [ImageOffer] {
+        let judged = judged(messageID: messageID, in: thread, accountID: account.id)
+        let sender = judged?.message.from?.address
+        return ImageOffer.offers(
+            lists: lists.lists,
+            policy: policy,
+            sender: sender.flatMap { account.owns($0) ? nil : $0 },
+            warnings: judged?.warnings,
+            hosts: hosts
+        )
+    }
+
+    private func judged(messageID: String, in thread: Thread?, accountID: String) -> (message: Message, warnings: [SenderWarning]?)? {
+        let context = thread?.context.flatMap { $0.id == messageID ? $0 : nil }
+        guard let thread, let message = context ?? thread.messages.first(where: { $0.id == messageID }) else { return nil }
+        let warnings = context == nil
+            ? warnings(messageID: messageID, accountID: accountID)
+            : postWarnings(threadID: thread.id, accountID: accountID)
+        return (message, warnings)
     }
 
     private func marks(sites: Sites, claimed: String?) -> LinkMarks {

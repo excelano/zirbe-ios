@@ -6,7 +6,7 @@ import Observation
 import ZirbeTrust
 
 public enum TrustListKind: Sendable {
-    case knownSenders, favorites, approvedSites
+    case knownSenders, favorites, approvedSites, imageSenders, imageSites
 }
 
 public enum AddOutcome: Equatable, Sendable {
@@ -21,7 +21,7 @@ public enum AddOutcome: Equatable, Sendable {
         case .refused(let broad): broad.reason
         case .listed: "Already in the list."
         case .unreadable:
-            list == .approvedSites ? "Enter a site, such as example.com." : "Enter an address or a domain, with no spaces."
+            list == .approvedSites || list == .imageSites ? "Enter a site, such as example.com." : "Enter an address or a domain, with no spaces."
         }
     }
 }
@@ -32,6 +32,8 @@ extension TrustLists {
         case .knownSenders: isKnownEntry(entry)
         case .favorites: isFavoriteEntry(entry)
         case .approvedSites: isApprovedEntry(entry)
+        case .imageSenders: isImageSenderEntry(entry)
+        case .imageSites: isImageSiteEntry(entry)
         }
     }
 
@@ -40,6 +42,8 @@ extension TrustLists {
         case .knownSenders: try know(entry)
         case .favorites: try favor(entry)
         case .approvedSites: try approve(entry)
+        case .imageSenders: try allowImages(from: entry)
+        case .imageSites: try allowImages(fromSite: entry)
         }
     }
 }
@@ -50,6 +54,8 @@ public final class TrustListsStore {
     public nonisolated static let listsKey = "settings.trustLists"
     public nonisolated static let unreadableKey = "settings.trustLists.unreadable"
     public nonisolated static let favoritesKey = "settings.notifyFavorites"
+    public nonisolated static let imageSendersKey = "settings.trustedImageSenders"
+    public nonisolated static let imageSitesKey = "settings.imageSites"
 
     public var lists: TrustLists {
         didSet { save(from: oldValue) }
@@ -67,7 +73,11 @@ public final class TrustListsStore {
     }
 
     public nonisolated static func saved(in defaults: UserDefaults) -> TrustLists {
-        var lists = TrustLists(favorites: SenderList.entries(defaults.string(forKey: favoritesKey) ?? ""))
+        var lists = TrustLists(
+            favorites: SenderList.entries(defaults.string(forKey: favoritesKey) ?? ""),
+            imageSenders: SenderList.entries(defaults.string(forKey: imageSendersKey) ?? ""),
+            imageSites: SenderList.entries(defaults.string(forKey: imageSitesKey) ?? "")
+        )
         if let saved = defaults.object(forKey: listsKey).flatMap(decode) {
             lists.knownSenders = saved.knownSenders
             lists.approvedSites = saved.approvedSites
@@ -86,10 +96,24 @@ public final class TrustListsStore {
         return lists.contains(entry, in: list) ? .added : .unreadable
     }
 
+    public func allow(_ offer: ImageOffer) -> Bool {
+        let outcome = switch offer {
+        case .sender(let entry): add(entry, to: .imageSenders)
+        case .site(let site): add(site, to: .imageSites)
+        }
+        return outcome == .added || outcome == .listed
+    }
+
     private func save(from old: TrustLists) {
-        let favorites = Data(lists.favorites.joined(separator: "\n").utf8)
-        if favorites != Data(old.favorites.joined(separator: "\n").utf8) {
-            defaults.set(String(decoding: favorites, as: UTF8.self), forKey: Self.favoritesKey)
+        for (key, entries, before) in [
+            (Self.favoritesKey, lists.favorites, old.favorites),
+            (Self.imageSendersKey, lists.imageSenders, old.imageSenders),
+            (Self.imageSitesKey, lists.imageSites, old.imageSites),
+        ] {
+            let stored = Data(entries.joined(separator: "\n").utf8)
+            if stored != Data(before.joined(separator: "\n").utf8) {
+                defaults.set(String(decoding: stored, as: UTF8.self), forKey: key)
+            }
         }
         if let saved = Self.encode(Saved(lists)), saved != Self.encode(Saved(old)) {
             defaults.set(String(decoding: saved, as: UTF8.self), forKey: Self.listsKey)

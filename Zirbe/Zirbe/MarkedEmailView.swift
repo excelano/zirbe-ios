@@ -2,6 +2,7 @@
 // Built with AI assistance (Claude, Anthropic)
 
 import SwiftUI
+import Synchronization
 import ZirbeCore
 import ZirbeTrust
 import KlartextUI
@@ -10,15 +11,18 @@ struct MarkedEmailView: View {
     let messageID: String
     let email: WebViewBody
     let marks: LinkMarks
-    let showImages: Bool
+    let images: ImagePolicy
     let onLink: (EmailLink) -> Void
     let onRefused: () -> Void
     let onPageCodes: ([String]) -> Void
+    let onImages: (SeenImages) -> Void
 
     @State private var page: String?
     @State private var codes: [ImageCodes]?
     @State private var loaded: EmailPage?
     @State private var loads = 0
+    @State private var hosts = ImageHosts()
+    @State private var seenHosts: [String] = []
 
     private struct PageRead: Equatable {
         let active: Bool
@@ -36,7 +40,9 @@ struct MarkedEmailView: View {
                             EmailPart(mimeType: $0.mimeType, contentID: $0.contentID, disposition: .inline, data: $0.data)
                         }
                     ),
-                    allowRemoteContent: showImages,
+                    images: decide,
+                    loadsAll: images.all,
+                    blockRules: trackerBlockRules(images.recipient),
                     identity: messageID,
                     allowsTextSelection: false,
                     onLink: onLink,
@@ -44,7 +50,11 @@ struct MarkedEmailView: View {
                         loaded = page
                         loads += 1
                     },
-                    onText: onRefused
+                    onText: onRefused,
+                    onTrackers: { count in
+                        seenHosts = hosts.seen
+                        onImages(SeenImages(hosts: seenHosts, trackers: count))
+                    }
                 )
             } else {
                 ProgressView()
@@ -59,13 +69,13 @@ struct MarkedEmailView: View {
                 await show(found)
             }
         }
-        .task(id: PageRead(active: showImages && codes != nil, load: loads)) {
+        .task(id: PageRead(active: allowing && codes != nil, load: loads)) {
             await readPageCodes()
         }
     }
 
     private func readPageCodes() async {
-        guard showImages, let codes else {
+        guard allowing, let codes else {
             onPageCodes([])
             return
         }
@@ -74,6 +84,27 @@ struct MarkedEmailView: View {
         guard !Task.isCancelled else { return }
         let chipped = codes.flatMap(\.links)
         onPageCodes(links.filter { !chipped.contains($0) })
+    }
+
+    private var allowing: Bool {
+        images.allows(seenHosts)
+    }
+
+    private var decide: @Sendable (ImageElement) -> ImageDecision {
+        let policy = images
+        let hosts = hosts
+        return { image in
+            switch policy.verdict(attributes: image.attributes, sources: image.sources) {
+            case .load:
+                hosts.record(image.sources)
+                return .load
+            case .leave:
+                hosts.record(image.sources)
+                return .leave
+            case .tracker:
+                return .tracker
+            }
+        }
     }
 
     @discardableResult
@@ -90,5 +121,69 @@ struct MarkedEmailView: View {
             onRefused()
             return false
         }
+    }
+}
+
+struct SeenImages: Equatable {
+    var hosts: [String] = []
+    var trackers = 0
+}
+
+nonisolated final class ImageHosts: Sendable {
+    private let hosts = Mutex<[String]>([])
+
+    var seen: [String] {
+        hosts.withLock { $0 }
+    }
+
+    func record(_ sources: [String]) {
+        hosts.withLock { hosts in
+            for host in sources.compactMap(ImagePolicy.webHost) where !hosts.contains(host) {
+                hosts.append(host)
+            }
+        }
+    }
+}
+
+struct TrackersLeftOut: View {
+    let count: Int
+
+    @State private var explaining = false
+
+    var body: some View {
+        if let text = trackersText(count) {
+            Text(text)
+                .font(.caption)
+                .italic()
+                .foregroundStyle(.secondary)
+                .onTapGesture { explaining = true }
+                .accessibilityHint(trackersExplained)
+                .popover(isPresented: $explaining) {
+                    Text(trackersExplained)
+                        .font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 260)
+                        .padding()
+                        .presentationCompactAdaptation(.popover)
+                }
+        }
+    }
+}
+
+struct ImageOffersMenu: View {
+    let offers: [ImageOffer]
+    let onChoose: (ImageOffer) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(offers, id: \.self) { offer in
+                Button(offer.label) { onChoose(offer) }
+            }
+        } label: {
+            Label("Always", systemImage: "eye.circle")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityLabel("Always Show Images")
     }
 }

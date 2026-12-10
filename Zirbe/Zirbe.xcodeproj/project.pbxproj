@@ -380,7 +380,7 @@
 			repositoryURL = "https://github.com/excelano/klartext";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.11.0;
+				minimumVersion = 1.12.0;
 			};
 		};
 		6BD51CF92FD7C5660091C368 /* XCRemoteSwiftPackageReference "swift-nio-imap" */ = {

@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 import ZirbeCore
+import ZirbeTrust
 
 /// UserDefaults keys for the app's reading preferences, shared by the settings
 /// toggles here and the conversation view that honors them. The HTML pair default
@@ -13,11 +14,8 @@ import ZirbeCore
 enum SettingsKeys {
     /// Open an HTML email in Web View automatically instead of the chat bubble.
     static let openHTMLInWebView = "settings.openHTMLInWebView"
-    /// Load remote images in Web View by default rather than blocking them.
-    static let loadRemoteImages = "settings.loadRemoteImages"
-    /// The senders and domains whose remote images load without asking, one per
-    /// line (see `SenderList`).
-    static let trustedImageSenders = "settings.trustedImageSenders"
+    static let images = "settings.images"
+    private static let loadRemoteImages = "settings.loadRemoteImages"
     static let linksAsAddresses = "settings.linksAsAddresses"
     /// Post a banner when a background check finds new mail. Defaults on; the
     /// notifier reads the same key and treats an unset value as on.
@@ -31,6 +29,13 @@ enum SettingsKeys {
     /// Defaults to 2; the inbox row reads the same key.
     static let previewLineCount = "settings.previewLineCount"
     static let showAllSenders = "settings.showAllSenders"
+
+    static func settleImages(in defaults: UserDefaults = .standard) {
+        let legacy = defaults.object(forKey: loadRemoteImages) as? Bool
+        let images = ImagesFrom.stored(defaults.string(forKey: Self.images), loadedRemoteImages: legacy)
+        defaults.set(images.rawValue, forKey: Self.images)
+        defaults.removeObject(forKey: loadRemoteImages)
+    }
 }
 
 struct SettingsView: View {
@@ -43,8 +48,7 @@ struct SettingsView: View {
     /// effect and we point the user to the system Settings instead.
     @State private var notificationsDenied = false
     @AppStorage(SettingsKeys.openHTMLInWebView) private var openHTMLInWebView = false
-    @AppStorage(SettingsKeys.loadRemoteImages) private var loadRemoteImages = false
-    @AppStorage(SettingsKeys.trustedImageSenders) private var trustedImageSenders = ""
+    @AppStorage(SettingsKeys.images) private var images = ImagesFrom.knownSenders
     @AppStorage(SettingsKeys.linksAsAddresses) private var linksAsAddresses = false
     @AppStorage(SettingsKeys.newMailNotifications) private var newMailNotifications = true
     @State private var path: [SettingsPage] = DemoMode.opensPeopleAndSites ? [.peopleAndSites] : []
@@ -136,23 +140,14 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Open HTML email in Web View", isOn: $openHTMLInWebView)
-                    Toggle("Load remote images", isOn: $loadRemoteImages)
-                    Toggle("Show links as their addresses", isOn: $linksAsAddresses)
-                    if !loadRemoteImages {
-                        ForEach(SenderList.entries(trustedImageSenders), id: \.self) { entry in
-                            Label(entry, systemImage: "eye")
-                        }
-                        .onDelete { offsets in
-                            let entries = SenderList.entries(trustedImageSenders)
-                            for index in offsets {
-                                trustedImageSenders = SenderList.removing(entries[index], from: trustedImageSenders)
-                            }
-                        }
+                    Picker("Images", selection: $images) {
+                        ForEach(ImagesFrom.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
+                    Toggle("Show links as their addresses", isOn: $linksAsAddresses)
                 } header: {
                     Text("HTML Email")
                 } footer: {
-                    Text("Zirbe shows the plain-text version as a chat bubble by default. Web View renders the full HTML message. Loading remote images can let a sender know you opened the message and roughly where you are, so it stays off unless you turn it on. Show links as their addresses writes each link in an email as the site and path it goes to, in place of the sender's words. Always Show Images in the Web View lets one sender, or everyone at their domain, load pictures without asking; swipe one here to take it back.")
+                    Text("Zirbe shows the plain-text version as a chat bubble by default. Web View renders the full HTML message. Loading remote images can let a sender know you opened the message and roughly where you are, so by default they load only from known senders, image senders and image sites, which People and Sites lists. Show links as their addresses writes each link in an email as the site and path it goes to, in place of the sender's words.")
                 }
 
                 #if DEBUG

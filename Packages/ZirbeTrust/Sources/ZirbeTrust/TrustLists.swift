@@ -24,6 +24,8 @@ public struct TrustLists: Codable, Equatable, Sendable {
     public var knownSenders: [KnownSender]
     public var favorites: [String]
     public var approvedSites: [String]
+    public var imageSenders: [String]
+    public var imageSites: [String]
 
     private enum CodingKeys: String, CodingKey {
         case knownSenders = "known_senders"
@@ -31,10 +33,18 @@ public struct TrustLists: Codable, Equatable, Sendable {
         case approvedSites = "approved_sites"
     }
 
-    public init(knownSenders: [KnownSender] = [], favorites: [String] = [], approvedSites: [String] = []) {
+    public init(
+        knownSenders: [KnownSender] = [],
+        favorites: [String] = [],
+        approvedSites: [String] = [],
+        imageSenders: [String] = [],
+        imageSites: [String] = []
+    ) {
         self.knownSenders = knownSenders
         self.favorites = favorites
         self.approvedSites = approvedSites
+        self.imageSenders = imageSenders
+        self.imageSites = imageSites
     }
 
     public init(from decoder: any Decoder) throws {
@@ -42,12 +52,16 @@ public struct TrustLists: Codable, Equatable, Sendable {
         knownSenders = try values.decodeIfPresent([KnownSender].self, forKey: .knownSenders) ?? []
         favorites = try values.decodeIfPresent([String].self, forKey: .favorites) ?? []
         approvedSites = try values.decodeIfPresent([String].self, forKey: .approvedSites) ?? []
+        imageSenders = []
+        imageSites = []
     }
 
     public static func == (left: TrustLists, right: TrustLists) -> Bool {
         left.knownSenders == right.knownSenders
             && left.favorites.elementsEqual(right.favorites, by: Hosts.same)
             && left.approvedSites.elementsEqual(right.approvedSites, by: Hosts.same)
+            && left.imageSenders.elementsEqual(right.imageSenders, by: Hosts.same)
+            && left.imageSites.elementsEqual(right.imageSites, by: Hosts.same)
     }
 
     public var knownEntries: [String] {
@@ -144,6 +158,55 @@ public struct TrustLists: Codable, Equatable, Sendable {
     public mutating func disapprove(_ site: String) {
         let site = TrustText.lowercased(TrustText.trimmed(site))
         approvedSites.removeAll { Hosts.same($0, site) }
+    }
+
+    public mutating func allowImages(from entry: String) throws(Broad) {
+        guard let entry = Self.readable(entry) else { return }
+        if let broad = Broad.sender(entry) {
+            throw broad
+        }
+        Self.add(&imageSenders, entry)
+    }
+
+    public mutating func stopImages(from entry: String) {
+        let stored = Self.storedForm(imageSenders, entry)
+        imageSenders.removeAll { Hosts.same($0, stored) }
+    }
+
+    public func isImageSenderEntry(_ entry: String) -> Bool {
+        let entry = Self.normalized(entry)
+        return imageSenders.contains { Hosts.same($0, entry) }
+    }
+
+    public func isImageSender(_ sender: String) -> Bool {
+        SenderEntries(Self.narrow(imageSenders)).match(sender)
+    }
+
+    public mutating func allowImages(fromSite text: String) throws(Broad) {
+        guard let host = Self.siteHost(text) else { return }
+        switch Broad.approvableSite(host) {
+        case .failure(let broad):
+            throw broad
+        case .success(let site):
+            if !imageSites.contains(where: { Hosts.same($0, site) }) {
+                imageSites.append(site)
+                imageSites.sort(by: TrustText.precedes)
+            }
+        }
+    }
+
+    public func isImageSiteEntry(_ text: String) -> Bool {
+        guard let host = Self.siteHost(text), case .success(let site) = Broad.approvableSite(host) else { return false }
+        return imageSites.contains { Hosts.same($0, site) }
+    }
+
+    public mutating func stopImages(fromSite site: String) {
+        let site = TrustText.lowercased(TrustText.trimmed(site))
+        imageSites.removeAll { Hosts.same($0, site) }
+    }
+
+    public static func siteListed(_ entries: [String], _ host: String) -> Bool {
+        entries.contains { Broad.site($0) == nil && Broad.siteMatches(entry: $0, host: host) }
     }
 
     private static func narrow(_ entries: [String]) -> [String] {

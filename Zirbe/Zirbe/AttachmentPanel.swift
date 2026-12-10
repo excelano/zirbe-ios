@@ -86,15 +86,22 @@ extension EnvironmentValues {
 struct AttachmentPageSheet: View {
     let page: AttachmentPageRequest
     let marks: LinkMarks
+    let images: (ImagesPressed) -> ImagePolicy
+    let offers: (ImagePolicy, [String]) -> [ImageOffer]
+    let allow: (ImageOffer) -> Bool
     let linkRequest: (_ href: String, _ text: String) -> LinkPanelRequest?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var showImages = false
+    @State private var pressed = ImagesPressed.neither
+    @State private var seen = SeenImages()
     @State private var pendingLink: LinkPanelRequest?
     @State private var refused = false
 
     var body: some View {
-        NavigationStack {
+        let policy = images(pressed)
+        let allowing = policy.allows(seen.hosts)
+        let offered = offers(policy, seen.hosts)
+        return NavigationStack {
             VStack(spacing: 0) {
                 if let hidden = Attachments.hiddenType(page.attachment.filename) {
                     Text(verbatim: hidden)
@@ -105,14 +112,22 @@ struct AttachmentPageSheet: View {
                         .padding(.vertical, 8)
                     Divider()
                 }
+                if seen.trackers > 0 {
+                    TrackersLeftOut(count: seen.trackers)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                        .padding(.vertical, 8)
+                    Divider()
+                }
                 MarkedEmailView(
                     messageID: "\(page.messageID) attachment \(page.index)",
                     email: WebViewBody(html: page.html),
                     marks: marks,
-                    showImages: showImages,
+                    images: policy,
                     onLink: { link in pendingLink = linkRequest(link.url.absoluteString, link.text) },
                     onRefused: { refused = true },
-                    onPageCodes: { _ in }
+                    onPageCodes: { _ in },
+                    onImages: { if seen != $0 { seen = $0 } }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -123,10 +138,19 @@ struct AttachmentPageSheet: View {
                     Button("Done") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(showImages ? "Hide Images" : "Show Images", systemImage: showImages ? "eye.slash" : "eye") {
-                        showImages.toggle()
+                    Button(allowing ? "Hide Images" : "Show Images", systemImage: allowing ? "eye.slash" : "eye") {
+                        pressed = ImagesPressed.toggled(policy, hosts: seen.hosts)
                     }
                     .labelStyle(.titleAndIcon)
+                }
+                if !offered.isEmpty {
+                    ToolbarItem(placement: .bottomBar) {
+                        ImageOffersMenu(offers: offered) { offer in
+                            if allow(offer) {
+                                pressed = pressed.allowed(offer)
+                            }
+                        }
+                    }
                 }
             }
         }

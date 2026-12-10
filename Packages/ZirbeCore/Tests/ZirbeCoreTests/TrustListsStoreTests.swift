@@ -196,5 +196,35 @@ final class TrustListsStoreTests: XCTestCase {
         XCTAssertEqual(AddOutcome.unreadable.note(for: .approvedSites), "Enter a site, such as example.com.")
         XCTAssertEqual(AddOutcome.refused(.freeMail).note(for: .knownSenders), Broad.freeMail.reason)
         XCTAssertNil(AddOutcome.added.note(for: .knownSenders))
+        XCTAssertEqual(AddOutcome.unreadable.note(for: .imageSenders), "Enter an address or a domain, with no spaces.")
+        XCTAssertEqual(AddOutcome.unreadable.note(for: .imageSites), "Enter a site, such as example.com.")
+    }
+
+    func testImageSendersKeepTheirOldKeyAndImageSitesHaveTheirOwn() {
+        defaults.set("gmail.com\nshop.example", forKey: "settings.trustedImageSenders")
+
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertEqual(store.lists.imageSenders, ["gmail.com", "shop.example"])
+        XCTAssertEqual(store.add("news@other.example", to: .imageSenders), .added)
+        XCTAssertEqual(store.add("hotmail.com", to: .imageSenders), .refused(.freeMail))
+        XCTAssertEqual(store.add("https://img.Photos.example/a.png", to: .imageSites), .added)
+        XCTAssertEqual(store.add("cdn.photos.example", to: .imageSites), .listed)
+        XCTAssertEqual(store.add("docs.google.com", to: .imageSites), .refused(.sharedHost))
+        XCTAssertEqual(store.add("not a site", to: .imageSites), .unreadable)
+        XCTAssertEqual(defaults.string(forKey: "settings.trustedImageSenders"), "gmail.com\nnews@other.example\nshop.example")
+        XCTAssertEqual(defaults.string(forKey: "settings.imageSites"), "photos.example")
+        XCTAssertEqual(TrustListsStore(defaults: defaults).lists, store.lists)
+    }
+
+    func testAnOfferFromTheMenuIsAddedToItsList() {
+        let store = TrustListsStore(defaults: defaults)
+
+        XCTAssertTrue(store.allow(.sender("news@shop.example")))
+        XCTAssertTrue(store.allow(.sender("news@shop.example")))
+        XCTAssertTrue(store.allow(.site("photos.example")))
+        XCTAssertFalse(store.allow(.sender("gmail.com")))
+        XCTAssertEqual(store.lists.imageSenders, ["news@shop.example"])
+        XCTAssertEqual(store.lists.imageSites, ["photos.example"])
     }
 }

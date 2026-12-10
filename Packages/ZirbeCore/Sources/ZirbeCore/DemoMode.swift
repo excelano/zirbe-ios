@@ -198,7 +198,8 @@ public enum DemoMode {
     }
 
     /// With `--demo-people=<section>`, the People and Sites section to scroll
-    /// to: `known`, `favorites`, `sites` or `blocked`. Release always returns nil.
+    /// to: `known`, `favorites`, `sites`, `image-senders`, `image-sites` or
+    /// `blocked`. Release always returns nil.
     public static var peopleSection: String? {
         #if DEBUG
         let prefix = "--demo-people="
@@ -595,6 +596,10 @@ public enum DemoData {
         <a href="https://pay-portal.example/q"><img src="data:image/png;base64,\(buttonImageBase64)" width="96" height="28"></a>
         <p>Scan to pay for a pre-order:</p>
         <img src="data:image/png;base64,\(qrCodeBase64)" width="222" height="222">
+        <img src="https://img.lindenmoor.example/spring-beds.jpg" width="496" height="160" alt="Spring beds">
+        <img src="https://pixel.lindenmoor-offers.example/open.gif" width="1" height="1">
+        <img src="https://img.lindenmoor.example/seen.png" style="display:none">
+        <img src="https://img.lindenmoor.example/banner.png?to=\(account.emailAddress)" width="496" height="60">
         </div></body></html>
         """
 

@@ -141,23 +141,21 @@ struct ConversationView: View {
     /// When set, an HTML email opens straight in its Web View instead of the text
     /// bubble (the user opted out of the text-first default in Settings).
     @AppStorage(SettingsKeys.openHTMLInWebView) private var openHTMLInWebView = false
-    /// When set, the Web View loads remote images by default rather than blocking
-    /// them.
-    @AppStorage(SettingsKeys.trustedImageSenders) private var trustedImageSenders = ""
-    @AppStorage(SettingsKeys.loadRemoteImages) private var loadRemoteImages = false
+    @AppStorage(SettingsKeys.images) private var imagesFrom = ImagesFrom.knownSenders
     @AppStorage(SettingsKeys.linksAsAddresses) private var linksAsAddresses = false
     @State private var refusedPage = false
     @State private var openedDemoPage = false
 
     /// A message switched to its web view: which message, the fetched body (HTML
-    /// plus inline images), and whether remote images are shown. Replaces the chat
+    /// plus inline images), and the image button pressed. Replaces the chat
     /// tray while set. The message id keys the web view's identity so SwiftUI
     /// rebuilds it (a fresh `cid:` handler) when a different message opens, per
     /// EmailHTMLView's contract.
     private struct ActiveWeb {
         var messageID: String
         var body: WebViewBody
-        var showImages: Bool
+        var pressed: ImagesPressed = .neither
+        var seen = SeenImages()
         var pageCodes: [String] = []
     }
 
@@ -295,7 +293,17 @@ struct ConversationView: View {
             LinkPanel(request: request)
         }
         .sheet(item: $attachmentPage) { page in
-            AttachmentPageSheet(page: page, marks: marks(for: page.messageID)) { href, text in
+            AttachmentPageSheet(
+                page: page,
+                marks: marks(for: page.messageID),
+                images: { pressed in
+                    trust.imagePolicy(imagesFrom, messageID: page.messageID, in: thread, account: model.account, pressed: pressed)
+                },
+                offers: { policy, hosts in
+                    ImageOffer.offers(lists: trust.lists.lists, policy: policy, sender: nil, warnings: nil, hosts: hosts)
+                },
+                allow: { trust.lists.allow($0) }
+            ) { href, text in
                 linkRequest(href, text: text, inMessage: page.messageID)
             }
         }
@@ -427,11 +435,7 @@ struct ConversationView: View {
     private func prepareInitialWebView(_ thread: ZirbeCore.Thread) async {
         guard openHTMLInWebView, let latest = thread.latestHTMLMessage else { return }
         if let body = await model.htmlBody(for: latest.id) {
-            activeWeb = ActiveWeb(
-                messageID: latest.id,
-                body: body,
-                showImages: loadRemoteImages || SenderList.contains(trustedImageSenders, sender: latest.from?.address)
-            )
+            activeWeb = ActiveWeb(messageID: latest.id, body: body)
         }
     }
 
@@ -487,13 +491,13 @@ struct ConversationView: View {
             openedDemoPage = true
             Task {
                 if let body = await model.htmlBody(for: row.id) {
-                    activeWeb = ActiveWeb(messageID: row.id, body: body, showImages: false)
+                    activeWeb = ActiveWeb(messageID: row.id, body: body)
                 }
             }
         }
         if DemoMode.opensMarkedLinks, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
             openedDemoPage = true
-            activeWeb = ActiveWeb(messageID: row.id, body: WebViewBody(html: DemoData.markedLinksPage), showImages: false)
+            activeWeb = ActiveWeb(messageID: row.id, body: WebViewBody(html: DemoData.markedLinksPage))
         }
         let qrPage = DemoMode.qrPage
         if qrPage.opens, !openedDemoPage, let row = stack.first(where: { !$0.isOwn }) {
@@ -501,7 +505,7 @@ struct ConversationView: View {
             activeWeb = ActiveWeb(
                 messageID: row.id,
                 body: WebViewBody(html: DemoData.qrPage(remoteImage: qrPage.remoteImage)),
-                showImages: qrPage.remoteImage != nil
+                pressed: qrPage.remoteImage != nil ? .show : .neither
             )
         }
         #endif
@@ -577,8 +581,10 @@ struct ConversationView: View {
                                 onReact: { emoji in react(emoji, to: row.message, in: thread) },
                                 onUndoReaction: { row.message.messageID.map { reactions.undo($0) } },
                                 onReply: { beginReply(to: row.message) },
+                                imagesByDefault: row.message.hasHTML
+                                    && trust.knownForImages(imagesFrom, messageID: row.id, in: thread, accountID: model.account.id),
                                 onShowWeb: { body, showImages in
-                                    activeWeb = ActiveWeb(messageID: row.id, body: body, showImages: showImages)
+                                    activeWeb = ActiveWeb(messageID: row.id, body: body, pressed: showImages ? .show : .neither)
                                 },
                                 onForward: { forwardingMessage = row.message },
                                 onRetry: { await retry(row.message, into: thread) },
@@ -717,39 +723,39 @@ struct ConversationView: View {
     /// (switch back to the chat, show or hide images), the sender's header as
     /// above a bubble, and the message's HTML filling everything below.
     private func webTray(_ active: ActiveWeb) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                WebControlButton(title: "Chat View", systemImage: "text.alignleft", edge: .leading) {
-                    activeWeb = nil
-                }
-                Divider().frame(height: 18)
-                WebControlButton(
-                    title: active.showImages ? "Hide Images" : "Show Images",
-                    systemImage: active.showImages ? "eye.slash" : "eye",
-                    edge: .trailing
-                ) {
-                    activeWeb?.showImages.toggle()
-                }
-                if !loadRemoteImages, let sender = webSender(active), !SenderList.contains(trustedImageSenders, sender: sender) {
-                    Divider().frame(height: 18)
-                    Menu {
-                        Button("From \(Hosts.shownAddress(sender))") { trust(sender) }
-                        if let domain = sender.split(separator: "@").last.map(String.init) {
-                            Button("From anyone at \(Hosts.shown(domain))") { trust(domain) }
-                        }
-                    } label: {
-                        Label("Always", systemImage: "eye.circle")
-                            .font(.subheadline)
-                            .frame(maxWidth: .infinity)
+        let policy = imagePolicy(active)
+        let allowing = policy.allows(active.seen.hosts)
+        let offers = trust.imageOffers(messageID: active.messageID, in: thread, account: model.account, policy: policy, hosts: active.seen.hosts)
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 0) {
+                    WebControlButton(title: "Chat View", systemImage: "text.alignleft", edge: .leading) {
+                        activeWeb = nil
                     }
-                    .accessibilityLabel("Always Show Images")
+                    Divider().frame(height: 18)
+                    WebControlButton(
+                        title: allowing ? "Hide Images" : "Show Images",
+                        systemImage: allowing ? "eye.slash" : "eye",
+                        edge: .trailing
+                    ) {
+                        activeWeb?.pressed = ImagesPressed.toggled(policy, hosts: active.seen.hosts)
+                    }
+                    if !offers.isEmpty {
+                        Divider().frame(height: 18)
+                        ImageOffersMenu(offers: offers) { offer in
+                            if trust.lists.allow(offer) {
+                                activeWeb?.pressed = active.pressed.allowed(offer)
+                            }
+                        }
+                    }
                 }
+                .foregroundStyle(.tint)
+                TrackersLeftOut(count: active.seen.trackers)
             }
-            .foregroundStyle(.tint)
             .padding(.horizontal)
             .padding(.vertical, 8)
             Divider()
-            if active.showImages, !active.pageCodes.isEmpty {
+            if allowing, !active.pageCodes.isEmpty {
                 pageCodeStrip(active)
                 Divider()
             }
@@ -769,7 +775,7 @@ struct ConversationView: View {
                 messageID: active.messageID,
                 email: active.body,
                 marks: marks(for: active.messageID),
-                showImages: active.showImages,
+                images: policy,
                 onLink: { link in follow(link.url.absoluteString, text: link.text, inMessage: active.messageID) },
                 onRefused: {
                     guard activeWeb?.messageID == active.messageID else { return }
@@ -779,6 +785,11 @@ struct ConversationView: View {
                 onPageCodes: { links in
                     if activeWeb?.messageID == active.messageID {
                         activeWeb?.pageCodes = links
+                    }
+                },
+                onImages: { seen in
+                    if activeWeb?.messageID == active.messageID, activeWeb?.seen != seen {
+                        activeWeb?.seen = seen
                     }
                 }
             )
@@ -842,16 +853,8 @@ struct ConversationView: View {
         }
     }
 
-    /// The sender of the message open in the web view, lowercased, for offering
-    /// to trust its images.
-    private func webSender(_ active: ActiveWeb) -> String? {
-        thread?.messages.first { $0.id == active.messageID }?.from?.address.lowercased()
-    }
-
-    /// Trust a sender or a domain's images from now on, and show them here.
-    private func trust(_ entry: String) {
-        trustedImageSenders = SenderList.adding(entry, to: trustedImageSenders)
-        activeWeb?.showImages = true
+    private func imagePolicy(_ active: ActiveWeb) -> ImagePolicy {
+        trust.imagePolicy(imagesFrom, messageID: active.messageID, in: thread, account: model.account, pressed: active.pressed)
     }
 
     private func attached(_ messageID: String) -> Message? {
@@ -1599,9 +1602,10 @@ private struct MessageBubble: View {
     /// Answer this message specifically (a swipe on the bubble, or Reply from the
     /// long-press menu): the conversation targets it and focuses the reply bar.
     let onReply: () -> Void
+    let imagesByDefault: Bool
     /// Hand the fetched body up so the conversation can take over its tray with
-    /// the web view: the HTML plus inline images, and whether to show remote
-    /// images on open.
+    /// the web view: the HTML plus inline images, and whether Show Images was
+    /// pressed.
     let onShowWeb: (_ body: WebViewBody, _ showImages: Bool) -> Void
     /// Forward this message: the conversation presents the forward composer.
     let onForward: () -> Void
@@ -1626,19 +1630,8 @@ private struct MessageBubble: View {
     @State private var replyDragOffset: CGFloat = 0
     @State private var quoteExpanded = false
     /// Which action is fetching, so only the tapped button shows a spinner: nil
-    /// when idle, true for an images-on open, false for an images-blocked one.
+    /// when idle, true for Show Images, false for Web View.
     @State private var loadingWithImages: Bool?
-    /// Whether the Web View loads remote images by default. When on, the single
-    /// "Web View" button opens with images and the separate "Show Images" shortcut
-    /// is dropped as redundant.
-    @AppStorage(SettingsKeys.loadRemoteImages) private var loadRemoteImages = false
-    @AppStorage(SettingsKeys.trustedImageSenders) private var trustedImageSenders = ""
-
-    /// Whether this message's Web View loads remote images without asking: all
-    /// mail when the setting is on, else a trusted sender's or domain's.
-    private var imagesByDefault: Bool {
-        loadRemoteImages || SenderList.contains(trustedImageSenders, sender: message.from?.address)
-    }
 
     /// The sender avatar's diameter and the gap to the bubble. The leading inset
     /// for the name and timestamp is derived from these so they line up over the
@@ -1973,14 +1966,14 @@ private struct MessageBubble: View {
 
     /// The "Web View" affordances, shown when the message carries an HTML
     /// alternative: two buttons spanning the bubble's top, one opening the HTML
-    /// with remote images blocked (the safe default) and one opening it with
+    /// with images as the Images setting loads them and one opening it with
     /// images already shown, so the reader who wants them needn't ask twice.
     private var webViewControls: some View {
         HStack(spacing: 0) {
             WebControlButton(
                 title: "Web View", systemImage: "safari", edge: .leading,
-                isLoading: loadingWithImages == imagesByDefault
-            ) { openWebView(showImages: imagesByDefault) }
+                isLoading: loadingWithImages == false
+            ) { openWebView(showImages: false) }
             // When images already load by default the second button would just
             // repeat the first, so it only appears in the privacy-default mode as
             // the one-tap way to bring images in.
@@ -1999,8 +1992,8 @@ private struct MessageBubble: View {
     }
 
     /// Fetch the message's HTML and inline images, then hand them up so the
-    /// conversation takes over its tray with the web view, with remote images on
-    /// or off per the button tapped. A failure is left to the model (it sets
+    /// conversation takes over its tray with the web view, noting whether Show
+    /// Images was tapped. A failure is left to the model (it sets
     /// `errorMessage`); nothing happens here.
     private func openWebView(showImages: Bool) {
         loadingWithImages = showImages

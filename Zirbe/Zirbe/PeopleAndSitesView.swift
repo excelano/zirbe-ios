@@ -11,9 +11,13 @@ struct PeopleAndSitesView: View {
     @State private var newSender = ""
     @State private var newFavorite = ""
     @State private var newSite = ""
+    @State private var newImageSender = ""
+    @State private var newImageSite = ""
     @State private var senderNote: String?
     @State private var favoriteNote: String?
     @State private var siteNote: String?
+    @State private var imageSenderNote: String?
+    @State private var imageSiteNote: String?
 
     private var trustLists: TrustListsStore { session.trustLists }
 
@@ -23,6 +27,8 @@ struct PeopleAndSitesView: View {
                 knownSenders
                 favorites
                 approvedSites
+                imageSenders
+                imageSites
                 blockedSenders
             }
             .scrollContentBackground(.hidden)
@@ -53,7 +59,9 @@ struct PeopleAndSitesView: View {
                     Button("Remove", role: .destructive) { trustLists.lists.forget(known.entry) }
                 }
             }
-            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newSender, note: $senderNote, onAdd: addSender)
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newSender, note: $senderNote) {
+                add(&newSender, to: .knownSenders, note: &senderNote)
+            }
         } header: {
             Text("Known senders")
         } footer: {
@@ -70,7 +78,9 @@ struct PeopleAndSitesView: View {
                         Button("Remove", role: .destructive) { trustLists.lists.unfavor(favorite) }
                     }
             }
-            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newFavorite, note: $favoriteNote, onAdd: addFavorite)
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newFavorite, note: $favoriteNote) {
+                add(&newFavorite, to: .favorites, note: &favoriteNote)
+            }
         } header: {
             Text("Favorites")
         } footer: {
@@ -87,13 +97,53 @@ struct PeopleAndSitesView: View {
                         Button("Remove", role: .destructive) { trustLists.lists.disapprove(site) }
                     }
             }
-            AddField(prompt: "Site, such as example.com", keyboard: .URL, text: $newSite, note: $siteNote, onAdd: addSite)
+            AddField(prompt: "Site, such as example.com", keyboard: .URL, text: $newSite, note: $siteNote) {
+                add(&newSite, to: .approvedSites, note: &siteNote)
+            }
         } header: {
             Text("Approved sites")
         } footer: {
             Text("Sites you trust links to.")
         }
         .id("sites")
+    }
+
+    private var imageSenders: some View {
+        Section {
+            ForEach(trustLists.lists.imageSenders, id: \.self) { sender in
+                EntryRow(text: Hosts.shownAddress(sender), refusal: Broad.sender(sender))
+                    .swipeActions {
+                        Button("Remove", role: .destructive) { trustLists.lists.stopImages(from: sender) }
+                    }
+            }
+            AddField(prompt: "Address or domain", keyboard: .emailAddress, text: $newImageSender, note: $imageSenderNote) {
+                add(&newImageSender, to: .imageSenders, note: &imageSenderNote)
+            }
+        } header: {
+            Text("Image senders")
+        } footer: {
+            Text("Senders whose images load without asking. A domain also covers its subdomains.")
+        }
+        .id("image-senders")
+    }
+
+    private var imageSites: some View {
+        Section {
+            ForEach(trustLists.lists.imageSites, id: \.self) { site in
+                EntryRow(text: Hosts.shown(site), refusal: Broad.site(site))
+                    .swipeActions {
+                        Button("Remove", role: .destructive) { trustLists.lists.stopImages(fromSite: site) }
+                    }
+            }
+            AddField(prompt: "Site, such as example.com", keyboard: .URL, text: $newImageSite, note: $imageSiteNote) {
+                add(&newImageSite, to: .imageSites, note: &imageSiteNote)
+            }
+        } header: {
+            Text("Image sites")
+        } footer: {
+            Text("Sites whose images load in any message. A site covers its subdomains.")
+        }
+        .id("image-sites")
     }
 
     private var blockedSenders: some View {
@@ -118,27 +168,11 @@ struct PeopleAndSitesView: View {
         .id("blocked")
     }
 
-    private func addSender() {
-        let outcome = trustLists.add(newSender, to: .knownSenders)
-        senderNote = outcome.note(for: .knownSenders)
+    private func add(_ entry: inout String, to list: TrustListKind, note: inout String?) {
+        let outcome = trustLists.add(entry, to: list)
+        note = outcome.note(for: list)
         if outcome == .added {
-            newSender = ""
-        }
-    }
-
-    private func addFavorite() {
-        let outcome = trustLists.add(newFavorite, to: .favorites)
-        favoriteNote = outcome.note(for: .favorites)
-        if outcome == .added {
-            newFavorite = ""
-        }
-    }
-
-    private func addSite() {
-        let outcome = trustLists.add(newSite, to: .approvedSites)
-        siteNote = outcome.note(for: .approvedSites)
-        if outcome == .added {
-            newSite = ""
+            entry = ""
         }
     }
 }
