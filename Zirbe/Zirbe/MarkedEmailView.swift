@@ -23,6 +23,8 @@ struct MarkedEmailView: View {
     @State private var loads = 0
     @State private var hosts = ImageHosts()
     @State private var seenImages: [[String]] = []
+    @State private var trackers = 0
+    @State private var imagesBlocked = false
 
     private struct PageRead: Equatable {
         let active: Bool
@@ -53,7 +55,12 @@ struct MarkedEmailView: View {
                     onText: onRefused,
                     onTrackers: { count in
                         seenImages = hosts.seen
-                        onImages(SeenImages(images: seenImages, trackers: count))
+                        trackers = count
+                        onImages(SeenImages(images: seenImages, trackers: count, blocked: imagesBlocked))
+                    },
+                    onBlockRulesFailed: {
+                        imagesBlocked = true
+                        onImages(SeenImages(images: seenImages, trackers: trackers, blocked: true))
                     }
                 )
             } else {
@@ -126,6 +133,7 @@ struct MarkedEmailView: View {
 struct SeenImages: Equatable {
     var images: [[String]] = []
     var trackers = 0
+    var blocked = false
 
     var hosts: [String] {
         images.joined().reduce(into: []) { hosts, host in
@@ -175,6 +183,15 @@ struct TrackersLeftOut: View {
                         .presentationCompactAdaptation(.popover)
                 }
         }
+    }
+}
+
+struct ImagesBlocked: View {
+    var body: some View {
+        Text("Images can't load in this message.")
+            .font(.caption)
+            .italic()
+            .foregroundStyle(.secondary)
     }
 }
 

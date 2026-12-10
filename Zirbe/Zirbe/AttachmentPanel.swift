@@ -112,11 +112,16 @@ struct AttachmentPageSheet: View {
                         .padding(.vertical, 8)
                     Divider()
                 }
-                if seen.trackers > 0 {
-                    TrackersLeftOut(count: seen.trackers)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal)
-                        .padding(.vertical, 8)
+                if seen.trackers > 0 || seen.blocked {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TrackersLeftOut(count: seen.trackers)
+                        if seen.blocked {
+                            ImagesBlocked()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
                     Divider()
                 }
                 MarkedEmailView(

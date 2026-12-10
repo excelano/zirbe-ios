@@ -751,6 +751,9 @@ struct ConversationView: View {
                 }
                 .foregroundStyle(.tint)
                 TrackersLeftOut(count: active.seen.trackers)
+                if active.seen.blocked {
+                    ImagesBlocked()
+                }
             }
             .padding(.horizontal)
             .padding(.vertical, 8)
