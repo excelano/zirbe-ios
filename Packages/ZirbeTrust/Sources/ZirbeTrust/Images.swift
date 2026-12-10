@@ -93,14 +93,16 @@ public struct ImagePolicy: Equatable, Sendable {
         all || images.contains { !$0.isEmpty && $0.allSatisfy(loads) }
     }
 
-    public func verdict(tag: String, attributes: [String: String], sources: [String]) -> ImageVerdict {
-        let declared = declaredTracker(
-            width: attributes["width"],
-            height: attributes["height"],
-            style: attributes["style"],
-            hidden: attributes["hidden"] != nil
-        )
-        if declared != nil || sources.contains(where: { tracker(url: $0, recipient: recipient) != nil }) {
+    public func verdict(tag: String, parts: [[String: String]], sources: [String]) -> ImageVerdict {
+        let declared = parts.contains { attributes in
+            declaredTracker(
+                width: attributes["width"],
+                height: attributes["height"],
+                style: attributes["style"],
+                hidden: attributes["hidden"] != nil
+            ) != nil
+        }
+        if declared || sources.contains(where: { tracker(url: $0, recipient: recipient) != nil }) {
             return .tracker
         }
         if TrustText.asciiLowercased(tag) == "image" {

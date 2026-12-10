@@ -75,7 +75,7 @@ final class ImageTrackersWebKitTests: XCTestCase {
         let view = EmailHTMLView(
             content: EmailContent(html: html),
             images: { image in
-                switch policy.verdict(tag: image.tag, attributes: image.attributes, sources: image.sources) {
+                switch policy.verdict(tag: image.tag, parts: image.parts.map(\.attributes), sources: image.sources) {
                 case .load: .load
                 case .leave: .leave
                 case .tracker: .tracker
@@ -114,6 +114,20 @@ final class ImageTrackersWebKitTests: XCTestCase {
         let rules = try XCTUnwrap(trackerBlockRules(recipient))
         let trackers = try await shown(html, policy: ImagePolicy(all: true, sites: [], recipient: recipient), blockRules: rules, server: server)
         XCTAssertEqual(server.requested, ["/coded", "/hop", "/plain.gif"])
+        XCTAssertEqual(trackers, 2)
+    }
+
+    func testAPictureWithATinyOrHiddenSourceIsOneTrackerAndLoadsNothing() async throws {
+        let server = try ImageServer()
+        let port = try await server.port()
+        let near = "http://127.0.0.1:\(port)"
+        let html = """
+            <img src="\(near)/plain.gif" width="40" height="40">
+            <picture><source srcset="\(near)/o.gif?u=123" width="1" height="1"><img src="\(near)/hero.gif" width="600" height="300"></picture>
+            <picture><source srcset="\(near)/h.gif" hidden><img src="\(near)/hero2.gif" width="600" height="300"></picture>
+            """
+        let trackers = try await shown(html, policy: ImagePolicy(all: true, sites: [], recipient: Recipient([])), blockRules: nil, server: server)
+        XCTAssertEqual(server.requested, ["/plain.gif"])
         XCTAssertEqual(trackers, 2)
     }
 

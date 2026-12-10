@@ -94,7 +94,7 @@ struct MarkedEmailView: View {
         let policy = images
         let hosts = hosts
         return { image in
-            let verdict = policy.verdict(tag: image.tag, attributes: image.attributes, sources: image.sources)
+            let verdict = policy.verdict(tag: image.tag, parts: image.parts.map(\.attributes), sources: image.sources)
             if verdict != .tracker, image.tag != "image" {
                 hosts.record(image.sources)
             }

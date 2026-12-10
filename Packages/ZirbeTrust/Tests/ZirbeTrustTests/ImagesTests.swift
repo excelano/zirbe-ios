@@ -110,31 +110,42 @@ final class ImagesTests: XCTestCase {
 
     func testATrackerIsLeftOutWhateverTheMessageAllows() {
         let all = ImagePolicy(all: true, sites: [], recipient: recipient)
-        XCTAssertEqual(all.verdict(tag: "img", attributes: ["width": "1", "height": "1"], sources: ["https://shop.example/a.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "img", attributes: ["style": "display:none"], sources: ["https://shop.example/a.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "img", attributes: ["hidden": ""], sources: ["https://shop.example/a.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "img", attributes: [:], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "img", attributes: [:], sources: ["https://shop.example/a.png", "https://shop.example/o?u=sam@mail.example"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "img", attributes: [:], sources: ["https://shop.example/a.png"]), .load)
+        XCTAssertEqual(all.verdict(tag: "img", parts: [["width": "1", "height": "1"]], sources: ["https://shop.example/a.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", parts: [["style": "display:none"]], sources: ["https://shop.example/a.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", parts: [["hidden": ""]], sources: ["https://shop.example/a.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", parts: [[:]], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", parts: [[:]], sources: ["https://shop.example/a.png", "https://shop.example/o?u=sam@mail.example"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "img", parts: [[:]], sources: ["https://shop.example/a.png"]), .load)
+    }
+
+    func testAPictureIsATrackerWhenAnyOfItsPartsLooksLikeOne() {
+        let all = ImagePolicy(all: true, sites: [], recipient: recipient)
+        let hero = ["src": "https://news.example/hero.jpg", "width": "600", "height": "300"]
+        let sources = ["https://news.example/o.gif?u=123", "https://news.example/hero.jpg"]
+        XCTAssertEqual(all.verdict(tag: "picture", parts: [["srcset": sources[0], "width": "1", "height": "1"], hero], sources: sources), .tracker)
+        XCTAssertEqual(all.verdict(tag: "picture", parts: [["srcset": sources[0], "hidden": ""], hero], sources: sources), .tracker)
+        XCTAssertEqual(all.verdict(tag: "picture", parts: [["srcset": sources[0], "style": "display:none"], hero], sources: sources), .tracker)
+        XCTAssertEqual(all.verdict(tag: "picture", parts: [hero, ["src": "https://news.example/b.gif", "width": "1", "height": "1"]], sources: sources), .tracker)
+        XCTAssertEqual(all.verdict(tag: "picture", parts: [["srcset": sources[0]], hero], sources: sources), .load)
     }
 
     func testAnImageLoadsWithoutTheMessageOnlyWhenEverySourceIsOnAnImageSite() {
         let sites = ImagePolicy(all: false, sites: ["cdn.example"], recipient: recipient)
-        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["https://img.cdn.example/a.png"]), .load)
-        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["cid:logo", "https://cdn.example/a.png"]), .load)
-        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["https://cdn.example/a.png", "https://other.example/b.png"]), .leave)
-        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["https://other.example/b.png"]), .leave)
-        XCTAssertEqual(sites.verdict(tag: "img", attributes: [:], sources: ["//cdn.example/a.png"]), .leave)
+        XCTAssertEqual(sites.verdict(tag: "img", parts: [[:]], sources: ["https://img.cdn.example/a.png"]), .load)
+        XCTAssertEqual(sites.verdict(tag: "img", parts: [[:]], sources: ["cid:logo", "https://cdn.example/a.png"]), .load)
+        XCTAssertEqual(sites.verdict(tag: "img", parts: [[:]], sources: ["https://cdn.example/a.png", "https://other.example/b.png"]), .leave)
+        XCTAssertEqual(sites.verdict(tag: "img", parts: [[:]], sources: ["https://other.example/b.png"]), .leave)
+        XCTAssertEqual(sites.verdict(tag: "img", parts: [[:]], sources: ["//cdn.example/a.png"]), .leave)
         let none = ImagePolicy(all: false, sites: [], recipient: recipient)
-        XCTAssertEqual(none.verdict(tag: "img", attributes: [:], sources: ["https://cdn.example/a.png"]), .leave)
+        XCTAssertEqual(none.verdict(tag: "img", parts: [[:]], sources: ["https://cdn.example/a.png"]), .leave)
     }
 
     func testAnSVGImageIsNeverFetchedButItsTrackersAreCounted() {
         let all = ImagePolicy(all: true, sites: ["shop.example"], recipient: recipient)
-        XCTAssertEqual(all.verdict(tag: "image", attributes: [:], sources: ["https://shop.example/a.png"]), .leave)
-        XCTAssertEqual(all.verdict(tag: "image", attributes: ["width": "1"], sources: ["https://shop.example/a.png"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "image", attributes: [:], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
-        XCTAssertEqual(all.verdict(tag: "picture", attributes: [:], sources: ["https://shop.example/a.png"]), .load)
+        XCTAssertEqual(all.verdict(tag: "image", parts: [[:]], sources: ["https://shop.example/a.png"]), .leave)
+        XCTAssertEqual(all.verdict(tag: "image", parts: [["width": "1"]], sources: ["https://shop.example/a.png"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "image", parts: [[:]], sources: ["https://ct.sendgrid.net/o.gif"]), .tracker)
+        XCTAssertEqual(all.verdict(tag: "picture", parts: [[:]], sources: ["https://shop.example/a.png"]), .load)
     }
 
     func testHideImagesShowsOnlyWhenEveryHostOfSomeImageLoads() {
