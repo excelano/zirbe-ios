@@ -26,7 +26,7 @@ nothing.
 Unlike a summary tool that reads and forgets, an email client has to remember. So
 that your inbox opens instantly, works on a train with no signal, and does not
 re-download the same messages every time, Zirbe keeps a local copy of the mail it
-has synced. That copy lives in a private SQLite database inside the app's own
+has synced. That copy is kept in a private SQLite database inside the app's own
 container on your device, readable only by Zirbe. It holds your messages and their
 threading, the folders you have opened, cached message bodies and downsampled image
 thumbnails, and small pieces of local-only state you create in the app, such as
@@ -84,10 +84,10 @@ your audio, text, or mail; the transcription itself never leaves the device.
 
 **Nothing else.** Zirbe makes no other network request. There is no analytics
 service, no crash reporter, no telemetry, no usage logging that leaves the device,
-and no third-party SDK that would do any of those things. The project imports none
-of that on purpose. Under the default Images setting, opening a message from a
-sender you do not know loads no picture from the web unless it comes from an image
-site you added or you choose Show Images.
+and no third-party SDK that would do any of those things. Under the default
+Images setting, opening a message from a sender you do not know loads no picture
+from the web unless its sender is on your image senders, the picture comes from
+an image site you added, or you choose Show Images.
 
 ## Writes to your mailbox
 

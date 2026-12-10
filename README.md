@@ -46,15 +46,15 @@ the sender embedded in the message always show. Pictures it links to on the web
 load by the Images setting in Settings: Never, From Known Senders (the default)
 or Always. Loading them can tell the sender you opened the message and roughly
 where you are. Show Images loads one message's pictures, and Hide Images stops
-them. The Always menu beside Show Images (Always Show Images to VoiceOver)
-loads pictures from one sender, from anyone at their domain, or from a site in
-every message; those choices hold under Never too, and the Image senders and
-Image sites lists in People and Sites keep them to take back. Zirbe leaves out
-images it recognizes as trackers and says how many it left out; tapping the
-count says what they are: "Images that only report that you opened the message,
-such as a 1-pixel image or one that contains your address." A tracker of normal
-size on the sender's own domain with no address in it is not caught. The rules
-are in zirbe-desktop's
+them. The Always menu beside Show Images, or in the bottom bar of an attached
+web page (Always Show Images to VoiceOver), loads pictures from one sender,
+from anyone at their domain, or from a site in every message; those choices
+hold under Never too, and the Image senders and Image sites lists in People and
+Sites keep them to take back. Zirbe leaves out images it recognizes as trackers
+and says how many it left out; tapping the count says what they are: "Images
+that only report that you opened the message, such as a 1-pixel image or one
+that contains your address." A tracker of normal size on the sender's own
+domain with no address in it is not caught. The rules are in zirbe-desktop's
 [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md#images).
 
 ## Principles
@@ -63,8 +63,8 @@ Apple Messages is the aesthetic muse, never a clone. I implement only what the
 email RFCs define (5321 SMTP, 5322 message format, 2045/2046/2047 MIME) and
 nothing that isn't email: no video or voice calls, no shared notes, tasks, or
 team workspaces. There is no backend, no third-party SDK and no telemetry.
-Credentials and tokens live in the Keychain, device-bound, never synced off the
-device that obtained them. The only network destinations are the user's own
+Credentials and tokens are kept in the Keychain, device-bound, never synced off
+the device that obtained them. The only network destinations are the user's own
 IMAP and SMTP servers, Microsoft's sign-in service for a Microsoft account, and
 the hosts of a message's pictures when they are allowed to load.
 [PRIVACY.md](PRIVACY.md) states this in full, and [SECURITY.md](SECURITY.md)
