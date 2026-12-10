@@ -22,7 +22,7 @@ struct MarkedEmailView: View {
     @State private var loaded: EmailPage?
     @State private var loads = 0
     @State private var hosts = ImageHosts()
-    @State private var seenHosts: [String] = []
+    @State private var seenImages: [[String]] = []
 
     private struct PageRead: Equatable {
         let active: Bool
@@ -52,8 +52,8 @@ struct MarkedEmailView: View {
                     },
                     onText: onRefused,
                     onTrackers: { count in
-                        seenHosts = hosts.seen
-                        onImages(SeenImages(hosts: seenHosts, trackers: count))
+                        seenImages = hosts.seen
+                        onImages(SeenImages(images: seenImages, trackers: count))
                     }
                 )
             } else {
@@ -87,7 +87,7 @@ struct MarkedEmailView: View {
     }
 
     private var allowing: Bool {
-        images.allows(seenHosts)
+        images.allows(images: seenImages)
     }
 
     private var decide: @Sendable (ImageElement) -> ImageDecision {
@@ -124,21 +124,35 @@ struct MarkedEmailView: View {
 }
 
 struct SeenImages: Equatable {
-    var hosts: [String] = []
+    var images: [[String]] = []
     var trackers = 0
+
+    var hosts: [String] {
+        images.joined().reduce(into: []) { hosts, host in
+            if !hosts.contains(host) {
+                hosts.append(host)
+            }
+        }
+    }
 }
 
 nonisolated final class ImageHosts: Sendable {
-    private let hosts = Mutex<[String]>([])
+    private let images = Mutex<[[String]]>([])
 
-    var seen: [String] {
-        hosts.withLock { $0 }
+    var seen: [[String]] {
+        images.withLock { $0 }
     }
 
     func record(_ sources: [String]) {
-        hosts.withLock { hosts in
-            for host in sources.compactMap(ImagePolicy.webHost) where !hosts.contains(host) {
+        let hosts = sources.compactMap(ImagePolicy.webHost).reduce(into: [String]()) { hosts, host in
+            if !hosts.contains(host) {
                 hosts.append(host)
+            }
+        }
+        guard !hosts.isEmpty else { return }
+        images.withLock { images in
+            if !images.contains(hosts) {
+                images.append(hosts)
             }
         }
     }

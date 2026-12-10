@@ -41,8 +41,8 @@ public enum ImagesPressed: Sendable {
     case show
     case hide
 
-    public static func toggled(_ policy: ImagePolicy, hosts: [String]) -> ImagesPressed {
-        policy.allows(hosts) ? .hide : .show
+    public static func toggled(_ policy: ImagePolicy, images: [[String]]) -> ImagesPressed {
+        policy.allows(images: images) ? .hide : .show
     }
 
     public func allowed(_ offer: ImageOffer) -> ImagesPressed {
@@ -89,8 +89,8 @@ public struct ImagePolicy: Equatable, Sendable {
         all || TrustLists.siteListed(sites, host)
     }
 
-    public func allows(_ hosts: [String]) -> Bool {
-        all || hosts.contains(where: loads)
+    public func allows(images: [[String]]) -> Bool {
+        all || images.contains { !$0.isEmpty && $0.allSatisfy(loads) }
     }
 
     public func verdict(tag: String, attributes: [String: String], sources: [String]) -> ImageVerdict {

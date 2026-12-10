@@ -99,7 +99,7 @@ struct AttachmentPageSheet: View {
 
     var body: some View {
         let policy = images(pressed)
-        let allowing = policy.allows(seen.hosts)
+        let allowing = policy.allows(images: seen.images)
         let offered = offers(policy, seen.hosts)
         return NavigationStack {
             VStack(spacing: 0) {
@@ -139,7 +139,7 @@ struct AttachmentPageSheet: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button(allowing ? "Hide Images" : "Show Images", systemImage: allowing ? "eye.slash" : "eye") {
-                        pressed = ImagesPressed.toggled(policy, hosts: seen.hosts)
+                        pressed = ImagesPressed.toggled(policy, images: seen.images)
                     }
                     .labelStyle(.titleAndIcon)
                 }

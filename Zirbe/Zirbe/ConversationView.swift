@@ -724,7 +724,7 @@ struct ConversationView: View {
     /// above a bubble, and the message's HTML filling everything below.
     private func webTray(_ active: ActiveWeb) -> some View {
         let policy = imagePolicy(active)
-        let allowing = policy.allows(active.seen.hosts)
+        let allowing = policy.allows(images: active.seen.images)
         let offers = trust.imageOffers(messageID: active.messageID, in: thread, account: model.account, policy: policy, hosts: active.seen.hosts)
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
@@ -738,7 +738,7 @@ struct ConversationView: View {
                         systemImage: allowing ? "eye.slash" : "eye",
                         edge: .trailing
                     ) {
-                        activeWeb?.pressed = ImagesPressed.toggled(policy, hosts: active.seen.hosts)
+                        activeWeb?.pressed = ImagesPressed.toggled(policy, images: active.seen.images)
                     }
                     if !offers.isEmpty {
                         Divider().frame(height: 18)

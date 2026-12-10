@@ -137,11 +137,15 @@ final class ImagesTests: XCTestCase {
         XCTAssertEqual(all.verdict(tag: "picture", attributes: [:], sources: ["https://shop.example/a.png"]), .load)
     }
 
-    func testHideImagesShowsWhenAnyImageOfThePageIsAllowed() {
+    func testHideImagesShowsOnlyWhenEveryHostOfSomeImageLoads() {
         let sites = ImagePolicy(all: false, sites: ["cdn.example"], recipient: recipient)
-        XCTAssertEqual(ImagesPressed.toggled(sites, hosts: ["other.example", "img.cdn.example"]), .hide)
-        XCTAssertEqual(ImagesPressed.toggled(sites, hosts: ["other.example"]), .show)
-        XCTAssertEqual(ImagesPressed.toggled(ImagePolicy(all: true, sites: [], recipient: recipient), hosts: []), .hide)
+        XCTAssertEqual(ImagesPressed.toggled(sites, images: [["img.cdn.example", "other.example"]]), .show)
+        XCTAssertEqual(ImagesPressed.toggled(sites, images: [["other.example"], ["img.cdn.example", "cdn.example"]]), .hide)
+        XCTAssertEqual(ImagesPressed.toggled(sites, images: [["other.example"]]), .show)
+        XCTAssertEqual(ImagesPressed.toggled(sites, images: [[]]), .show)
+        XCTAssertEqual(ImagesPressed.toggled(ImagePolicy(all: true, sites: [], recipient: recipient), images: []), .hide)
+        XCTAssertFalse(sites.allows(images: [["img.cdn.example", "other.example"]]))
+        XCTAssertTrue(sites.allows(images: [["cdn.example"]]))
         XCTAssertEqual(ImagesPressed.hide.allowed(.site("cdn.example")), .neither)
         XCTAssertEqual(ImagesPressed.show.allowed(.site("cdn.example")), .show)
         XCTAssertEqual(ImagesPressed.hide.allowed(.sender("a@b.example")), .show)
