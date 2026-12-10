@@ -1,22 +1,25 @@
 # Zirbe: Privacy Statement
 
 Zirbe is an open-source iOS and iPadOS email client. It connects only to your own
-mail servers and, for a Microsoft account, Microsoft's sign-in service. It keeps everything it holds on your device and sends nothing about you
-anywhere. This document is the canonical statement of what Zirbe does and does
-not do with your data. The app is open source so that every claim here is
-independently verifiable, and the claims are enforced by how the code is built,
-not by a policy that depends on the developer behaving well.
+mail servers, Microsoft's sign-in service for a Microsoft account, and the sites a
+message's pictures come from when they are allowed to load. It keeps everything it
+holds on your device and sends nothing about you anywhere. This document is the
+canonical statement of what Zirbe does and does not do with your data. The app is
+open source so that every claim here is independently verifiable, and the claims
+are enforced by how the code is built, not by a policy that depends on the
+developer behaving well.
 
 ## The short version
 
-Zirbe talks to the IMAP server and the SMTP server you sign in to and, when you
-sign in with Microsoft, to Microsoft's sign-in service. Nothing
-else of its own; the one other download is Apple's speech model, which iOS fetches
-from Apple the first time Zirbe transcribes a voice or video message, carrying
-nothing of yours. There is no Zirbe server, no account to create with us, no
-analytics, no telemetry, and no third-party SDK. Your mail and your credentials
-stay on your device. Zirbe's App Privacy declaration is "Data Not Collected,"
-because the developer collects nothing.
+Zirbe talks to the IMAP server and the SMTP server you sign in to, to Microsoft's
+sign-in service when you sign in with Microsoft, and to the sites a message's
+pictures come from when they are allowed to load. Nothing else of its own; the one
+other download is Apple's speech model, which iOS fetches from Apple the first
+time Zirbe transcribes a voice or video message, carrying nothing of yours. There
+is no Zirbe server, no account to create with us, no analytics, no telemetry, and
+no third-party SDK. Your mail and your credentials stay on your device. Zirbe's
+App Privacy declaration is "Data Not Collected," because the developer collects
+nothing.
 
 ## What stays on your device
 
@@ -60,6 +63,19 @@ after about an hour. To do that, Zirbe contacts Microsoft's token service
 (`login.microsoftonline.com`), sending only Zirbe's public client identifier and the tokens. An account that
 signs in with a password never contacts a sign-in service.
 
+**The sites a message's pictures come from, when they may load.** An HTML message
+can link to pictures on the sender's web servers or elsewhere. Web View loads them
+by the Images setting: Never, From Known Senders (the default, which covers your
+known senders, your favorites and the addresses in your contacts) or Always. Under
+every setting, pictures also load in messages from the image senders you add, from
+the image sites you add, and in a message you choose Show Images for. Loading a
+picture sends an ordinary web request to the site that holds it, which can tell
+the sender you opened the message and roughly where you are. Zirbe leaves out
+images it recognizes as trackers under every setting: images that only report that
+you opened the message, such as a 1-pixel image or one that contains your address.
+A tracker of normal size on the sender's own domain with no address in it is not
+caught. Pictures embedded in the message itself need no request and always show.
+
 **Apple's speech model, once per language.** Voice and video messages are
 transcribed on your device with Apple's Speech framework. The first time Zirbe
 transcribes, iOS downloads Apple's speech model for your language from Apple, as it
@@ -69,9 +85,9 @@ your audio, text, or mail; the transcription itself never leaves the device.
 **Nothing else.** Zirbe makes no other network request. There is no analytics
 service, no crash reporter, no telemetry, no usage logging that leaves the device,
 and no third-party SDK that would do any of those things. The project imports none
-of that on purpose. Remote images in HTML mail are blocked by default, so simply
-opening a message does not reach out to a sender's web server or load a tracking
-pixel; images load only when you choose to load them.
+of that on purpose. Under the default Images setting, opening a message from a
+sender you do not know loads no picture from the web unless it comes from an image
+site you added or you choose Show Images.
 
 ## Writes to your mailbox
 

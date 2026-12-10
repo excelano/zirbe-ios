@@ -31,24 +31,44 @@ holds one) never opens, is never shared to another app and is never saved to
 Files; its chip is marked, and tapping it says what the file is. A risky file,
 such as a document that can run macros, an archive or an attached email, shows
 a preview, and a warning names the risk before Share or Save to Files. A web
-page opens in Zirbe, never in a browser, with its links checked and its images
-off until you choose to load them. A saved web archive (`.mht`) opens only in
-the desktop app. An ordinary file opens as any file does. A name that hides
-its type, such as `invoice.pdf.exe`, is judged by what the file is. The rules
-are in zirbe-desktop's
+page opens in Zirbe, never in a browser, with its links checked and its
+pictures loaded by the same rules as its message's. A saved web archive
+(`.mht`) opens only in the desktop app. An ordinary file opens as any file
+does. A name that hides its type, such as `invoice.pdf.exe`, is judged by what
+the file is. The rules are in zirbe-desktop's
 [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md).
+
+## Images
+
+A message is shown as text, and Web View, which you open per message or set as
+the way HTML email opens, draws its HTML as the sender laid it out. Pictures
+the sender embedded in the message always show. Pictures it links to on the web
+load by the Images setting in Settings: Never, From Known Senders (the default)
+or Always. Loading them can tell the sender you opened the message and roughly
+where you are. Show Images loads one message's pictures, and Hide Images stops
+them. The Always menu beside Show Images (Always Show Images to VoiceOver)
+loads pictures from one sender, from anyone at their domain, or from a site in
+every message; those choices hold under Never too, and the Image senders and
+Image sites lists in People and Sites keep them to take back. Zirbe leaves out
+images it recognizes as trackers and says how many it left out; tapping the
+count says what they are: "Images that only report that you opened the message,
+such as a 1-pixel image or one that contains your address." A tracker of normal
+size on the sender's own domain with no address in it is not caught. The rules
+are in zirbe-desktop's
+[TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md#images).
 
 ## Principles
 
 Apple Messages is the aesthetic muse, never a clone. I implement only what the
 email RFCs define (5321 SMTP, 5322 message format, 2045/2046/2047 MIME) and
 nothing that isn't email: no video or voice calls, no shared notes, tasks, or
-team workspaces. There is no backend, no third-party SDK and no
-telemetry. Credentials and tokens live in the Keychain, device-bound, never
-synced off the device that obtained them. The only network destinations are the
-user's own IMAP and SMTP servers and, for a Microsoft account, Microsoft's sign-in
-service. [PRIVACY.md](PRIVACY.md) states this in full, and
-[SECURITY.md](SECURITY.md) says what the app can reach and what it keeps.
+team workspaces. There is no backend, no third-party SDK and no telemetry.
+Credentials and tokens live in the Keychain, device-bound, never synced off the
+device that obtained them. The only network destinations are the user's own
+IMAP and SMTP servers, Microsoft's sign-in service for a Microsoft account, and
+the hosts of a message's pictures when they are allowed to load.
+[PRIVACY.md](PRIVACY.md) states this in full, and [SECURITY.md](SECURITY.md)
+says what the app can reach and what it keeps.
 
 ## How it is built
 

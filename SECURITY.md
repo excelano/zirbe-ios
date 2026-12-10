@@ -29,15 +29,21 @@ refresh tokens. An account that signs in with a password contacts no sign-in ser
 Mail arrives from other people and is the input this application has to
 withstand. Messages are shown as text, with HTML turned into text by the
 `Klartext` package. A message's HTML is rendered only in Web View, which the
-user opens per message, in a `WKWebView` that does not run the message's
-scripts or submit its forms. Until the user chooses Show Images for that
-message, or turns on the setting that loads remote images by default, a content
-rule blocks every load of any scheme, and only the images carried inside the
-message load. Allowing remote content admits remote images and nothing else, so
-a sender's server sees those image requests and no stylesheet, script, font,
-frame or socket is fetched. Tapping a link hands it to the system to open. A
-crash on a malformed or hostile message, or anything in Web View that reaches
-the network while remote content is blocked, is worth reporting.
+user opens per message, in a `WKWebView` that does not run the message's scripts
+or submit its forms. A content rule blocks every load of any scheme except the
+images carried inside the message. When the image policy allows a message's
+pictures (Show Images, the Images setting, an image sender or an image site),
+the rule admits remote images and nothing else, so a sender's server sees those
+image requests and no stylesheet, script, font, frame or socket is fetched. When
+pictures load only because of an image site, the rule admits only the hosts
+those pictures name, so a redirect is followed only to a host that one of the
+message's loaded pictures names. An image the tracker rule in zirbe-desktop's
+TRUST.md catches, such as a 1-pixel image or one whose address contains yours,
+is left out of the page, and a second content rule blocks an image request to a
+tracker host, or to an address that names one of the account's addresses, at
+every hop of a redirect. Tapping a link hands it to the system to open. A crash
+on a malformed or hostile message, or anything in Web View that reaches the
+network beyond the images the policy allows, is worth reporting.
 
 Zirbe asks iOS for these permissions, each when a feature first needs it.
 Contacts is read on the device to show sender photos and suggest recipients,

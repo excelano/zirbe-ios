@@ -39,10 +39,11 @@ Four layers, each depending only on the ones below:
   for IMAP/SMTP. The only place that talks to a server.
 - **ZirbeTrust** (`Packages/ZirbeTrust/`) — the trust rules of zirbe-desktop's
   `TRUST.md` (sender and link warnings, look-alike letters, public suffixes,
-  list titles, and the attachment groups of `Attachments.swift`) as pure Swift
-  that imports nothing, not even Foundation, below ZirbeCore. It runs
-  `swift test` on Linux as well as on the Mac. Its tables in
-  `Sources/ZirbeTrust/Generated/` and its test cases in
+  list titles, the attachment groups of `Attachments.swift`, the image policy
+  of `Images.swift`, and the tracker rule of `Trackers.swift` with the MD5 and
+  SHA-256 of `Digest.swift`) as pure Swift that imports nothing, not even
+  Foundation, below ZirbeCore. It runs `swift test` on Linux as well as on the
+  Mac. Its tables in `Sources/ZirbeTrust/Generated/` and its test cases in
   `Tests/ZirbeTrustTests/Fixtures/vectors.json` are written by zirbe-desktop's
   parity example (`cargo run --example parity -p zirbe-store -- tables <dir>`
   and `-- vectors <file>`), never edited by hand; the commit that brings them in
@@ -78,15 +79,17 @@ boundary rule below.
 ## Privacy posture (non-negotiable)
 
 No backend, no third-party SDK, no telemetry. The only network destinations are
-the user's own IMAP and SMTP servers and, for a Microsoft account, Microsoft's
-OAuth endpoints (`OAuth.swift`, our own code, no vendor SDK). The one
+the user's own IMAP and SMTP servers, for a Microsoft account Microsoft's OAuth
+endpoints (`OAuth.swift`, our own code, no vendor SDK), and the hosts of a
+message's pictures that the image policy allows (`Images.swift`). The one
 other download is Apple's on-device speech model, which iOS fetches from Apple
 for transcription (`Transcriber.swift`).
 Credentials and tokens are device-bound in the Keychain and never iCloud-synced.
-Remote images in HTML mail are blocked by default. Bcc is transport-only (it
-reaches the SMTP envelope, never a stored header). Introducing any server,
-analytics, external destination, or credential sync is a hard stop — pause and
-confirm.
+Remote images in HTML mail load only as the Images setting, image senders,
+image sites or Show Images allow, and images the tracker rule catches are left
+out. Bcc is transport-only (it reaches the SMTP envelope, never a stored
+header). Introducing any server, analytics, external destination, or credential
+sync is a hard stop — pause and confirm.
 
 ## Klartext boundary
 
