@@ -17,6 +17,14 @@ extension Runners {
         check.equal("invisible", TrustText.invisible(host))
         check.equal("too_broad_sender", Broad.sender(host)?.key)
         check.equal("too_broad_site", Broad.site(host)?.key)
+        switch Broad.approvableSite(host) {
+        case .success(let site):
+            check.equal("approvable_site", site)
+            check.equal("approvable_site_refused", String?.none)
+        case .failure(let broad):
+            check.equal("approvable_site", String?.none)
+            check.equal("approvable_site_refused", broad.key)
+        }
         check.equal("is_shared_host", Broad.isSharedHost(host))
         check.equal("is_click_tracker", Broad.isClickTracker(host))
     }
@@ -34,6 +42,33 @@ extension Runners {
 }
 
 final class HostsTests: XCTestCase {
+    func testASiteWithASharedHostUnderItIsTooBroad() {
+        XCTAssertEqual(Broad.site("amazonaws.com"), .sharedPart)
+        XCTAssertEqual(Broad.site("AmazonAWS.com."), .sharedPart)
+        XCTAssertEqual(Broad.site("google.com"), .sharedPart)
+        XCTAssertEqual(Broad.site("github.com"), .sharedPart)
+        XCTAssertEqual(Broad.site("s3.amazonaws.com"), .sharedHost)
+        XCTAssertEqual(Broad.site("docs.google.com"), .sharedHost)
+        XCTAssertNil(Broad.site("example.com"))
+        XCTAssertNil(Broad.site("www.google.com"))
+        XCTAssertNil(Broad.site("notamazonaws.com"))
+    }
+
+    func testAnApprovableSiteIsTheDomainOrTheHostWhenPartOfTheDomainIsShared() {
+        XCTAssertEqual(try? Broad.approvableSite("mail.example.com").get(), "example.com")
+        XCTAssertEqual(try? Broad.approvableSite("www.google.com").get(), "www.google.com")
+        XCTAssertEqual(try? Broad.approvableSite("Maps.Google.com.").get(), "maps.google.com")
+        for (host, broad) in [
+            ("google.com", Broad.sharedPart),
+            ("sites.google.com", .sharedHost),
+            ("bucket.s3.amazonaws.com", .sharedHost),
+            ("co.uk", .publicSuffix),
+        ] {
+            guard case .failure(let refused) = Broad.approvableSite(host) else { return XCTFail(host) }
+            XCTAssertEqual(refused, broad, host)
+        }
+    }
+
     func testAnAddressesDomainIsItsRegistrableDomainOrElseItsHost() {
         XCTAssertEqual(Hosts.addressDomain("Ana@Mail.Example.COM"), "example.com")
         XCTAssertEqual(Hosts.addressDomain("desk@xn--bcher-kva.de"), "xn--bcher-kva.de")

@@ -132,6 +132,15 @@ final class LinksTests: XCTestCase {
         XCTAssertNil(try approve("https://shop.example/wp-admin/"))
     }
 
+    func testASiteWithASharedPartOffersItsOwnHost() throws {
+        let approve = { (href: String) throws -> String? in try self.judged(href).approve }
+        XCTAssertEqual(try approve("https://www.google.com/maps"), "www.google.com")
+        XCTAssertEqual(try approve("https://Maps.Google.com/"), "maps.google.com")
+        XCTAssertNil(try approve("https://google.com/"))
+        XCTAssertNil(try approve("https://sites.google.com/view/x"))
+        XCTAssertNil(try approve("https://bucket.s3.amazonaws.com/a.png"))
+    }
+
     func testAVouchedDomainAnyoneCanWriteFromApprovesNothing() {
         XCTAssertFalse(sites(vouched: "gmail.com").approves("mail.gmail.com"))
         XCTAssertFalse(sites(vouched: "github.io").approves("alice.github.io"))

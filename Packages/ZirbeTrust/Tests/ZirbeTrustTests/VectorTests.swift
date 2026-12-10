@@ -25,6 +25,8 @@ enum Runners {
         "sites": sites,
         "subjects": subjects,
         "texts": texts,
+        "trackers_by_url": trackersByUrl,
+        "trackers_declared": trackersDeclared,
         "url_hosts": urlHosts,
         "warning_texts": warningTexts,
     ]
@@ -49,6 +51,8 @@ enum Runners {
         "sites": ["approved", "host", "vouched"],
         "subjects": ["subject"],
         "texts": ["text"],
+        "trackers_by_url": ["addresses", "url"],
+        "trackers_declared": ["height", "hidden", "style", "width"],
         "url_hosts": ["url"],
         "warning_texts": ["brand", "domain", "from", "like"],
     ]

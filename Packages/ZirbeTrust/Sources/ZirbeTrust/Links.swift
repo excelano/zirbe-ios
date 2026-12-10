@@ -130,7 +130,7 @@ func judgeLink(href: String, text: String, sites: Sites, claimed: String?, targe
     if unfollowed {
         warnings.append(.unfollowed)
     }
-    let approve = !numeric && warnings.isEmpty && Broad.site(host) == nil && Broad.site(site) == nil ? site : nil
+    let approve = !numeric && warnings.isEmpty ? try? Broad.approvableSite(host).get() : nil
     let address = to.serialization
     let cleaned = untracked(to).serialization
     return JudgedLink(

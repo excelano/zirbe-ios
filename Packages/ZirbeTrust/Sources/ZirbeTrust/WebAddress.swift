@@ -68,6 +68,8 @@ public struct WebAddress: Sendable, Equatable, CustomStringConvertible {
         return TrustText.split(String(path.unicodeScalars.dropFirst()), on: "/", keepingEmpty: true)
     }
 
+    var afterHost: [UInt8] { Array(bytes[pathStart...]) }
+
     public var query: String? {
         queryStart.map { slice(($0 + 1)..<(fragmentStart ?? bytes.count)) }
     }
@@ -653,7 +655,7 @@ private func hexDigit(_ byte: UInt8) -> Int? {
     }
 }
 
-private func percentDecoded(_ bytes: [UInt8]) -> [UInt8] {
+func percentDecoded(_ bytes: [UInt8]) -> [UInt8] {
     var decoded: [UInt8] = []
     var index = 0
     while index < bytes.count {

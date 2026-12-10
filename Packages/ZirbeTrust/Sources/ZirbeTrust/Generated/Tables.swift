@@ -146,6 +146,42 @@ enum GeneratedTables {
     app.link
     """
 
+    static let trackerHosts = """
+    awstrack.me
+    cc.rs6.net
+    ct.sendgrid.net
+    demdex.net
+    e.customeriomail.com
+    emltrk.com
+    eotrx.substackcdn.com
+    hubspotlinks.com
+    links-1.govdelivery.com
+    links.iterable.com
+    list-manage.com
+    mail-tracking.hive.co
+    mandrillapp.com
+    mmstat.com
+    p.yotpo.com
+    pstmrk.it
+    sendibt2.com
+    sendibt3.com
+    t.e2ma.net
+    t.en25.com
+    """
+
+    static let trackerSizeProperties = """
+    width
+    height
+    max-width
+    max-height
+    """
+
+    static let trackerHiddenDeclarations = """
+    display|none
+    visibility|hidden
+    opacity|0
+    """
+
     static let trackingParameters = """
     fbclid
     gclid
@@ -708,6 +744,8 @@ enum GeneratedTables {
     static let freeMailReason = "That would trust everyone with a free mail account; add the address instead."
 
     static let sharedHostReason = "Anyone can publish there, so it can't be approved."
+
+    static let sharedPartReason = "Anyone can publish on part of this site; add the part you mean instead."
 
     static let forwarderReason = "It forwards to other sites, so approving it would approve them all."
 }

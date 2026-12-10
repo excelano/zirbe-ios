@@ -5,6 +5,7 @@ public enum Broad: CaseIterable, Error, Sendable {
     case publicSuffix
     case freeMail
     case sharedHost
+    case sharedPart
     case forwarder
 
     var key: String {
@@ -12,6 +13,7 @@ public enum Broad: CaseIterable, Error, Sendable {
         case .publicSuffix: "PublicSuffix"
         case .freeMail: "FreeMail"
         case .sharedHost: "SharedHost"
+        case .sharedPart: "SharedPart"
         case .forwarder: "Forwarder"
         }
     }
@@ -21,6 +23,7 @@ public enum Broad: CaseIterable, Error, Sendable {
         case .publicSuffix: GeneratedTables.publicSuffixReason
         case .freeMail: GeneratedTables.freeMailReason
         case .sharedHost: GeneratedTables.sharedHostReason
+        case .sharedPart: GeneratedTables.sharedPartReason
         case .forwarder: GeneratedTables.forwarderReason
         }
     }
@@ -50,7 +53,23 @@ public enum Broad: CaseIterable, Error, Sendable {
         if isClickTracker(host) {
             return .forwarder
         }
-        return Hosts.isPublicSuffix(host) ? .publicSuffix : nil
+        if Hosts.isPublicSuffix(host) {
+            return .publicSuffix
+        }
+        return sharedHosts.contains { siteMatches(entry: host, host: $0) } ? .sharedPart : nil
+    }
+
+    public static func approvableSite(_ host: String) -> Result<String, Broad> {
+        if let broad = site(host) {
+            return .failure(broad)
+        }
+        let host = Hosts.normalized(host)
+        let domain = Hosts.registrable(host) ?? host
+        switch site(domain) {
+        case nil: return .success(domain)
+        case .sharedPart: return .success(host)
+        case let broad?: return .failure(broad)
+        }
     }
 
     public static func isSharedHost(_ host: String) -> Bool {

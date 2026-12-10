@@ -127,7 +127,7 @@ public struct TrustLists: Codable, Equatable, Sendable {
 
     public mutating func approve(_ site: String) throws(Broad) {
         guard let host = Self.siteHost(site) else { return }
-        if let broad = Broad.site(host) {
+        if case .failure(let broad) = Broad.approvableSite(host) {
             throw broad
         }
         if !approvedSites.contains(where: { Hosts.same($0, host) }) {

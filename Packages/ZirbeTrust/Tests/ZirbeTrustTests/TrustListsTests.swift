@@ -150,6 +150,15 @@ final class TrustListsTests: XCTestCase {
         XCTAssertEqual(lists.approvedSites, ["evil.com", "example.com"])
     }
 
+    func testASiteWithASharedPartIsRefusedAndAHostBesideThatPartIsKept() {
+        var lists = TrustLists()
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.approve("google.com") }, .sharedPart)
+        XCTAssertEqual(refusal { () throws(Broad) in try lists.approve("https://sites.google.com/view/x") }, .sharedHost)
+        XCTAssertNil(refusal { () throws(Broad) in try lists.approve("https://www.google.com/maps") })
+        XCTAssertEqual(lists.approvedSites, ["www.google.com"])
+        XCTAssertEqual(lists.approvedEntries, ["www.google.com"])
+    }
+
     func testAnApprovedSiteIsRemovedByItsStoredText() throws {
         var lists = try decoded(#"{"approved_sites": ["odd entry", "example.org"]}"#)
         lists.disapprove("odd entry")
