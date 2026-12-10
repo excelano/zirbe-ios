@@ -58,6 +58,7 @@ public final class TrustCenter {
     @ObservationIgnored private var facts: [String: AccountFacts] = [:]
     @ObservationIgnored private var needsFacts = false
     @ObservationIgnored private var regrouped: Set<String> = []
+    @ObservationIgnored private var trackerRecipients: [[String]: (recipient: Recipient, blockRules: String?)] = [:]
     @ObservationIgnored private var newSource = false
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var again = false
@@ -168,9 +169,24 @@ public final class TrustCenter {
             trust: trust,
             sender: judged?.message.from?.address,
             warnings: judged?.warnings,
-            recipient: account.recipient,
+            recipient: trackerRecipient(account).recipient,
             pressed: pressed
         )
+    }
+
+    public func trackerBlockRules(for recipient: Recipient) -> String? {
+        trackerRecipients.values.first { $0.recipient == recipient }.map(\.blockRules) ?? ZirbeTrust.trackerBlockRules(recipient)
+    }
+
+    private func trackerRecipient(_ account: Account) -> (recipient: Recipient, blockRules: String?) {
+        let addresses = [account.emailAddress] + account.aliases
+        if let known = trackerRecipients[addresses] {
+            return known
+        }
+        let recipient = Recipient(addresses)
+        let made = (recipient: recipient, blockRules: ZirbeTrust.trackerBlockRules(recipient))
+        trackerRecipients[addresses] = made
+        return made
     }
 
     public func knownForImages(_ images: ImagesFrom, messageID: String, in thread: Thread?, accountID: String) -> Bool {

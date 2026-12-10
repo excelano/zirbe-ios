@@ -17,6 +17,7 @@ struct MarkedEmailView: View {
     let onPageCodes: ([String]) -> Void
     let onImages: (SeenImages) -> Void
 
+    @Environment(TrustCenter.self) private var trust
     @State private var page: String?
     @State private var codes: [ImageCodes]?
     @State private var loaded: EmailPage?
@@ -44,7 +45,7 @@ struct MarkedEmailView: View {
                     ),
                     images: decide,
                     loadsAll: images.all,
-                    blockRules: trackerBlockRules(images.recipient),
+                    blockRules: trust.trackerBlockRules(for: images.recipient),
                     identity: messageID,
                     allowsTextSelection: false,
                     onLink: onLink,

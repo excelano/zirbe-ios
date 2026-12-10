@@ -657,6 +657,20 @@ final class TrustCenterTests: XCTestCase {
         XCTAssertFalse(hidden.all)
     }
 
+    func testTheTrackerRulesForAnAccountAreTheRulesForItsAddresses() async throws {
+        await set([invoice], work)
+        let policy = center.imagePolicy(.always, messageID: "mid:<a@x>", in: invoiceThread(), account: work, pressed: .neither)
+        let rules = trackerBlockRules(Recipient(["me@example.com"]))
+        XCTAssertEqual(center.trackerBlockRules(for: policy.recipient), rules)
+        XCTAssertEqual(center.trackerBlockRules(for: policy.recipient), rules)
+        var aliased = work
+        aliased.aliases = ["me@other.example"]
+        let aliasedPolicy = center.imagePolicy(.always, messageID: "mid:<a@x>", in: invoiceThread(), account: aliased, pressed: .neither)
+        XCTAssertEqual(aliasedPolicy.recipient, Recipient(["me@example.com", "me@other.example"]))
+        XCTAssertEqual(center.trackerBlockRules(for: aliasedPolicy.recipient), trackerBlockRules(Recipient(["me@example.com", "me@other.example"])))
+        XCTAssertEqual(center.trackerBlockRules(for: Recipient(["else@x.example"])), trackerBlockRules(Recipient(["else@x.example"])))
+    }
+
     func testImageOffersNameTheSenderOnlyWhenItsMessageIsUnwarnedAndNotTheUsers() async throws {
         await set([invoice], work)
         await judge([work])

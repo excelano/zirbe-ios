@@ -62,10 +62,6 @@ public struct Account: Sendable, Hashable, Identifiable, Codable {
         TrustAccount(address: emailAddress, name: displayName ?? "", aliases: aliases)
     }
 
-    public var recipient: Recipient {
-        Recipient([emailAddress] + aliases)
-    }
-
     public var title: String {
         let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? emailAddress : trimmed
