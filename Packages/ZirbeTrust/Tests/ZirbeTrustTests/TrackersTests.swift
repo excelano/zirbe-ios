@@ -82,12 +82,13 @@ final class TrackersTests: XCTestCase {
 
     func testAHostRuleMatchesTheHostAndItsSubdomainsOnly() throws {
         let filter = try XCTUnwrap(urlFilters(trackerBlockRules(Recipient([]))).first { $0.filter.contains("list-manage") }).filter
-        XCTAssertEqual(filter, #"^https?://([^/@]*@)?([^/:@]+\.)?list-manage\.com\.?(:[0-9]+)?/"#)
+        XCTAssertEqual(filter, #"^https?://([^/@]*@)?([^/:@]+\.)?list-manage\.com\.*(:[0-9]+)?/"#)
         for url in [
             "https://list-manage.com/o.gif",
             "http://img.list-manage.com/o.gif",
             "https://a.b.list-manage.com:8443/o.gif",
             "https://list-manage.com./o.gif",
+            "https://list-manage.com../o.gif",
             "https://user@list-manage.com/o.gif",
         ] {
             XCTAssertTrue(matches(filter, url, caseSensitive: false), url)
@@ -135,6 +136,19 @@ final class TrackersTests: XCTestCase {
         let rules = urlFilters(trackerBlockRules(Recipient(["jürgen@example.com"])))
         XCTAssertTrue(rules.allSatisfy { $0.filter.unicodeScalars.allSatisfy(\.isASCII) })
         XCTAssertTrue(rules.contains { $0.filter.hasSuffix("j%c3%bcrgen%40example\\.com") })
+    }
+
+    func testAnAddressIsBlockedAsWebKitWritesItInAWebAddress() throws {
+        let unicode = urlFilters(trackerBlockRules(Recipient(["jürgen@example.com"])))
+        let encoded = try XCTUnwrap(unicode.first { $0.filter.hasSuffix("j%C3%BCrgen@example\\.com") })
+        XCTAssertFalse(encoded.caseSensitive)
+        XCTAssertTrue(matches(encoded.filter, "https://example.org/o?e=j%C3%BCrgen@example.com", caseSensitive: false))
+        XCTAssertTrue(matches(encoded.filter, "https://example.org/j%C3%BCrgen@example.com/p.gif", caseSensitive: false))
+        let quoted = urlFilters(trackerBlockRules(Recipient(["O'Brien@example.com"])))
+        let query = try XCTUnwrap(quoted.first { $0.filter.hasSuffix("o%27brien@example\\.com") })
+        XCTAssertTrue(matches(query.filter, "https://example.org/o?e=O%27Brien@example.com", caseSensitive: false))
+        XCTAssertTrue(quoted.contains { $0.filter.hasSuffix("o'brien@example\\.com") })
+        XCTAssertEqual(quoted.filter { $0.filter.hasSuffix("brien@example\\.com") }.count, 2)
     }
 
     func testTheRulesAreValidJSONWhateverTheAddressHolds() throws {

@@ -16,12 +16,14 @@ let trackerHiddenDeclarations = TrustText.split(GeneratedTables.trackerHiddenDec
 }
 
 public struct Recipient: Equatable, Sendable {
-    let lowercase: [String]
-    let asWritten: [String]
+    let lowercase: [[UInt8]]
+    let asWritten: [[UInt8]]
+    let inWebAddress: [[UInt8]]
 
     public init(_ addresses: [String]) {
-        var lowercase: Set<String> = []
-        var asWritten: Set<String> = []
+        var lowercase: Set<[UInt8]> = []
+        var asWritten: Set<[UInt8]> = []
+        var inWebAddress: Set<[UInt8]> = []
         for address in addresses {
             let address = TrustText.asciiLowercased(TrustText.trimmed(address))
             guard !address.isEmpty else { continue }
@@ -34,10 +36,12 @@ public struct Recipient: Equatable, Sendable {
                 asWritten.insert(urlSafe(standard))
                 asWritten.insert(standard)
             }
-            lowercase.insert(address)
+            lowercase.insert(bytes)
+            inWebAddress.formUnion(WebAddress.writtenForms(address).map { Array($0.utf8) })
         }
-        self.lowercase = lowercase.sorted(by: TrustText.precedes)
-        self.asWritten = asWritten.sorted(by: TrustText.precedes)
+        self.lowercase = lowercase.sorted { $0.lexicographicallyPrecedes($1) }
+        self.asWritten = asWritten.sorted { $0.lexicographicallyPrecedes($1) }
+        self.inWebAddress = inWebAddress.subtracting(lowercase).sorted { $0.lexicographicallyPrecedes($1) }
     }
 
     public func named(in url: String) -> Bool {
@@ -48,9 +52,8 @@ public struct Recipient: Equatable, Sendable {
         let afterHost = url.afterHost
         let decoded = Array(String(decoding: percentDecoded(afterHost), as: UTF8.self).utf8)
         return [afterHost, decoded].contains { text in
-            let lowered = Array(TrustText.asciiLowercased(String(decoding: text, as: UTF8.self)).utf8)
-            return lowercase.contains { holds(lowered, Array($0.utf8)) }
-                || asWritten.contains { holds(text, Array($0.utf8)) }
+            let lowered = text.map { (0x41...0x5A).contains($0) ? $0 + 0x20 : $0 }
+            return lowercase.contains { TrustText.holds(lowered, $0) } || asWritten.contains { TrustText.holds(text, $0) }
         }
     }
 }
@@ -60,7 +63,7 @@ public func declaredTracker(width: String?, height: String?, style: String?, hid
         let parts = TrustText.split(declaration, on: ":", limit: 1, keepingEmpty: true)
         guard parts.count == 2 else { return nil }
         let value = TrustText.trimmed(TrustText.asciiLowercased(parts[1]))
-        let important = withoutSuffix(value, "important").flatMap { withoutSuffix(trimmedEnd($0), "!") }
+        let important = withoutSuffix(value, "important").flatMap { withoutSuffix(TrustText.trimmed($0), "!") }
         return (TrustText.asciiLowercased(TrustText.trimmed(parts[0])), TrustText.trimmed(important ?? value))
     }
     let tiny = [width, height].compactMap { $0 }.contains(where: atMostOnePixel)
@@ -94,13 +97,13 @@ public func trackerBlockRules(_ recipient: Recipient) -> String? {
 
 func trackerBlockRules(from hosts: [String], recipient: Recipient) -> String? {
     var rules = hosts.map { host in
-        blockRule(#"^https?://([^/@]*@)?([^/:@]+\.)?"# + regexEscaped(host) + #"\.?(:[0-9]+)?/"#, caseSensitive: false)
+        blockRule(#"^https?://([^/@]*@)?([^/:@]+\.)?"# + regexEscaped(host) + #"\.*(:[0-9]+)?/"#, caseSensitive: false)
     }
     let afterHost = "^https?://[^/]+/.*"
-    for needle in recipient.lowercase where needle.unicodeScalars.allSatisfy(\.isASCII) {
+    for needle in (recipient.lowercase + recipient.inWebAddress).map(text) where needle.unicodeScalars.allSatisfy(\.isASCII) {
         rules.append(blockRule(afterHost + regexEscaped(needle), caseSensitive: false))
     }
-    for needle in recipient.asWritten {
+    for needle in recipient.asWritten.map(text) {
         rules.append(blockRule(afterHost + regexEscaped(needle), caseSensitive: true))
         let escaped = TrustText.split(needle, on: "+", keepingEmpty: true).joined(separator: "%2B")
         let encoded = TrustText.split(escaped, on: "/", keepingEmpty: true).joined(separator: "%2F")
@@ -134,7 +137,7 @@ private func jsonString(_ text: String) -> String {
         case "\"": written += "\\\""
         case "\\": written += "\\\\"
         case _ where scalar.value < 0x20:
-            written += "\\u00" + hex([UInt8(scalar.value)])
+            written += "\\u00" + String(decoding: hex([UInt8(scalar.value)]), as: UTF8.self)
         default: written.unicodeScalars.append(scalar)
         }
     }
@@ -145,77 +148,58 @@ private func isWeb(_ url: WebAddress) -> Bool {
     url.scheme == "https" || url.scheme == "http"
 }
 
-private func holds(_ text: [UInt8], _ needle: [UInt8]) -> Bool {
-    guard needle.count <= text.count else { return false }
-    return (0...(text.count - needle.count)).contains { text[$0..<($0 + needle.count)].elementsEqual(needle) }
+private func text(_ bytes: [UInt8]) -> String {
+    String(decoding: bytes, as: UTF8.self)
 }
 
-private func percentEncodedAddress(_ bytes: [UInt8]) -> String {
-    var encoded = ""
-    for byte in bytes {
+private func percentEncodedAddress(_ bytes: [UInt8]) -> [UInt8] {
+    bytes.flatMap { byte -> [UInt8] in
         switch byte {
         case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"),
              UInt8(ascii: "-"), UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "~"):
-            encoded.unicodeScalars.append(Unicode.Scalar(byte))
+            [byte]
         default:
-            encoded += "%" + hex([byte])
+            [UInt8(ascii: "%")] + hex([byte])
+        }
+    }
+}
+
+private func hex(_ bytes: [UInt8]) -> [UInt8] {
+    let digits = Array("0123456789abcdef".utf8)
+    return bytes.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 0x0F)]] }
+}
+
+private func base64Inner(_ address: [UInt8], prefix: Int) -> [UInt8] {
+    let bytes = [UInt8](repeating: 0, count: prefix) + address
+    return Array(base64(bytes)[((prefix * 8 + 5) / 6)..<(bytes.count * 8 / 6)])
+}
+
+private func base64(_ bytes: [UInt8]) -> [UInt8] {
+    let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".utf8)
+    var encoded: [UInt8] = []
+    for start in stride(from: 0, to: bytes.count, by: 3) {
+        let chunk = Array(bytes[start..<min(start + 3, bytes.count)])
+        let joined = chunk.enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (16 - 8 * $1.offset) }
+        for index in 0...chunk.count {
+            encoded.append(alphabet[Int(joined >> (18 - 6 * index) & 0x3F)])
         }
     }
     return encoded
 }
 
-private func hex(_ bytes: [UInt8]) -> String {
-    let digits = Array("0123456789abcdef".unicodeScalars)
-    var text = ""
-    for byte in bytes {
-        text.unicodeScalars.append(digits[Int(byte >> 4)])
-        text.unicodeScalars.append(digits[Int(byte & 0x0F)])
-    }
-    return text
-}
-
-private func base64Inner(_ address: [UInt8], prefix: Int) -> String {
-    let bytes = [UInt8](repeating: 0, count: prefix) + address
-    let encoded = Array(base64(bytes).unicodeScalars)
-    let first = (prefix * 8 + 5) / 6
-    let last = bytes.count * 8 / 6
-    return String(String.UnicodeScalarView(encoded[first..<last]))
-}
-
-private func base64(_ bytes: [UInt8]) -> String {
-    let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".unicodeScalars)
-    var text = ""
-    for start in stride(from: 0, to: bytes.count, by: 3) {
-        let chunk = Array(bytes[start..<min(start + 3, bytes.count)])
-        let joined = chunk.enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (16 - 8 * $1.offset) }
-        for index in 0...chunk.count {
-            text.unicodeScalars.append(alphabet[Int(joined >> (18 - 6 * index) & 0x3F)])
+private func urlSafe(_ standard: [UInt8]) -> [UInt8] {
+    standard.map { byte in
+        switch byte {
+        case UInt8(ascii: "+"): UInt8(ascii: "-")
+        case UInt8(ascii: "/"): UInt8(ascii: "_")
+        default: byte
         }
     }
-    return text
-}
-
-private func urlSafe(_ standard: String) -> String {
-    String(String.UnicodeScalarView(standard.unicodeScalars.map { scalar in
-        switch scalar {
-        case "+": "-"
-        case "/": "_"
-        default: scalar
-        }
-    }))
 }
 
 private func withoutSuffix(_ text: String, _ suffix: String) -> String? {
     guard text.utf8.reversed().starts(with: suffix.utf8.reversed()) else { return nil }
     return String(String.UnicodeScalarView(text.unicodeScalars.dropLast(suffix.unicodeScalars.count)))
-}
-
-private func trimmedEnd(_ text: String) -> String {
-    var scalars = text.unicodeScalars
-    while let last = scalars.last, TrustText.isWhitespace(last) {
-        scalars.removeLast()
-    }
-    return String(scalars)
 }
 
 private func atMostOnePixel(_ length: String) -> Bool {

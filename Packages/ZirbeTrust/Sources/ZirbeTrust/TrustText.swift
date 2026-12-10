@@ -87,8 +87,10 @@ public enum TrustText {
     }
 
     static func holds(_ text: String, _ part: String) -> Bool {
-        let text = Array(text.unicodeScalars)
-        let part = Array(part.unicodeScalars)
+        holds(Array(text.unicodeScalars), Array(part.unicodeScalars))
+    }
+
+    static func holds<Element: Equatable>(_ text: [Element], _ part: [Element]) -> Bool {
         guard part.count <= text.count else { return false }
         return (0...(text.count - part.count)).contains { text[$0..<($0 + part.count)].elementsEqual(part) }
     }

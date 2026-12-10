@@ -595,6 +595,14 @@ private struct Parser {
     }
 }
 
+extension WebAddress {
+    static func writtenForms(_ text: String) -> Set<String> {
+        Set([Encode.path, Encode.specialQuery, Encode.fragment].map { set in
+            String(decoding: text.unicodeScalars.flatMap { Encode.encoded($0, set) }, as: UTF8.self)
+        })
+    }
+}
+
 private enum Encode {
     static func controls(_ byte: UInt8) -> Bool { byte < 0x20 || byte == 0x7F }
     static func fragment(_ byte: UInt8) -> Bool { controls(byte) || " \"<>`".utf8.contains(byte) }
