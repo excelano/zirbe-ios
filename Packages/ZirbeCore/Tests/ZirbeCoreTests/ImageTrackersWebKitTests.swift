@@ -105,13 +105,15 @@ final class ImageTrackersWebKitTests: XCTestCase {
             <p>Hello</p>
             <img src="\(near)/plain.gif" width="40" height="40">
             <img src="\(near)/hop" width="40" height="40">
+            <img src="\(near)/coded" width="40" height="40">
             <img src="\(near)/pixel.gif" width="1" height="1">
             <img src="\(near)/named.gif?e=sam@mail.example" width="40" height="40">
             """
         server.redirect("/hop", to: near + "/open.gif?u=sam%40mail.example")
+        server.redirect("/coded", to: near + "/seen.gif?b=" + Data("u=sam@mail.example".utf8).base64EncodedString())
         let rules = try XCTUnwrap(trackerBlockRules(recipient))
         let trackers = try await shown(html, policy: ImagePolicy(all: true, sites: [], recipient: recipient), blockRules: rules, server: server)
-        XCTAssertEqual(server.requested, ["/hop", "/plain.gif"])
+        XCTAssertEqual(server.requested, ["/coded", "/hop", "/plain.gif"])
         XCTAssertEqual(trackers, 2)
     }
 

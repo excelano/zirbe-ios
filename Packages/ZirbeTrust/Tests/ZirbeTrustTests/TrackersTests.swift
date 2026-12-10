@@ -132,6 +132,31 @@ final class TrackersTests: XCTestCase {
         XCTAssertFalse(base64.contains { matches($0.filter, lowered, caseSensitive: true) })
     }
 
+    func testTheRulesCatchEveryFormOfTheAddressThePageCheckCatches() throws {
+        let address = "someone>x@example.com"
+        let rules = urlFilters(trackerBlockRules(from: [], recipient: Recipient([address])))
+        var forms = [
+            address,
+            address.uppercased(),
+            "someone%3Ex%40example.com",
+            "f6e2c9740cd05eb034d9290727824883",
+            "F6E2C9740CD05EB034D9290727824883",
+            "5884e06e92f99bbf2d4bda35b51624f2981169fce4378cf07a4c3e9a5e6be2cf",
+        ]
+        for prefix in ["", "u", "id"] {
+            let standard = Data("\(prefix)\(address)".utf8).base64EncodedString()
+            let urlSafe = standard.replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            let encoded = standard.replacingOccurrences(of: "+", with: "%2B").replacingOccurrences(of: "/", with: "%2F")
+            forms += [standard, urlSafe, encoded]
+        }
+        XCTAssertTrue(forms.contains { $0.contains("+") })
+        for form in forms {
+            let url = "https://example.org/o.gif?x=\(form)"
+            XCTAssertTrue(rules.contains { matches($0.filter, url, caseSensitive: $0.caseSensitive) }, form)
+            XCTAssertEqual(tracker(url: url, recipient: Recipient([address])), .recipient, form)
+        }
+    }
+
     func testAnAddressOutsideASCIIGivesOnlyItsEncodedForms() {
         let rules = urlFilters(trackerBlockRules(Recipient(["jürgen@example.com"])))
         XCTAssertTrue(rules.allSatisfy { $0.filter.unicodeScalars.allSatisfy(\.isASCII) })
