@@ -6,13 +6,11 @@ version = "1.17.1"
 
 [locales."en-us"]
 whats-new = """
-Zirbe learns what junk looks like from your own mail. Move to Junk teaches \
-the filter, and Not Junk moves a conversation back to your inbox and teaches \
-it the other way. New mail the filter thinks is junk stays in your inbox \
-marked Likely junk, without a notification or a count on the badge. Mail \
-from people you know or have written to is never marked. The filter learns \
-on this device from its junk folder and inbox, and the words it keeps stay \
-on the device.
+Zirbe learns junk from your own mail. Move to Junk and Not Junk \
+teach a filter that runs on this device and keeps its words there. New \
+mail it judges junk stays in your inbox marked Likely junk, with no \
+notification and no count on the badge. Mail from people you know or have \
+written to is never marked.
 
 Pictures in email load by who sent them. Settings has Never, From Known \
 Senders and Always; senders and sites you pick with Always Show Images keep \
@@ -20,21 +18,17 @@ loading under any setting, and People and Sites lists them. Images Zirbe \
 recognizes as trackers, such as a 1-pixel image or one that contains your \
 address, are left out under every setting, and the image bar says how many.
 
-A program attached to an email, such as an installer, a script, a shortcut \
-or an archive that holds one, does not open, share to another app or save \
-to Files. Its chip is marked, and tapping it says what the file is.
-
-A risky file, such as a document that can run macros, an archive or an \
-attached email, still shows a preview, but Share and Save to Files first \
-warn you what the risk is.
+A program attached to an email, such as an installer, a script or an archive \
+that holds one, does not open, share or save; its chip is marked and says \
+what the file is. A risky file, such as a document that can run macros, \
+still shows a preview, but Share and Save to Files warn you first.
 
 An attached web page opens inside Zirbe instead of a browser, with its \
-links checked and its pictures following the same rules as the message's. \
+links checked and its pictures under the message's rules. \
 A saved web archive opens only in Zirbe for desktop.
 
 A name that hides its type, such as invoice.pdf.exe, is judged by what the \
-file really is, and the chip says what it hides. Who sent a file makes no \
-difference to any of this.
+file really is, and the chip says what it hides.
 
 Zirbe talks only to your own mail servers, the sites that hold the pictures \
 you let load, and, when you sign in with Microsoft, Microsoft's sign-in \
