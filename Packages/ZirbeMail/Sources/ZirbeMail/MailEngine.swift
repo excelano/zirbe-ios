@@ -304,6 +304,72 @@ public actor MailEngine {
         }
     }
 
+    /// The text a junk filter reads from each of these messages: the first text
+    /// part written inline, plain before HTML, decoded and cut to
+    /// `filterTextCap` bytes. A message the server no longer holds, one with no
+    /// text part, and one whose part is over `filterPartUpTo` is absent.
+    public func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart] {
+        guard !uids.isEmpty else { return [:] }
+        return try await perform {
+            do {
+                _ = try await self.server.select(mailbox)
+            } catch IMAPError.selectFailed {
+                throw MailEngineError.mailboxNotFound
+            }
+            var chosen: [(uid: UID, part: MessagePart, html: Bool)] = []
+            for number in uids {
+                let uid = UID(number)
+                let structure: [MessagePart]
+                do {
+                    structure = try await self.server.structure(of: uid)
+                } catch {
+                    guard case IMAPError.fetchFailed = error,
+                          try await self.server.searchUIDs([.uid(Int(number))]).isEmpty
+                    else { throw error }
+                    continue
+                }
+                if let plain = Self.filterLeaf(in: structure, type: "text/plain") {
+                    chosen.append((uid, plain, false))
+                } else if let html = Self.filterLeaf(in: structure, type: "text/html") {
+                    chosen.append((uid, html, true))
+                }
+            }
+            let wanted = chosen.filter { ($0.part.size ?? 0) <= Self.filterPartUpTo }
+            guard !wanted.isEmpty else { return [:] }
+            let fetched = try await self.server.parts(wanted.map { ($0.uid, $0.part.section) })
+            var parts: [UInt32: FilterPart] = [:]
+            for entry in wanted {
+                guard let data = fetched[entry.uid]?.first(where: { $0.section == entry.part.section })?.data else { continue }
+                var filled = entry.part
+                filled.data = data
+                guard let text = Self.readableText(of: filled) else { continue }
+                parts[entry.uid.value] = FilterPart(text: Self.capped(text), html: entry.html)
+            }
+            return parts
+        }
+    }
+
+    /// The most text of a message a junk filter reads, in bytes.
+    public static let filterTextCap = 32 * 1024
+
+    /// The largest part downloaded for a junk filter.
+    static let filterPartUpTo = 1024 * 1024
+
+    static func filterLeaf(in parts: [MessagePart], type: String) -> MessagePart? {
+        parts.first {
+            $0.contentType.lowercased().hasPrefix(type)
+                && $0.disposition?.lowercased() != "attachment"
+                && $0.filename == nil
+        }
+    }
+
+    static func capped(_ text: String) -> String {
+        var end = min(text.utf8.count, filterTextCap)
+        let bytes = Array(text.utf8)
+        while end > 0, end < bytes.count, bytes[end] & 0xC0 == 0x80 { end -= 1 }
+        return String(decoding: bytes[..<end], as: UTF8.self)
+    }
+
     /// Fetch one message's raw HTML body, over the warm session, for the Web
     /// View. Unlike `fetchTextBodies` this returns the markup verbatim (not
     /// reduced to text), so a `WKWebView` can render it, along with the inline

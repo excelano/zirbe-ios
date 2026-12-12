@@ -20,6 +20,7 @@ extension MailEnvelope {
             // Some automated senders (E*TRADE's alerts) omit the Date header;
             // the server's arrival time keeps such mail in its place in the inbox.
             date: info.date ?? info.internalDate,
+            arrived: info.internalDate,
             messageID: info.messageId?.description,
             inReplyTo: info.inReplyTo?.description,
             references: (info.references ?? []).map(\.description),
@@ -35,12 +36,15 @@ extension MailEnvelope {
             listName: Self.listIdentity(info.additionalFields?["list-id"])?.name,
             listPost: Self.listPostAddress(info.additionalFields?["list-post"]),
             unsubscribe: Self.bracketedLinks(info.additionalFields?["list-unsubscribe"]),
-            listHeaders: info.additionalFields?["list-id"] != nil || info.additionalFields?["list-unsubscribe"] != nil
+            listHeaders: info.additionalFields?["list-id"] != nil || info.additionalFields?["list-unsubscribe"] != nil,
+            spamHeaders: (info.additionalFields ?? [:]).filter { Self.spamHeaderNames.contains($0.key) }
         )
     }
 }
 
 extension MailEnvelope {
+    static let spamHeaderNames: Set<String> = ["x-spam-flag", "x-spam-status", "x-spam-score", "x-spam-level"]
+
     static func headerValue(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

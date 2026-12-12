@@ -7,7 +7,7 @@ public enum AttachmentGroup: Int, CaseIterable, Comparable, Sendable {
     case webPage
     case program
 
-    var key: String {
+    public var key: String {
         switch self {
         case .ordinary: "ordinary"
         case .risky: "risky"

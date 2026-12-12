@@ -51,6 +51,22 @@ final class MappingTests: XCTestCase {
         XCTAssertEqual(envelope.id, "uid:42")
     }
 
+    func testAnEnvelopeKeepsItsArrivalTimeAndOnlyTheSpamHeaders() {
+        let arrived = Date(timeIntervalSince1970: 2_000)
+        let info = MessageInfo(
+            sequenceNumber: SequenceNumber(1),
+            date: Date(timeIntervalSince1970: 1_000),
+            internalDate: arrived,
+            additionalFields: ["x-spam-flag": "YES", "x-spam-score": "7.1", "x-mailer": "Mailer 1"]
+        )
+
+        let envelope = MailEnvelope(info)
+
+        XCTAssertEqual(envelope.arrived, arrived)
+        XCTAssertEqual(envelope.spamHeaders, ["x-spam-flag": "YES", "x-spam-score": "7.1"])
+        XCTAssertNil(MailEnvelope(MessageInfo(sequenceNumber: SequenceNumber(2))).arrived)
+    }
+
     func testEnvelopeWithoutOptionalHeadersIsEmptyNotNil() {
         let envelope = MailEnvelope(MessageInfo(sequenceNumber: SequenceNumber(1)))
 

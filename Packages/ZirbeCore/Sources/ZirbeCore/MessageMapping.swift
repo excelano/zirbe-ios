@@ -6,6 +6,7 @@
 // mail is fetched.
 
 import ZirbeMail
+import ZirbeTrust
 
 extension Message {
     /// Build a domain message from a fetched envelope, parsing the raw address
@@ -32,7 +33,8 @@ extension Message {
             unsubscribe: envelope.unsubscribe,
             isListMail: envelope.listHeaders,
             kinds: MessageKind.classify(MessageKind.facts(of: envelope)),
-            mailboxName: mailbox
+            mailboxName: mailbox,
+            arrived: envelope.arrived
         )
     }
 }
@@ -41,5 +43,29 @@ extension MessageAttachment {
     /// Build a domain attachment from the mail layer's resolved transport value.
     init(_ info: AttachmentInfo) {
         self.init(filename: info.filename, mimeType: info.mimeType, partID: info.partID)
+    }
+}
+
+extension JunkText {
+    static func tokens(of envelope: MailEnvelope, part: FilterPart?) -> [String] {
+        let facts = MessageKind.facts(of: envelope)
+        let (spamFlag, spamScore) = spamFacts(envelope.spamHeaders.map { ($0.key, $0.value) })
+        let groups = envelope.parts
+            .filter { part in
+                part.mimeType != "text/plain" && part.mimeType != "text/html" || part.disposition == "attachment"
+            }
+            .filter { $0.contentID == nil || $0.disposition == "attachment" }
+            .map { Attachments.byName($0.filename ?? "", mime: $0.mimeType).group.key }
+        return tokens(JunkFacts(
+            from: AddressParser.parseList(envelope.from).first?.address,
+            replyTo: envelope.replyTo.flatMap(AddressParser.parseList).first?.address,
+            subject: envelope.subject?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            text: part.map { filterText($0.text, html: $0.html) } ?? "",
+            html: facts.html,
+            list: envelope.listHeaders,
+            attachmentGroups: Array(Set(groups)).sorted(),
+            spamFlag: spamFlag,
+            spamScore: spamScore
+        ))
     }
 }

@@ -26,6 +26,7 @@ struct DemoTransport: IMAPTransport, SMTPTransport {
     func listMailboxes() async throws -> [MailboxInfo] { throw Offline() }
     func sentMailbox() async throws -> String { "Sent" }
     func fetchTextBodies(in mailbox: String, messages: [(id: String, uid: UInt32)]) async throws -> [String: MessageBody] { throw Offline() }
+    func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart] { throw Offline() }
     func fetchHTMLBody(in mailbox: String, uid: UInt32) async throws -> HTMLBody? {
         guard uid == DemoData.linksMessageUID else { throw Offline() }
         return HTMLBody(html: DemoData.linksPage)

@@ -28,7 +28,7 @@ actor FakeMailServer: IMAPTransport {
     /// The operations a test can fail, and the log records.
     enum Operation: Hashable {
         case connect, fetchRecentEnvelopes, fetchEnvelopes, searchMessageIDs, mailboxState, searchEnvelopes, listMailboxes, sentMailbox, draftsMailbox, fetchTextBodies
-        case fetchHTMLBody, fetchAttachment, saveToSent, saveToDrafts, removeDraft
+        case fetchHTMLBody, fetchFilterParts, fetchAttachment, saveToSent, saveToDrafts, removeDraft
         case setSeen, setFlagged, setAnswered, idleChanges, trash, move, archive, markJunk
     }
 
@@ -74,6 +74,9 @@ actor FakeMailServer: IMAPTransport {
     /// Every message appended by `saveToSent`, in order.
     private(set) var sentCopies: [OutgoingMessage] = []
     private(set) var calendarDownloads = 0
+    /// Every filter-part fetch, kept apart from `calls`.
+    private(set) var filterFetches: [(mailbox: String, uids: [UInt32])] = []
+    private var filterParts: [String: [UInt32: FilterPart]] = [:]
 
     private var failOnce: Set<Operation> = []
     private var failAlways: Set<Operation> = []
@@ -324,6 +327,17 @@ actor FakeMailServer: IMAPTransport {
             if let body = folder.bodies[uid] { result[id] = body }
         }
         return result
+    }
+
+    func setFilterPart(_ part: FilterPart, in mailbox: String, uid: UInt32) {
+        filterParts[mailbox, default: [:]][uid] = part
+    }
+
+    func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart] {
+        filterFetches.append((mailbox, uids))
+        try check(.fetchFilterParts, in: mailbox)
+        guard folders[mailbox] != nil else { throw MailEngineError.mailboxNotFound }
+        return filterParts[mailbox]?.filter { uids.contains($0.key) } ?? [:]
     }
 
     func fetchHTMLBody(in mailbox: String, uid: UInt32) async throws -> HTMLBody? {

@@ -63,6 +63,9 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     /// Whether the message has a `List-Id` or `List-Unsubscribe` header; nil
     /// while its headers are owed a reread from the server.
     var listMail: Bool?
+    /// The junk filter's tokens, as JSON; nil until the message's text part is read.
+    var junkTokens: [String]?
+    var arrived: Date?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
         var filed = message
@@ -95,6 +98,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.kinds = message.kinds.isEmpty ? nil : MessageKind.allCases.filter(message.kinds.contains).map(\.rawValue)
         self.replyTo = message.replyTo.isEmpty ? nil : message.replyTo
         self.listMail = message.isListMail
+        self.junkTokens = message.junkTokens.isEmpty ? nil : message.junkTokens
+        self.arrived = message.arrived
         self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
     }
@@ -118,7 +123,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     static func headerColumns(in db: Database) throws -> [String] {
         try db.columns(in: databaseTableName)
             .map(\.name)
-            .filter { $0 != "id" && $0 != "accountID" && $0 != "media" && $0 != "invite" && $0 != "sentUID" && !bodyColumns.contains($0) }
+            .filter { $0 != "id" && $0 != "accountID" && $0 != "media" && $0 != "invite" && $0 != "sentUID" && $0 != "junkTokens" && !bodyColumns.contains($0) }
     }
 
     static func mergeMedia(_ media: Int, id: String, accountID: String, in db: Database) throws {
@@ -156,7 +161,9 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             mailingList: mailingList,
             unsubscribe: unsubscribe ?? [],
             isListMail: listMail ?? false,
-            mailboxName: mailboxName
+            mailboxName: mailboxName,
+            junkTokens: junkTokens ?? [],
+            arrived: arrived
         )
     }
 }
@@ -756,6 +763,62 @@ public final class MailStore: @unchecked Sendable {
                     try SearchIndex.index(row, in: db)
                 }
             }
+        }
+    }
+
+    /// The ids among `ids` whose junk tokens have not been read yet.
+    public func messageIDsLackingJunkTokens(_ ids: [String], accountID: String) async throws -> Set<String> {
+        try await database.read { db in
+            var lacking: Set<String> = []
+            for start in stride(from: 0, to: ids.count, by: 200) {
+                let batch = Array(ids[start..<min(start + 200, ids.count)])
+                lacking.formUnion(try String.fetchAll(db, sql: """
+                    SELECT id FROM message
+                    WHERE accountID = ? AND junkTokens IS NULL AND id IN (\(databaseQuestionMarks(count: batch.count)))
+                    """, arguments: StatementArguments([accountID] + batch)))
+            }
+            return lacking
+        }
+    }
+
+    public func setJunkTokens(_ tokens: [String: [String]], accountID: String) async throws {
+        guard !tokens.isEmpty else { return }
+        try await database.write { db in
+            for (id, words) in tokens {
+                try db.execute(
+                    sql: "UPDATE message SET junkTokens = ? WHERE accountID = ? AND id = ?",
+                    arguments: [try String(data: JSONEncoder().encode(words), encoding: .utf8), accountID, id]
+                )
+            }
+        }
+    }
+
+    /// The server-backed messages of the given threads, with the tokens they hold.
+    public func junkSamples(threadIDs: [String], accountID: String) async throws -> [Message] {
+        guard !threadIDs.isEmpty else { return [] }
+        return try await database.read { db in
+            try MessageRow
+                .filter(Column("accountID") == accountID && threadIDs.contains(Column("threadID")) && Column("uid") != nil)
+                .fetchAll(db)
+                .map(\.message)
+        }
+    }
+
+    public func isJunkTrained(accountID: String) async throws -> Bool {
+        try await database.read { db in
+            try Bool.fetchOne(db, sql: "SELECT junkTrained FROM account WHERE id = ?", arguments: [accountID]) ?? false
+        }
+    }
+
+    public func setJunkTrained(_ trained: Bool, accountID: String) async throws {
+        try await database.write { db in
+            try db.execute(sql: "UPDATE account SET junkTrained = ? WHERE id = ?", arguments: [trained, accountID])
+        }
+    }
+
+    public func clearJunkTrained() async throws {
+        try await database.write { db in
+            try db.execute(sql: "UPDATE account SET junkTrained = 0")
         }
     }
 
@@ -2511,6 +2574,15 @@ public final class MailStore: @unchecked Sendable {
                     invite = NULL, listMail = NULL, media = 0
                 WHERE id LIKE 'uid:%' AND uid IS NOT NULL
                 """)
+        }
+        migrator.registerMigration("v41-junk-filter") { db in
+            try db.alter(table: "message") { t in
+                t.add(column: "junkTokens", .text)
+                t.add(column: "arrived", .datetime)
+            }
+            try db.alter(table: "account") { t in
+                t.add(column: "junkTrained", .boolean).notNull().defaults(to: false)
+            }
         }
         return migrator
     }()

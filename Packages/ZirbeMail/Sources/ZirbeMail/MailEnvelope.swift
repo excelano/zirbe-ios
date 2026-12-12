@@ -111,6 +111,18 @@ public struct EnvelopePart: Sendable, Hashable {
     }
 }
 
+/// The text a junk filter reads from a message: its first text part, decoded
+/// and cut to `MailEngine.filterTextCap` bytes, and whether that part is HTML.
+public struct FilterPart: Sendable, Hashable {
+    public var text: String
+    public var html: Bool
+
+    public init(text: String, html: Bool) {
+        self.text = text
+        self.html = html
+    }
+}
+
 /// A message's envelope, including the RFC 5322 threading headers that decide
 /// which conversation a message belongs to. `from`/`to` are raw header strings
 /// for now; parsing into participants belongs to the domain layer.
@@ -124,6 +136,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
     public var to: [String]
     public var cc: [String]
     public var date: Date?
+    /// The server's arrival time for the message (its INTERNALDATE).
+    public var arrived: Date?
     /// The message's own `Message-ID`.
     public var messageID: String?
     /// `In-Reply-To`: the single message this one answers.
@@ -154,6 +168,9 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
     public var unsubscribe: [String]
     /// Whether the message has a `List-Id` or `List-Unsubscribe` header, in any form.
     public var listHeaders: Bool
+    /// The spam headers the message arrived with (`X-Spam-Flag`, `X-Spam-Status`,
+    /// `X-Spam-Score`, `X-Spam-Level`), keyed by lowercased name.
+    public var spamHeaders: [String: String]
 
     /// Stable identity for SwiftUI lists: the UID when present, else the
     /// Message-ID, else the sequence number.
@@ -172,6 +189,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         to: [String] = [],
         cc: [String] = [],
         date: Date? = nil,
+        arrived: Date? = nil,
         messageID: String? = nil,
         inReplyTo: String? = nil,
         references: [String] = [],
@@ -185,7 +203,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         listName: String? = nil,
         listPost: String? = nil,
         unsubscribe: [String] = [],
-        listHeaders: Bool = false
+        listHeaders: Bool = false,
+        spamHeaders: [String: String] = [:]
     ) {
         self.sequenceNumber = sequenceNumber
         self.uid = uid
@@ -195,6 +214,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         self.to = to
         self.cc = cc
         self.date = date
+        self.arrived = arrived
         self.messageID = messageID
         self.inReplyTo = inReplyTo
         self.references = references
@@ -209,6 +229,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         self.listPost = listPost
         self.unsubscribe = unsubscribe
         self.listHeaders = listHeaders
+        self.spamHeaders = spamHeaders
     }
 }
 

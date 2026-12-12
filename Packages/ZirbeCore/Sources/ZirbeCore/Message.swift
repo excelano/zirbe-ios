@@ -5,6 +5,7 @@
 // RFC 5322 threading headers the JWZ pass needs, plus the fields the UI shows.
 
 import Foundation
+import ZirbeTrust
 
 /// The delivery state of a locally-composed message. Every received or
 /// server-synced message is `.sent` (the default), since the server holding it
@@ -79,6 +80,11 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var inSent: Bool
     /// Whether the message is filed in the account's Drafts folder.
     public var inDrafts: Bool
+    /// The tokens the junk filter reads, empty until the message's text part is
+    /// fetched.
+    public var junkTokens: [String]
+    /// When the server received the message (its INTERNALDATE).
+    public var arrived: Date?
 
     public init(
         messageID: String? = nil,
@@ -106,7 +112,9 @@ public struct Message: Sendable, Hashable, Identifiable {
         kinds: Set<MessageKind> = [],
         mailboxName: String? = nil,
         inSent: Bool = false,
-        inDrafts: Bool = false
+        inDrafts: Bool = false,
+        junkTokens: [String] = [],
+        arrived: Date? = nil
     ) {
         self.messageID = messageID
         self.uid = uid
@@ -134,9 +142,21 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.mailboxName = mailboxName
         self.inSent = inSent
         self.inDrafts = inDrafts
+        self.junkTokens = junkTokens
+        self.arrived = arrived
     }
 
     public var isInviteResponse: Bool { invite?.isAnswer ?? false }
+
+    /// The key the junk filter files this message under.
+    public var junkKey: String {
+        JunkFilter.messageKey(
+            messageID: messageID,
+            from: from?.address,
+            unixSeconds: Int((date ?? arrived)?.timeIntervalSince1970 ?? 0),
+            subject: subject?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        )
+    }
 
     /// Whether this message is a reaction (tapback) rather than a chat message.
     public var isReaction: Bool { reaction != nil }

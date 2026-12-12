@@ -159,4 +159,56 @@ final class MailEngineTests: XCTestCase {
         ]
         XCTAssertEqual(MailEngine.trailingTextLeaves(in: parts).map(\.section), [Section([2])])
     }
+
+    private func leaf(_ section: String, _ type: String, filename: String? = nil, disposition: String? = nil, size: Int? = nil) -> MessagePart {
+        MessagePart(
+            sectionString: section, contentType: type, disposition: disposition, filename: filename,
+            contentId: nil, size: size, enclosingMultiparts: [EnclosingMultipart(path: [], subtype: "alternative")]
+        )
+    }
+
+    func testFilterPartsReadThePlainPartAndSkipAnAttachedTextFile() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Offer", parts: [
+            (leaf("1", "text/plain", filename: "notes.txt"), Data("A file.".utf8)),
+            (leaf("2", "text/plain; charset=utf-8"), Data("Cheap watches.".utf8)),
+            (leaf("3", "text/html; charset=utf-8"), Data("<p>Cheap watches.</p>".utf8)),
+        ])
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1])
+
+        XCTAssertEqual(parts[1], FilterPart(text: "Cheap watches.", html: false))
+    }
+
+    func testFilterPartsFallBackToTheHTMLPartAndSayItIsHTML() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Offer", parts: [(leaf("1", "text/html; charset=utf-8"), Data("<p>Cheap watches.</p>".utf8))])
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1])
+
+        XCTAssertEqual(parts[1], FilterPart(text: "<p>Cheap watches.</p>", html: true))
+    }
+
+    func testFilterPartsAreCutToTheCapOnACharacterBoundary() async throws {
+        let fake = FakeIMAP()
+        let text = String(repeating: "a", count: MailEngine.filterTextCap - 1) + "\u{e9}tail"
+        await fake.deliver("Long", parts: [(leaf("1", "text/plain; charset=utf-8"), Data(text.utf8))])
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1])
+
+        XCTAssertEqual(parts[1]?.text, String(repeating: "a", count: MailEngine.filterTextCap - 1))
+    }
+
+    func testFilterPartsLeaveOutAPartTooLargeToDownloadAndAMessageTheServerLost() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Huge", parts: [(leaf("1", "text/plain", size: MailEngine.filterPartUpTo + 1), Data("big".utf8))])
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1, 9])
+
+        XCTAssertTrue(parts.isEmpty)
+    }
 }
