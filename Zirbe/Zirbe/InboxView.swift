@@ -203,6 +203,7 @@ struct InboxView: View {
             .task {
                 if let query = DemoMode.searchQuery, searchText.isEmpty { searchText = query }
                 if DemoMode.opensSettings { showingSettings = true }
+                if let demoFilter = DemoMode.filter { filter = demoFilter }
                 if DemoMode.opensUnknown { senderView = .unknown }
                 if let subject = DemoMode.knowSubject {
                     for _ in 0..<50 {
