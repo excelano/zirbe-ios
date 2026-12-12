@@ -31,6 +31,25 @@ final class InboxModelTests: XCTestCase {
         model = InboxModel(account: account, store: store, sync: sync)
     }
 
+    func testSigningInDoesNotWaitForFirstTraining() async throws {
+        let training = FakeMailServer()
+        let sync = SyncService(
+            account: account, store: store, engine: server, sender: sender,
+            junkFilter: JunkFilterStore(), trainingEngine: { training }
+        )
+        model = InboxModel(account: account, store: store, sync: sync)
+        await server.add(incoming("Plan", id: "<a@x>"))
+        await training.holdNextConnect()
+
+        try await model.signIn(password: "pw")
+
+        XCTAssertFalse(model.isSyncing)
+        XCTAssertEqual(model.summaries.map(\.subject), ["Plan"])
+        while await !training.isHoldingConnect { await Task.yield() }
+        await training.release()
+        await sync.waitForFirstTraining()
+    }
+
     // MARK: Fixtures
 
     private func incoming(

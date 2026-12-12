@@ -120,7 +120,6 @@ public enum BackgroundRefresh {
         try await sync.syncInbox(login: login)
         let arrivals = try await store.unnotifiedInboxArrivals(accountID: account.id)
         try await store.markNotificationWatermark(accountID: account.id)
-        await sync.trainFirstIfNeeded(login: login)
         return arrivals
     }
 }

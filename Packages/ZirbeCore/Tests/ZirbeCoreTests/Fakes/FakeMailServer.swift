@@ -87,6 +87,8 @@ actor FakeMailServer: IMAPTransport {
     private var rejectsPassword = false
     private var holdingMailboxState = false
     private var heldMailboxState: CheckedContinuation<Void, Never>?
+    private var holdingConnect = false
+    private var heldConnect: CheckedContinuation<Void, Never>?
     private var holdingStopIdle = false
     private var heldStopIdle: CheckedContinuation<Void, Never>?
 
@@ -123,11 +125,23 @@ actor FakeMailServer: IMAPTransport {
 
     var isHoldingSync: Bool { heldMailboxState != nil }
 
+    func holdNextConnect() { holdingConnect = true }
+
+    var isHoldingConnect: Bool { heldConnect != nil }
+
+    /// Take over another server's folders, so a second connection to the same
+    /// mailboxes can be told apart from the first.
+    func loadFolders(from other: FakeMailServer) async {
+        folders = await other.folders
+    }
+
     func holdNextStopIdle() { holdingStopIdle = true }
 
     var isHoldingStopIdle: Bool { heldStopIdle != nil }
 
     func release() {
+        heldConnect?.resume()
+        heldConnect = nil
         heldMailboxState?.resume()
         heldMailboxState = nil
         heldStopIdle?.resume()
@@ -233,6 +247,10 @@ actor FakeMailServer: IMAPTransport {
 
     func connect(username: String, login: MailLogin) async throws {
         calls.append(.connect(username: username))
+        if holdingConnect {
+            holdingConnect = false
+            await withCheckedContinuation { heldConnect = $0 }
+        }
         let secret: String
         switch login {
         case .password(let password): secret = password

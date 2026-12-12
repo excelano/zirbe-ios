@@ -47,6 +47,22 @@ final class BackgroundRefreshTests: XCTestCase {
         ))
     }
 
+    func testAPollNeverTrainsTheJunkFilter() async throws {
+        let training = FakeMailServer()
+        await deliver("Plan", id: "<a@x>", to: work)
+        _ = await BackgroundRefresh.run(
+            store: store, credentials: FakeCredentials([work.id: "pw"]), oauth: OAuthClient(), book: contacts, defaults: defaults
+        ) { [store, servers] account in
+            SyncService(
+                account: account, store: store!, engine: servers[account.id]!, sender: FakeMailSender(),
+                trainingEngine: { training }
+            )
+        }
+
+        let calls = await training.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
     func testAPollNotifiesForNewMailInEveryAccount() async throws {
         await deliver("Standup", id: "<w@x>", to: work)
         await deliver("Dinner", id: "<h@x>", to: home)

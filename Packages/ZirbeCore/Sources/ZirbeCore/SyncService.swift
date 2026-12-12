@@ -19,8 +19,9 @@ public actor SyncService {
     private let engine: any IMAPTransport
     private let sender: any SMTPTransport
     private let junkFilter: JunkFilterStore
+    private let trainingEngine: (@Sendable () -> any IMAPTransport)?
     private var trainingFailed = false
-    private var isTraining = false
+    private var trainingTask: Task<Void, Never>?
     private static let log = Logger(label: "zirbe.sync")
 
     /// The production wiring: a real IMAP engine and SMTP sender for the
@@ -31,7 +32,8 @@ public actor SyncService {
             store: store,
             engine: MailEngine(config: MailServerConfig(host: account.imapHost, port: account.imapPort)),
             sender: MailSender(config: MailServerConfig(host: account.smtpHost, port: account.smtpPort)),
-            junkFilter: .device
+            junkFilter: .device,
+            trainingEngine: { MailEngine(config: MailServerConfig(host: account.imapHost, port: account.imapPort)) }
         )
     }
 
@@ -42,9 +44,11 @@ public actor SyncService {
         store: MailStore,
         engine: any IMAPTransport,
         sender: any SMTPTransport,
-        junkFilter: JunkFilterStore = JunkFilterStore()
+        junkFilter: JunkFilterStore = JunkFilterStore(),
+        trainingEngine: (@Sendable () -> any IMAPTransport)? = nil
     ) {
         self.junkFilter = junkFilter
+        self.trainingEngine = trainingEngine
         self.account = account
         self.store = store
         self.engine = engine
@@ -324,11 +328,11 @@ public actor SyncService {
     @discardableResult
     public func discoverFolders(login: MailLogin) async throws -> [Mailbox] {
         try await engine.connect(username: account.username, login: login)
-        return try await discoverConnectedFolders()
+        return try await discoverFolders(on: engine)
     }
 
     @discardableResult
-    private func discoverConnectedFolders() async throws -> [Mailbox] {
+    private func discoverFolders(on engine: any IMAPTransport) async throws -> [Mailbox] {
         let mailboxes = try await engine.listMailboxes()
             .filter(\.isSelectable)
             .map { Mailbox(accountID: account.id, name: $0.name, role: MailboxRole($0.specialUse), hierarchyDelimiter: $0.hierarchyDelimiter) }
@@ -657,14 +661,15 @@ public actor SyncService {
     /// filed in the Junk folder move back to INBOX. In any other folder it only
     /// trains.
     public func notJunk(threadIDs: [String], login: MailLogin) async throws {
-        let samples = try await store.junkSamples(threadIDs: threadIDs, accountID: account.id)
-        await train(samples, as: .good, login: login)
+        if let samples = try? await store.junkSamples(threadIDs: threadIDs, accountID: account.id) {
+            await train(samples, as: .good, login: login)
+        }
         guard let junkFolder = try await store.mailboxName(role: .junk, accountID: account.id) else { return }
-        let inJunk = samples.filter { $0.mailboxName == junkFolder }
+        let inJunk = try await store.messageRefs(threadIDs: threadIDs, accountID: account.id).filter { $0.mailbox == junkFolder }
         guard !inJunk.isEmpty else { return }
         try await engine.connect(username: account.username, login: login)
         guard try await stillNumbered(junkFolder) else { throw FolderRenumbered(mailbox: junkFolder) }
-        try await engine.move(in: junkFolder, uids: inJunk.compactMap(\.uid), to: Self.inboxMailbox)
+        try await engine.move(in: junkFolder, uids: inJunk.map(\.uid), to: Self.inboxMailbox)
         try await store.deleteMessages(ids: inJunk.map(\.id), accountID: account.id)
         try await store.rethread(accountID: account.id)
     }
@@ -788,32 +793,44 @@ public actor SyncService {
         }
     }
 
-    /// Train the device's filter once per account on the newest mail of its Junk
-    /// folder (as junk) and of its inbox (as good): never the user's own mail, mail
-    /// from a sender that draws a warning, blocked senders, or mail that arrived
-    /// within the last day. Each batch is trained and saved as it is read. The
-    /// account is marked trained only when both folders were read; an interrupted
-    /// run starts again later, and a failed one is not repeated in this session.
-    public func trainFirstIfNeeded(login: MailLogin) async {
-        guard !trainingFailed, !isTraining else { return }
-        isTraining = true
-        defer { isTraining = false }
+    /// Start training the device's filter, once per account, on the newest mail
+    /// of its Junk folder (as junk) and of its inbox (as good): never the user's
+    /// own mail, mail from a sender that draws a warning, blocked senders, or
+    /// mail that arrived within the last day. It runs as a task of its own, on a
+    /// connection of its own that is closed when it ends, so it never waits for or
+    /// shares a selected folder with anything the user does. At most one runs at a
+    /// time. Each batch is trained and saved as it is read; the account is marked
+    /// trained only when both folders were read. A cancelled run can start again; a
+    /// failed one is not repeated in this session.
+    public func startFirstTraining(login: MailLogin) {
+        guard trainingTask == nil, !trainingFailed, let trainingEngine else { return }
+        trainingTask = Task { [self] in
+            await trainFirst(on: trainingEngine(), login: login)
+            trainingTask = nil
+        }
+    }
+
+    public func waitForFirstTraining() async {
+        await trainingTask?.value
+    }
+
+    private func trainFirst(on engine: any IMAPTransport, login: MailLogin) async {
         do {
             if await junkFilter.takeLoss() { try await store.clearJunkTrained() }
             guard try await !store.isJunkTrained(accountID: account.id) else { return }
             try await engine.connect(username: account.username, login: login)
             var junkFolder = try await store.mailboxName(role: .junk, accountID: account.id)
             if junkFolder == nil {
-                try await discoverConnectedFolders()
+                try await discoverFolders(on: engine)
                 junkFolder = try await store.mailboxName(role: .junk, accountID: account.id)
             }
             let blocked = Set(try await store.blockedSenders(accountID: account.id))
             if let junkFolder {
-                try await trainFolder(junkFolder) { entries in
+                try await trainFolder(junkFolder, on: engine) { entries in
                     entries.map { JunkTraining(key: $0.message.junkKey, tokens: $0.tokens, junkClass: .junk) }
                 }
             }
-            try await trainFolder(Self.inboxMailbox) { entries in
+            try await trainFolder(Self.inboxMailbox, on: engine) { entries in
                 let warned = self.senderWarned(entries.map(\.message))
                 let now = Date()
                 return zip(entries, warned).compactMap { entry, warned in
@@ -823,22 +840,28 @@ public actor SyncService {
                     return JunkTraining(key: entry.message.junkKey, tokens: entry.tokens, junkClass: .good)
                 }
             }
+            try Task.checkCancellation()
             try await junkFilter.save()
             try await store.setJunkTrained(true, accountID: account.id)
         } catch {
-            trainingFailed = true
-            Self.log.error("First junk training did not finish: \(error)")
+            if !(error is CancellationError || Task.isCancelled) {
+                trainingFailed = true
+                Self.log.error("First junk training did not finish: \(error)")
+            }
         }
+        await engine.disconnect()
     }
 
     private func trainFolder(
         _ mailbox: String,
+        on engine: any IMAPTransport,
         items: ([(message: Message, tokens: [String])]) -> [JunkTraining]
     ) async throws {
         let held = try await store.heldCalendars(accountID: account.id, mailboxName: mailbox)
         let envelopes = try await engine.fetchRecentEnvelopes(in: mailbox, limit: Self.firstTraining, calendarsHeld: Set(held.keys))
             .filter { account.isFromOthers(AddressParser.parseList($0.from).first?.address) }
         for start in stride(from: 0, to: envelopes.count, by: Self.filterBatch) {
+            try Task.checkCancellation()
             let batch = Array(envelopes[start..<min(start + Self.filterBatch, envelopes.count)])
             let parts = try await engine.fetchFilterParts(in: mailbox, uids: batch.compactMap(\.uid))
             let entries = batch.map { envelope in
@@ -884,6 +907,7 @@ public actor SyncService {
 
     /// Close the warm session and forget the login. Call on sign-out.
     public func disconnect() async {
+        trainingTask?.cancel()
         await engine.disconnect()
     }
 
