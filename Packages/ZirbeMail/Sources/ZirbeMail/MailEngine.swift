@@ -376,10 +376,12 @@ public actor MailEngine {
     }
 
     static func htmlBodyLeaves(in parts: [MessagePart]) -> [MessagePart] {
-        parts.filter {
-            $0.contentType.lowercased().hasPrefix("text/html")
-                && $0.disposition?.lowercased() != "attachment"
-                && $0.filename == nil
+        let attachedMessages = parts.filter { $0.contentType.lowercased().hasPrefix("message/rfc822") }.map(\.section.components)
+        return parts.filter { part in
+            part.contentType.lowercased().hasPrefix("text/html")
+                && part.disposition?.lowercased() != "attachment"
+                && part.filename == nil
+                && !attachedMessages.contains { part.section.components.starts(with: $0) }
         }
     }
 

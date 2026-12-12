@@ -65,8 +65,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     var listMail: Bool?
     /// The junk filter's tokens, as JSON; nil until the message's text part is read.
     var junkTokens: [String]?
-    /// Whether the message's HTML body is laid out as designed mail, set when that body is read.
-    var designed: Bool
+    /// Whether the message's HTML body is laid out as designed mail; nil until it is judged.
+    var designed: Bool?
     var arrived: Date?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
@@ -101,7 +101,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.replyTo = message.replyTo.isEmpty ? nil : message.replyTo
         self.listMail = message.isListMail
         self.junkTokens = message.junkTokens.isEmpty ? nil : message.junkTokens
-        self.designed = message.designed
+        self.designed = message.designed ? true : nil
         self.arrived = message.arrived
         self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
@@ -164,7 +164,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             mailingList: mailingList,
             unsubscribe: unsubscribe ?? [],
             isListMail: listMail ?? false,
-            designed: designed,
+            designed: designed ?? false,
             mailboxName: mailboxName,
             junkTokens: junkTokens ?? [],
             arrived: arrived
@@ -281,7 +281,7 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
     var mailingList: MailingList?
     /// Read so a thread row knows whether it holds written text.
     var kinds: [String]?
-    var designed: Bool
+    var designed: Bool?
     var listMail: Bool?
 
     /// The columns to select, in one place so the SQL and the decoder can't drift.
@@ -311,7 +311,7 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
             mailingList: mailingList,
             isListMail: listMail ?? false,
             kinds: Set((kinds ?? []).compactMap(MessageKind.init(rawValue:))),
-            designed: designed,
+            designed: designed ?? false,
             mailboxName: mailboxName,
             inSent: sentUID != nil
         )
@@ -796,13 +796,45 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    /// Mark the messages whose HTML body was read and found laid out as designed mail.
-    public func setDesigned(_ ids: Set<String>, accountID: String) async throws {
-        guard !ids.isEmpty else { return }
+    /// Record whether each message's HTML body was found laid out as designed mail.
+    public func setDesigned(_ verdicts: [String: Bool], accountID: String) async throws {
+        guard !verdicts.isEmpty else { return }
         try await database.write { db in
-            for id in ids {
-                try db.execute(sql: "UPDATE message SET designed = 1 WHERE accountID = ? AND id = ?", arguments: [accountID, id])
+            for (id, designed) in verdicts {
+                try db.execute(sql: "UPDATE message SET designed = ? WHERE accountID = ? AND id = ?", arguments: [designed, accountID, id])
             }
+            try Self.refreshTextMessage(ofThreadsHolding: Array(verdicts.keys), accountID: accountID, in: db)
+        }
+    }
+
+    /// The inbox messages whose design is still to be judged, newest first, up to `limit`.
+    /// Those with no HTML body are settled here, and list mail is left out.
+    public func designedToJudge(accountID: String, limit: Int) async throws -> [(id: String, uid: UInt32, from: String?)] {
+        try await database.write { db in
+            try db.execute(sql: """
+                UPDATE message SET designed = 0
+                WHERE accountID = ? AND designed IS NULL AND kinds IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM json_each(message.kinds) WHERE value = 'formattedText')
+                """, arguments: [accountID])
+            return try Row.fetchAll(db, sql: """
+                SELECT id, uid, fromAddress FROM message
+                WHERE accountID = ? AND mailboxName = ? AND designed IS NULL AND uid IS NOT NULL AND listMail = 0
+                    AND NOT EXISTS (SELECT 1 FROM json_each(message.kinds) WHERE value = 'newsletters')
+                ORDER BY date DESC LIMIT ?
+                """, arguments: [accountID, Self.inboxMailbox, limit]).map { row in
+                (id: row["id"], uid: UInt32(truncatingIfNeeded: row["uid"] as Int64), from: row["fromAddress"])
+            }
+        }
+    }
+
+    private static func refreshTextMessage(ofThreadsHolding ids: [String], accountID: String, in db: Database) throws {
+        for start in stride(from: 0, to: ids.count, by: 200) {
+            let batch = Array(ids[start..<min(start + 200, ids.count)])
+            try db.execute(sql: """
+                UPDATE thread SET hasTextMessage = \(holdsTextMessage)
+                WHERE accountID = ? AND id IN (
+                    SELECT threadID FROM message WHERE accountID = ? AND id IN (\(databaseQuestionMarks(count: batch.count))))
+                """, arguments: StatementArguments([accountID, accountID] + batch))
         }
     }
 
@@ -1252,7 +1284,7 @@ public final class MailStore: @unchecked Sendable {
                 let snippet = MessageRow.preview(of: body.text)
                     ?? transcript.flatMap(MessageRow.preview(of:))
                 try db.execute(
-                    sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = COALESCE(?, snippet), invite = COALESCE(?, invite), designed = ? WHERE accountID = ? AND id = ?",
+                    sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = COALESCE(?, snippet), invite = COALESCE(?, invite), designed = COALESCE(?, designed) WHERE accountID = ? AND id = ?",
                     arguments: [body.text, body.hasHTML, attachmentsJSON, snippet, inviteJSON, body.designed, accountID, id]
                 )
                 if body.invite != nil, !holdingInvites.contains(id), db.changesCount > 0 { storedNewInvite = true }
@@ -1263,11 +1295,7 @@ public final class MailStore: @unchecked Sendable {
                 let searchable = SearchIndex.bodyText(body.text, invite: body.invite, transcript: transcript)
                 try SearchIndex.indexBody(searchable, messageID: id, accountID: accountID, in: db)
             }
-            try db.execute(sql: """
-                UPDATE thread SET hasTextMessage = \(Self.holdsTextMessage)
-                WHERE accountID = ? AND id IN (
-                    SELECT threadID FROM message WHERE accountID = ? AND id IN (\(databaseQuestionMarks(count: ids.count))))
-                """, arguments: StatementArguments([accountID, accountID] + ids))
+            try Self.refreshTextMessage(ofThreadsHolding: ids, accountID: accountID, in: db)
             return storedNewInvite
         }
     }
@@ -2658,7 +2686,7 @@ public final class MailStore: @unchecked Sendable {
         }
         migrator.registerMigration("v42-text-messages") { db in
             try db.alter(table: "message") { t in
-                t.add(column: "designed", .boolean).notNull().defaults(to: false)
+                t.add(column: "designed", .boolean)
             }
             try db.alter(table: "thread") { t in
                 t.add(column: "hasTextMessage", .boolean).notNull().defaults(to: false)
@@ -2674,7 +2702,7 @@ public final class MailStore: @unchecked Sendable {
         EXISTS (
             SELECT 1 FROM message
             WHERE message.accountID = thread.accountID AND message.threadID = thread.id
-                AND message.reaction IS NULL AND NOT COALESCE(message.listMail, 0) AND NOT message.designed
+                AND message.reaction IS NULL AND NOT COALESCE(message.listMail, 0) AND NOT COALESCE(message.designed, 0)
                 AND EXISTS (SELECT 1 FROM json_each(message.kinds) WHERE value IN ('plainText', 'formattedText'))
                 AND NOT EXISTS (SELECT 1 FROM json_each(message.kinds) WHERE value = 'newsletters')
         )

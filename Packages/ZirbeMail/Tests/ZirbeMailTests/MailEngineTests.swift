@@ -208,6 +208,20 @@ final class MailEngineTests: XCTestCase {
         XCTAssertEqual(parts[2], FilterPart(text: "Hello.", html: false, wholeHTML: "<p>Hello.</p>"))
     }
 
+    func testTheWholeHTMLLeavesOutTheHTMLOfAnAttachedMessage() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Forward", parts: [
+            (leaf("1", "text/plain; charset=utf-8"), Data("See below.".utf8)),
+            (leaf("2", "message/rfc822"), nil),
+            (leaf("2.1", "text/html; charset=utf-8"), Data("<p>Inside.</p>".utf8)),
+        ])
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1], wholeHTMLFor: [1])
+
+        XCTAssertEqual(parts[1], FilterPart(text: "See below.", html: false))
+    }
+
     func testAHTMLOnlyFilterPartIsNotFetchedTwice() async throws {
         let fake = FakeIMAP()
         await fake.deliver("Offer", parts: [(leaf("1", "text/html; charset=utf-8"), Data("<p>Hi.</p>".utf8))])

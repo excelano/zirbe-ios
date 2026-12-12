@@ -609,12 +609,12 @@ public actor SyncService {
     /// message, so nothing is done there until the next sync rebuilds the folder.
     /// A folder the server no longer has is left to the call that follows, which
     /// reports it the way it always does.
-    private func stillNumbered(_ mailbox: String) async throws -> Bool {
+    private func stillNumbered(_ mailbox: String, on server: (any IMAPTransport)? = nil) async throws -> Bool {
         guard let cached = try await store.uidValidity(accountID: account.id, mailboxName: mailbox) else {
             return true
         }
         do {
-            return try await Int64(engine.uidValidity(in: mailbox)) == cached
+            return try await Int64((server ?? engine).uidValidity(in: mailbox)) == cached
         } catch MailEngineError.mailboxNotFound {
             return true
         }
@@ -748,6 +748,7 @@ public actor SyncService {
             let batch = Array(wanted[start..<min(start + Self.filterBatch, wanted.count)])
             let htmlWanted = Set(batch.compactMap { entry in
                 mailbox == Self.inboxMailbox && account.isFromOthers(AddressParser.parseList(entry.envelope.from).first?.address)
+                    && !MessageKind.facts(of: entry.envelope).newsletter
                     && entry.envelope.parts.contains { $0.mimeType == "text/html" && $0.disposition != "attachment" }
                     ? entry.envelope.uid : nil
             })
@@ -758,11 +759,12 @@ public actor SyncService {
                 (entry.id, JunkText.tokens(of: entry.envelope, part: entry.envelope.uid.flatMap { parts[$0] }))
             })
             try? await store.setJunkTokens(tokens, accountID: account.id)
-            let designedIDs = batch.compactMap { entry -> String? in
-                guard let html = entry.envelope.uid.flatMap({ parts[$0] })?.wholeHTML, designed(html: html) else { return nil }
-                return entry.id
+            var verdicts: [String: Bool] = [:]
+            for entry in batch {
+                guard let uid = entry.envelope.uid, htmlWanted.contains(uid), let part = parts[uid] else { continue }
+                verdicts[entry.id] = part.wholeHTML.map { designed(html: $0) } ?? false
             }
-            try? await store.setDesigned(Set(designedIDs), accountID: account.id)
+            try? await store.setDesigned(verdicts, accountID: account.id)
         }
     }
 
@@ -819,8 +821,43 @@ public actor SyncService {
         guard trainingTask == nil, !trainingFailed, let trainingEngine else { return }
         trainingTask = Task { [self] in
             await trainFirst(on: trainingEngine(), login: login)
+            await judgeDesigned(on: trainingEngine(), login: login)
             trainingTask = nil
         }
+    }
+
+    private static let designedBatch = 100
+
+    /// Judge, once, the inbox mail from others cached before designed mail was
+    /// judged, a batch at a time on the training connection: mail with no HTML
+    /// body is settled without a download, list mail is left alone. A message
+    /// whose part the server no longer holds or that is too large is judged not
+    /// designed. Best effort: a failure ends the pass and the next session resumes.
+    private func judgeDesigned(on engine: any IMAPTransport, login: MailLogin) async {
+        do {
+            let pending = try await store.designedToJudge(accountID: account.id, limit: Self.designedBatch)
+            guard !pending.isEmpty else { return }
+            try await engine.connect(username: account.username, login: login)
+            guard try await stillNumbered(Self.inboxMailbox, on: engine) else { return await engine.disconnect() }
+            var batch = pending
+            while !batch.isEmpty {
+                try Task.checkCancellation()
+                let mine = batch.filter { !account.isFromOthers($0.from) }
+                let asked = batch.filter { account.isFromOthers($0.from) }
+                let parts = try await engine.fetchFilterParts(in: Self.inboxMailbox, uids: asked.map(\.uid), wholeHTMLFor: Set(asked.map(\.uid)))
+                var verdicts = Dictionary(uniqueKeysWithValues: mine.map { ($0.id, false) })
+                for entry in asked {
+                    verdicts[entry.id] = parts[entry.uid]?.wholeHTML.map { designed(html: $0) } ?? false
+                }
+                try await store.setDesigned(verdicts, accountID: account.id)
+                batch = try await store.designedToJudge(accountID: account.id, limit: Self.designedBatch)
+            }
+        } catch {
+            if !(error is CancellationError || Task.isCancelled) {
+                Self.log.error("Designed mail was not judged: \(error)")
+            }
+        }
+        await engine.disconnect()
     }
 
     public func waitForFirstTraining() async {
@@ -952,7 +989,7 @@ extension FetchedBody {
             hasHTML: body.hasHTML,
             attachments: body.attachments.map(MessageAttachment.init),
             invite: body.calendar.flatMap { InviteParser.parse(iCalendar: $0) },
-            designed: body.html.map { ZirbeTrust.designed(html: $0) } ?? false
+            designed: body.html.map { ZirbeTrust.designed(html: $0) }
         )
     }
 }
