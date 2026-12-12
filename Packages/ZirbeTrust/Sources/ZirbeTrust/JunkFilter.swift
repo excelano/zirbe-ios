@@ -159,7 +159,13 @@ public struct JunkFilter: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         junk = try container.decode(Int.self, forKey: .junk)
         good = try container.decode(Int.self, forKey: .good)
+        guard junk >= 0, good >= 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .junk, in: container, debugDescription: "a class total is negative")
+        }
         for entry in try container.decode([CountsEntry].self, forKey: .counts) {
+            guard entry.junk >= 0, entry.good >= 0 else {
+                throw DecodingError.dataCorruptedError(forKey: .counts, in: container, debugDescription: "a token count is negative")
+            }
             counts[Exact(text: entry.token)] = Counts(junk: entry.junk, good: entry.good)
         }
         for entry in try container.decode([TrainedEntry].self, forKey: .trained) {
@@ -178,12 +184,21 @@ public struct JunkFilter: Codable, Sendable {
     }
 }
 
-private enum JunkMath {
+enum JunkMath {
     private static let ln2High = 6.93147180369123816490e-01
     private static let ln2Low = 1.90821492927058770002e-10
     private static let sqrt2 = 1.4142135623730951
 
     static func ln(_ value: Double) -> Double {
+        if value.isNaN || value < 0 {
+            return .nan
+        }
+        if value == 0 {
+            return -.infinity
+        }
+        if value.isInfinite {
+            return .infinity
+        }
         var mantissa = value.significand
         var exponent = Int(value.exponent)
         if mantissa > sqrt2 {

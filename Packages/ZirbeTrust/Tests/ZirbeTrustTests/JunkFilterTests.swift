@@ -122,6 +122,30 @@ final class JunkFilterTests: XCTestCase {
         )
     }
 
+    func testTheLogarithmAndExponentialMatchKnownValues() {
+        let known: [(Double, Double)] = [
+            (JunkMath.ln(2), 0.6931471805599453),
+            (JunkMath.ln(10), 2.302585092994046),
+            (JunkMath.exp(-1), 0.36787944117144233),
+            (JunkMath.exp(-700), 9.859676543759770e-305),
+        ]
+        for (actual, expected) in known {
+            XCTAssertLessThanOrEqual(abs(actual - expected) / expected, 1e-14, "\(actual) vs \(expected)")
+        }
+        XCTAssertEqual(JunkMath.ln(1), 0)
+        XCTAssertEqual(JunkMath.exp(0), 1)
+        XCTAssertEqual(JunkMath.ln(0), -.infinity)
+        XCTAssertTrue(JunkMath.ln(-1).isNaN)
+        XCTAssertTrue(JunkMath.ln(.nan).isNaN)
+    }
+
+    func testAFilterWithANegativeCountDoesNotDecode() throws {
+        let negativeTotal = Data(#"{"junk":-1,"good":0,"counts":[],"trained":[]}"#.utf8)
+        let negativeCount = Data(#"{"junk":1,"good":0,"counts":[{"token":"a","junk":-1,"good":0}],"trained":[]}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(JunkFilter.self, from: negativeTotal))
+        XCTAssertThrowsError(try JSONDecoder().decode(JunkFilter.self, from: negativeCount))
+    }
+
     private func hexOf(_ bytes: [UInt8]) -> [UInt8] {
         let digits = Array("0123456789abcdef".utf8)
         return bytes.flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 0x0F)]] }
