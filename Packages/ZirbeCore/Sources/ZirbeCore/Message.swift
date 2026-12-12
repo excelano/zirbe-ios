@@ -75,6 +75,9 @@ public struct Message: Sendable, Hashable, Identifiable {
     /// The kinds the message's structure classifies it as; empty for a message
     /// that did not come from a synced envelope.
     public var kinds: Set<MessageKind>
+    /// Whether the message's HTML body is laid out as designed mail; false until
+    /// that body is read.
+    public var designed: Bool
     public var mailboxName: String?
     /// Whether a copy of the message is held in the account's Sent folder.
     public var inSent: Bool
@@ -110,6 +113,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         unsubscribe: [String] = [],
         isListMail: Bool = false,
         kinds: Set<MessageKind> = [],
+        designed: Bool = false,
         mailboxName: String? = nil,
         inSent: Bool = false,
         inDrafts: Bool = false,
@@ -139,6 +143,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.unsubscribe = unsubscribe
         self.isListMail = isListMail
         self.kinds = kinds
+        self.designed = designed
         self.mailboxName = mailboxName
         self.inSent = inSent
         self.inDrafts = inDrafts
@@ -147,6 +152,13 @@ public struct Message: Sendable, Hashable, Identifiable {
     }
 
     public var isInviteResponse: Bool { invite?.isAnswer ?? false }
+
+    /// Whether the message is written text from a person: plain or formatted
+    /// text that is neither designed mail nor list mail.
+    public var isTextMessage: Bool {
+        (kinds.contains(.plainText) || kinds.contains(.formattedText))
+            && !designed && !isListMail && !kinds.contains(.newsletters)
+    }
 
     /// The key the junk filter files this message under.
     public var junkKey: String {

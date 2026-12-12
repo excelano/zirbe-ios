@@ -191,6 +191,48 @@ final class MailEngineTests: XCTestCase {
         XCTAssertEqual(parts[1], FilterPart(text: "<p>Cheap watches.</p>", html: true))
     }
 
+    func testFilterPartsHoldTheWholeHTMLOnlyWhereAskedAndLeaveTheTextAsItWas() async throws {
+        let fake = FakeIMAP()
+        for subject in ["First", "Second"] {
+            await fake.deliver(subject, parts: [
+                (leaf("1", "text/plain; charset=utf-8"), Data("Hello.".utf8)),
+                (leaf("2", "text/html; charset=utf-8"), Data("<p>Hello.</p>".utf8)),
+                (leaf("3", "text/html", filename: "page.html"), Data("<p>Attached.</p>".utf8)),
+            ])
+        }
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1, 2], wholeHTMLFor: [2])
+
+        XCTAssertEqual(parts[1], FilterPart(text: "Hello.", html: false))
+        XCTAssertEqual(parts[2], FilterPart(text: "Hello.", html: false, wholeHTML: "<p>Hello.</p>"))
+    }
+
+    func testAHTMLOnlyFilterPartIsNotFetchedTwice() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Offer", parts: [(leaf("1", "text/html; charset=utf-8"), Data("<p>Hi.</p>".utf8))])
+        let engine = try await engine(fake)
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: [1], wholeHTMLFor: [1])
+
+        XCTAssertEqual(parts[1], FilterPart(text: "<p>Hi.</p>", html: true, wholeHTML: "<p>Hi.</p>"))
+    }
+
+    func testTheBodyOfAMessageHoldsItsWholeHTML() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Offer", parts: [
+            (leaf("1", "text/plain; charset=utf-8"), Data("Hello.".utf8)),
+            (leaf("2", "text/html; charset=utf-8"), Data("<p>Hello.</p>".utf8)),
+        ])
+        await fake.deliver("Words", parts: [(leaf("1", "text/plain; charset=utf-8"), Data("Hello.".utf8))])
+        let engine = try await engine(fake)
+
+        let bodies = try await engine.fetchTextBodies(in: "INBOX", messages: [("offer", 1), ("words", 2)])
+
+        XCTAssertEqual(bodies["offer"]?.html, "<p>Hello.</p>")
+        XCTAssertNil(bodies["words"]?.html)
+    }
+
     func testFilterPartsAreCutToTheCapOnACharacterBoundary() async throws {
         let fake = FakeIMAP()
         let text = String(repeating: "a", count: MailEngine.filterTextCap - 1) + "\u{e9}tail"

@@ -32,7 +32,7 @@ public protocol IMAPTransport: Sendable {
     func listMailboxes() async throws -> [MailboxInfo]
     func sentMailbox() async throws -> String
     func fetchTextBodies(in mailbox: String, messages: [(id: String, uid: UInt32)]) async throws -> [String: MessageBody]
-    func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart]
+    func fetchFilterParts(in mailbox: String, uids: [UInt32], wholeHTMLFor: Set<UInt32>) async throws -> [UInt32: FilterPart]
     func fetchHTMLBody(in mailbox: String, uid: UInt32) async throws -> HTMLBody?
     func fetchAttachment(in mailbox: String, uid: UInt32, partID: String) async throws -> Data
     func saveToSent(_ outgoing: OutgoingMessage) async throws
@@ -58,3 +58,9 @@ public protocol SMTPTransport: Sendable {
 
 extension MailEngine: IMAPTransport {}
 extension MailSender: SMTPTransport {}
+
+extension IMAPTransport {
+    public func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart] {
+        try await fetchFilterParts(in: mailbox, uids: uids, wholeHTMLFor: [])
+    }
+}

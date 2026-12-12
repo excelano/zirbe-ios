@@ -1105,6 +1105,7 @@ private extension InboxFilter {
         switch self {
         case .all: "All Conversations"
         case .unread: "Unread"
+        case .text: "Text Messages"
         case .voice: "Voice Messages"
         case .video: "Video Messages"
         }
@@ -1114,6 +1115,7 @@ private extension InboxFilter {
         switch self {
         case .all: "tray"
         case .unread: "envelope.badge"
+        case .text: "text.bubble"
         case .voice: "waveform"
         case .video: "video"
         }
@@ -1123,6 +1125,7 @@ private extension InboxFilter {
         switch self {
         case .all: ""
         case .unread: "No unread conversations"
+        case .text: "No text messages"
         case .voice: "No voice messages"
         case .video: "No video messages"
         }

@@ -72,12 +72,16 @@ public struct MessageBody: Sendable, Hashable {
     /// domain layer parses it; this layer only fetches. A message with only
     /// this part has an empty `text`.
     public var calendar: String?
+    /// The message's `text/html` body parts, decoded and joined whole; nil when
+    /// it has none.
+    public var html: String?
 
-    public init(text: String, hasHTML: Bool, attachments: [AttachmentInfo] = [], calendar: String? = nil) {
+    public init(text: String, hasHTML: Bool, attachments: [AttachmentInfo] = [], calendar: String? = nil, html: String? = nil) {
         self.text = text
         self.hasHTML = hasHTML
         self.attachments = attachments
         self.calendar = calendar
+        self.html = html
     }
 }
 
@@ -116,10 +120,14 @@ public struct EnvelopePart: Sendable, Hashable {
 public struct FilterPart: Sendable, Hashable {
     public var text: String
     public var html: Bool
+    /// The message's `text/html` body parts, decoded and joined whole, when the
+    /// fetch was asked for them and the message has some.
+    public var wholeHTML: String?
 
-    public init(text: String, html: Bool) {
+    public init(text: String, html: Bool, wholeHTML: String? = nil) {
         self.text = text
         self.html = html
+        self.wholeHTML = wholeHTML
     }
 }
 

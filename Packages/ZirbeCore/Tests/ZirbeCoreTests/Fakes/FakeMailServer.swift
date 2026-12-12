@@ -76,6 +76,7 @@ actor FakeMailServer: IMAPTransport {
     private(set) var calendarDownloads = 0
     /// Every filter-part fetch, kept apart from `calls`.
     private(set) var filterFetches: [(mailbox: String, uids: [UInt32])] = []
+    private(set) var wholeHTMLRequests: [Set<UInt32>] = []
     private var filterParts: [String: [UInt32: FilterPart]] = [:]
 
     private var failOnce: Set<Operation> = []
@@ -351,8 +352,9 @@ actor FakeMailServer: IMAPTransport {
         filterParts[mailbox, default: [:]][uid] = part
     }
 
-    func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart] {
+    func fetchFilterParts(in mailbox: String, uids: [UInt32], wholeHTMLFor: Set<UInt32>) async throws -> [UInt32: FilterPart] {
         filterFetches.append((mailbox, uids))
+        wholeHTMLRequests.append(wholeHTMLFor)
         try check(.fetchFilterParts, in: mailbox)
         guard folders[mailbox] != nil else { throw MailEngineError.mailboxNotFound }
         return filterParts[mailbox]?.filter { uids.contains($0.key) } ?? [:]

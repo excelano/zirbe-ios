@@ -4,6 +4,7 @@
 public enum InboxFilter: CaseIterable, Sendable {
     case all
     case unread
+    case text
     case voice
     case video
 
@@ -11,6 +12,7 @@ public enum InboxFilter: CaseIterable, Sendable {
         switch self {
         case .all: true
         case .unread: summary.isUnread
+        case .text: summary.hasTextMessage
         case .voice: summary.media.contains(.audio)
         case .video: summary.media.contains(.video)
         }

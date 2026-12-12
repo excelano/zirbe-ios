@@ -388,7 +388,8 @@ public enum DemoData {
         attachments: [MessageAttachment] = [],
         uid: UInt32
     ) -> Message {
-        Message(
+        let audio = attachments.contains { $0.mimeType.hasPrefix("audio/") }
+        return Message(
             messageID: id,
             uid: uid,
             inReplyTo: inReplyTo,
@@ -399,7 +400,8 @@ public enum DemoData {
             date: ago(minutesAgo),
             flags: seen ? [.seen] : [],
             bodyText: body,
-            attachments: attachments
+            attachments: attachments,
+            kinds: audio ? [.plainText, .audio] : [.plainText]
         )
     }
 
@@ -529,6 +531,8 @@ public enum DemoData {
             body: "Your parcel is held at the depot. Confirm your address to release it.",
             minutesAgo: 6 * days + 120, seen: false, uid: 208)
         tracking.mailingList = MailingList(id: "alerts.tidewell-parcel.example", name: "Tidewell\u{200B} Parcel Alerts")
+        tracking.isListMail = true
+        tracking.kinds = [.newsletters]
         return [
             msg("wall-quote-1", from: mason, to: [me], subject: "Re: Quote for the garden wall",
                 body: "Thanks for confirming the quote. To hold the stone for you, please transfer the deposit by Friday. The account details are below.",
@@ -600,6 +604,8 @@ public enum DemoData {
             attachments: [MessageAttachment(filename: "pre-order-qr.png", mimeType: "image/png", partID: qrAttachmentPart)],
             uid: linksMessageUID)
         message.hasHTML = true
+        message.kinds = [.formattedText, .pictures]
+        message.designed = designed(html: linksPage)
         return message
     }
 

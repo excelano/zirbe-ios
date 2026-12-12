@@ -246,7 +246,7 @@ public actor MailEngine {
             // For each message, locate its plain and html text leaves (either may
             // be absent) from the cheap structure. The full structure is kept too,
             // so the attachment parts can be read off it without a second fetch.
-            var candidates: [(id: String, uid: UID, plain: MessagePart?, trailing: [MessagePart], html: MessagePart?, calendar: MessagePart?, structure: [MessagePart])] = []
+            var candidates: [(id: String, uid: UID, plain: MessagePart?, trailing: [MessagePart], html: MessagePart?, calendar: MessagePart?, structure: [MessagePart], htmlBody: [MessagePart])] = []
             for message in messages {
                 let uid = UID(message.uid)
                 let structure: [MessagePart]
@@ -264,7 +264,8 @@ public actor MailEngine {
                     Self.trailingTextLeaves(in: structure),
                     Self.textLeaf(in: structure, type: "text/html"),
                     Self.calendarPart(in: structure),
-                    structure
+                    structure,
+                    Self.htmlBodyLeaves(in: structure)
                 ))
             }
 
@@ -275,6 +276,7 @@ public actor MailEngine {
                 requests += c.trailing.map { (c.uid, $0.section) }
                 if let html = c.html { requests.append((c.uid, html.section)) }
                 if let calendar = c.calendar { requests.append((c.uid, calendar.section)) }
+                requests += c.htmlBody.filter { $0.section != c.html?.section }.map { (c.uid, $0.section) }
             }
             let fetched = requests.isEmpty ? [:] : try await self.server.parts(requests)
 
@@ -297,7 +299,8 @@ public actor MailEngine {
                         return (plain, pieces.contains(nil) ? nil : Self.joinedText(pieces.compactMap { $0 }))
                     },
                     html: c.html.map { ($0, text(of: $0, uid: c.uid)) },
-                    calendar: text(of: c.calendar, uid: c.uid)
+                    calendar: text(of: c.calendar, uid: c.uid),
+                    wholeHTML: c.htmlBody.compactMap { text(of: $0, uid: c.uid) }
                 )
             }
             return bodies
@@ -308,7 +311,7 @@ public actor MailEngine {
     /// part written inline, plain before HTML, decoded and cut to
     /// `filterTextCap` bytes. A message the server no longer holds, one with no
     /// text part, and one whose part is over `filterPartUpTo` is absent.
-    public func fetchFilterParts(in mailbox: String, uids: [UInt32]) async throws -> [UInt32: FilterPart] {
+    public func fetchFilterParts(in mailbox: String, uids: [UInt32], wholeHTMLFor: Set<UInt32> = []) async throws -> [UInt32: FilterPart] {
         guard !uids.isEmpty else { return [:] }
         return try await perform {
             do {
@@ -317,6 +320,7 @@ public actor MailEngine {
                 throw MailEngineError.mailboxNotFound
             }
             var chosen: [(uid: UID, part: MessagePart, html: Bool)] = []
+            var wholeHTML: [UID: [MessagePart]] = [:]
             let infos = try await self.server.messageInfos(UIDSet(uids.map { UID($0) }))
             for info in infos {
                 guard let uid = info.uid else { continue }
@@ -325,17 +329,33 @@ public actor MailEngine {
                 } else if let html = Self.filterLeaf(in: info.parts, type: "text/html") {
                     chosen.append((uid, html, true))
                 }
+                if wholeHTMLFor.contains(uid.value) {
+                    wholeHTML[uid] = Self.htmlBodyLeaves(in: info.parts).filter { ($0.size ?? 0) <= Self.filterPartUpTo }
+                }
             }
             let wanted = chosen.filter { ($0.part.size ?? 0) <= Self.filterPartUpTo }
             guard !wanted.isEmpty else { return [:] }
-            let fetched = try await self.server.parts(wanted.map { ($0.uid, $0.part.section) })
+            let chosenSections = Set(wanted.map { "\($0.uid.value)/\($0.part.section)" })
+            let extra = wholeHTML.flatMap { uid, leaves in leaves.map { (uid, $0.section) } }
+                .filter { !chosenSections.contains("\($0.0.value)/\($0.1)") }
+            let fetched = try await self.server.parts(wanted.map { ($0.uid, $0.part.section) } + extra)
             var parts: [UInt32: FilterPart] = [:]
             for entry in wanted {
                 guard let data = fetched[entry.uid]?.first(where: { $0.section == entry.part.section })?.data else { continue }
                 var filled = entry.part
                 filled.data = data
                 guard let text = Self.readableText(of: filled) else { continue }
-                parts[entry.uid.value] = FilterPart(text: Self.capped(text), html: entry.html)
+                let pieces = (wholeHTML[entry.uid] ?? []).compactMap { leaf -> String? in
+                    guard let data = fetched[entry.uid]?.first(where: { $0.section == leaf.section })?.data else { return nil }
+                    var filled = leaf
+                    filled.data = data
+                    return Self.readableText(of: filled)
+                }
+                parts[entry.uid.value] = FilterPart(
+                    text: Self.capped(text),
+                    html: entry.html,
+                    wholeHTML: pieces.isEmpty ? nil : pieces.joined()
+                )
             }
             return parts
         }
@@ -350,6 +370,14 @@ public actor MailEngine {
     static func filterLeaf(in parts: [MessagePart], type: String) -> MessagePart? {
         parts.first {
             $0.contentType.lowercased().hasPrefix(type)
+                && $0.disposition?.lowercased() != "attachment"
+                && $0.filename == nil
+        }
+    }
+
+    static func htmlBodyLeaves(in parts: [MessagePart]) -> [MessagePart] {
+        parts.filter {
+            $0.contentType.lowercased().hasPrefix("text/html")
                 && $0.disposition?.lowercased() != "attachment"
                 && $0.filename == nil
         }
@@ -810,7 +838,8 @@ public actor MailEngine {
         structure: [MessagePart],
         plain: (part: MessagePart, text: String?)?,
         html: (part: MessagePart, text: String?)?,
-        calendar: String?
+        calendar: String?,
+        wholeHTML: [String] = []
     ) -> MessageBody? {
         func nonBlank(_ text: String?) -> String? {
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -825,7 +854,10 @@ public actor MailEngine {
         )
         let calendar = nonBlank(calendar)
         guard readable != nil || calendar != nil || !attachments.isEmpty else { return nil }
-        return MessageBody(text: readable ?? "", hasHTML: html != nil, attachments: attachments, calendar: calendar)
+        return MessageBody(
+            text: readable ?? "", hasHTML: html != nil, attachments: attachments, calendar: calendar,
+            html: wholeHTML.isEmpty ? nil : wholeHTML.joined()
+        )
     }
 
     // MARK: - Body part selection

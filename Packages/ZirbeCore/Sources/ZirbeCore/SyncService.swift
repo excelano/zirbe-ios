@@ -746,11 +746,23 @@ public actor SyncService {
         let wanted = lacking.compactMap { id in byID[id].map { (id: id, envelope: $0) } }
         for start in stride(from: 0, to: wanted.count, by: Self.filterBatch) {
             let batch = Array(wanted[start..<min(start + Self.filterBatch, wanted.count)])
-            guard let parts = try? await engine.fetchFilterParts(in: mailbox, uids: batch.compactMap(\.envelope.uid)) else { return }
+            let htmlWanted = Set(batch.compactMap { entry in
+                mailbox == Self.inboxMailbox && account.isFromOthers(AddressParser.parseList(entry.envelope.from).first?.address)
+                    && entry.envelope.parts.contains { $0.mimeType == "text/html" && $0.disposition != "attachment" }
+                    ? entry.envelope.uid : nil
+            })
+            guard let parts = try? await engine.fetchFilterParts(
+                in: mailbox, uids: batch.compactMap(\.envelope.uid), wholeHTMLFor: htmlWanted
+            ) else { return }
             let tokens = Dictionary(uniqueKeysWithValues: batch.map { entry in
                 (entry.id, JunkText.tokens(of: entry.envelope, part: entry.envelope.uid.flatMap { parts[$0] }))
             })
             try? await store.setJunkTokens(tokens, accountID: account.id)
+            let designedIDs = batch.compactMap { entry -> String? in
+                guard let html = entry.envelope.uid.flatMap({ parts[$0] })?.wholeHTML, designed(html: html) else { return nil }
+                return entry.id
+            }
+            try? await store.setDesigned(Set(designedIDs), accountID: account.id)
         }
     }
 
@@ -939,7 +951,8 @@ extension FetchedBody {
             text: body.text,
             hasHTML: body.hasHTML,
             attachments: body.attachments.map(MessageAttachment.init),
-            invite: body.calendar.flatMap { InviteParser.parse(iCalendar: $0) }
+            invite: body.calendar.flatMap { InviteParser.parse(iCalendar: $0) },
+            designed: body.html.map { ZirbeTrust.designed(html: $0) } ?? false
         )
     }
 }

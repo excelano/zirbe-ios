@@ -12,11 +12,14 @@ public struct FetchedBody: Sendable, Hashable {
     public var hasHTML: Bool
     public var attachments: [MessageAttachment]
     public var invite: Invite?
+    /// Whether the message's HTML body is laid out as designed mail.
+    public var designed: Bool
 
-    public init(text: String, hasHTML: Bool, attachments: [MessageAttachment] = [], invite: Invite? = nil) {
+    public init(text: String, hasHTML: Bool, attachments: [MessageAttachment] = [], invite: Invite? = nil, designed: Bool = false) {
         self.text = text
         self.hasHTML = hasHTML
         self.attachments = attachments
         self.invite = invite
+        self.designed = designed
     }
 }

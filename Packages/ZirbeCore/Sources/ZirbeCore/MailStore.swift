@@ -65,6 +65,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     var listMail: Bool?
     /// The junk filter's tokens, as JSON; nil until the message's text part is read.
     var junkTokens: [String]?
+    /// Whether the message's HTML body is laid out as designed mail, set when that body is read.
+    var designed: Bool
     var arrived: Date?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
@@ -99,6 +101,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.replyTo = message.replyTo.isEmpty ? nil : message.replyTo
         self.listMail = message.isListMail
         self.junkTokens = message.junkTokens.isEmpty ? nil : message.junkTokens
+        self.designed = message.designed
         self.arrived = message.arrived
         self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
@@ -112,7 +115,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
 
     /// The columns a fetched body owns. A synced envelope carries none of them, so
     /// a re-save of an already-cached message must leave them alone.
-    static let bodyColumns: Set<String> = ["bodyText", "hasHTML", "attachments", "snippet", "transcript"]
+    static let bodyColumns: Set<String> = ["bodyText", "hasHTML", "attachments", "snippet", "transcript", "designed"]
 
     static let filingColumns = ["mailboxName", "uid", "flags"]
 
@@ -161,6 +164,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             mailingList: mailingList,
             unsubscribe: unsubscribe ?? [],
             isListMail: listMail ?? false,
+            designed: designed,
             mailboxName: mailboxName,
             junkTokens: junkTokens ?? [],
             arrived: arrived
@@ -275,9 +279,13 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
     var sentUID: Int64?
     /// Read so a mailing list's messages thread as one conversation.
     var mailingList: MailingList?
+    /// Read so a thread row knows whether it holds written text.
+    var kinds: [String]?
+    var designed: Bool
+    var listMail: Bool?
 
     /// The columns to select, in one place so the SQL and the decoder can't drift.
-    static let columns = "id, uid, messageID, inReplyTo, referenceIDs, subject, fromAddress, fromName, toParticipants, ccParticipants, date, flags, hasHTML, threadID, sendState, reaction, snippet, invite, media, mailboxName, sentUID, mailingList"
+    static let columns = "id, uid, messageID, inReplyTo, referenceIDs, subject, fromAddress, fromName, toParticipants, ccParticipants, date, flags, hasHTML, threadID, sendState, reaction, snippet, invite, media, mailboxName, sentUID, mailingList, kinds, designed, listMail"
 
     /// The domain message, with an empty body and no attachments. Enough to thread
     /// and to build a thread row, and never written back.
@@ -301,6 +309,9 @@ private struct ThreadingProbe: Decodable, FetchableRecord {
             invite: invite,
             media: MessageMedia(rawValue: media),
             mailingList: mailingList,
+            isListMail: listMail ?? false,
+            kinds: Set((kinds ?? []).compactMap(MessageKind.init(rawValue:))),
+            designed: designed,
             mailboxName: mailboxName,
             inSent: sentUID != nil
         )
@@ -325,6 +336,7 @@ struct ThreadRow: Codable, FetchableRecord, PersistableRecord {
     /// own messages. That message belongs to another conversation.
     var contextMessageID: String?
     var media: Int
+    var hasTextMessage: Bool
 
     init(_ thread: Thread, accountID: String, snippet: String?) {
         self.id = thread.id
@@ -338,6 +350,7 @@ struct ThreadRow: Codable, FetchableRecord, PersistableRecord {
         self.snippet = snippet
         self.contextMessageID = thread.context?.id
         self.media = thread.conversationMessages.reduce(MessageMedia()) { $0.union($1.media) }.rawValue
+        self.hasTextMessage = thread.conversationMessages.contains(where: \.isTextMessage)
     }
 
     static func snippetSource(of thread: Thread) -> Message? {
@@ -357,7 +370,8 @@ struct ThreadRow: Codable, FetchableRecord, PersistableRecord {
             isFlagged: isFlagged,
             messageCount: messageCount,
             preview: snippet,
-            media: MessageMedia(rawValue: media)
+            media: MessageMedia(rawValue: media),
+            hasTextMessage: hasTextMessage
         )
     }
 }
@@ -779,6 +793,16 @@ public final class MailStore: @unchecked Sendable {
                     """, arguments: StatementArguments([accountID] + batch)))
             }
             return lacking
+        }
+    }
+
+    /// Mark the messages whose HTML body was read and found laid out as designed mail.
+    public func setDesigned(_ ids: Set<String>, accountID: String) async throws {
+        guard !ids.isEmpty else { return }
+        try await database.write { db in
+            for id in ids {
+                try db.execute(sql: "UPDATE message SET designed = 1 WHERE accountID = ? AND id = ?", arguments: [accountID, id])
+            }
         }
     }
 
@@ -1228,8 +1252,8 @@ public final class MailStore: @unchecked Sendable {
                 let snippet = MessageRow.preview(of: body.text)
                     ?? transcript.flatMap(MessageRow.preview(of:))
                 try db.execute(
-                    sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = COALESCE(?, snippet), invite = COALESCE(?, invite) WHERE accountID = ? AND id = ?",
-                    arguments: [body.text, body.hasHTML, attachmentsJSON, snippet, inviteJSON, accountID, id]
+                    sql: "UPDATE message SET bodyText = ?, hasHTML = ?, attachments = ?, snippet = COALESCE(?, snippet), invite = COALESCE(?, invite), designed = ? WHERE accountID = ? AND id = ?",
+                    arguments: [body.text, body.hasHTML, attachmentsJSON, snippet, inviteJSON, body.designed, accountID, id]
                 )
                 if body.invite != nil, !holdingInvites.contains(id), db.changesCount > 0 { storedNewInvite = true }
                 try MessageRow.mergeMedia(
@@ -1239,6 +1263,11 @@ public final class MailStore: @unchecked Sendable {
                 let searchable = SearchIndex.bodyText(body.text, invite: body.invite, transcript: transcript)
                 try SearchIndex.indexBody(searchable, messageID: id, accountID: accountID, in: db)
             }
+            try db.execute(sql: """
+                UPDATE thread SET hasTextMessage = \(Self.holdsTextMessage)
+                WHERE accountID = ? AND id IN (
+                    SELECT threadID FROM message WHERE accountID = ? AND id IN (\(databaseQuestionMarks(count: ids.count))))
+                """, arguments: StatementArguments([accountID, accountID] + ids))
             return storedNewInvite
         }
     }
@@ -2627,8 +2656,29 @@ public final class MailStore: @unchecked Sendable {
                 t.add(column: "junkTrained", .boolean).notNull().defaults(to: false)
             }
         }
+        migrator.registerMigration("v42-text-messages") { db in
+            try db.alter(table: "message") { t in
+                t.add(column: "designed", .boolean).notNull().defaults(to: false)
+            }
+            try db.alter(table: "thread") { t in
+                t.add(column: "hasTextMessage", .boolean).notNull().defaults(to: false)
+            }
+            try db.execute(sql: "UPDATE thread SET hasTextMessage = \(MailStore.holdsTextMessage)")
+        }
         return migrator
     }()
+
+    /// The SQL condition, over a `thread` row, that one of its messages is written text
+    /// from a person; `Message.isTextMessage` is the same rule on a loaded message.
+    private static let holdsTextMessage = """
+        EXISTS (
+            SELECT 1 FROM message
+            WHERE message.accountID = thread.accountID AND message.threadID = thread.id
+                AND message.reaction IS NULL AND NOT COALESCE(message.listMail, 0) AND NOT message.designed
+                AND EXISTS (SELECT 1 FROM json_each(message.kinds) WHERE value IN ('plainText', 'formattedText'))
+                AND NOT EXISTS (SELECT 1 FROM json_each(message.kinds) WHERE value = 'newsletters')
+        )
+        """
 
     /// The privileged folder that is synced on launch, watched over IDLE, and
     /// polled in the background. The notification high-water mark is scoped to it.

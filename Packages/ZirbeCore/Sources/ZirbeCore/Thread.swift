@@ -141,6 +141,8 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
     /// worth showing.
     public var preview: String?
     public var media: MessageMedia
+    /// Whether one of the conversation's own messages is written text from a person.
+    public var hasTextMessage: Bool
     public var signature: ThreadSignature?
 
     public init(
@@ -157,6 +159,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         messageCount: Int,
         preview: String? = nil,
         media: MessageMedia = [],
+        hasTextMessage: Bool = false,
         signature: ThreadSignature? = nil
     ) {
         self.id = id
@@ -172,6 +175,7 @@ public struct ThreadSummary: Sendable, Hashable, Identifiable {
         self.messageCount = messageCount
         self.preview = preview
         self.media = media
+        self.hasTextMessage = hasTextMessage
         self.signature = signature
     }
 
