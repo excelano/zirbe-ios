@@ -8,7 +8,7 @@ import ZirbeTrust
 
 public protocol TrustFactsSource: Sendable {
     func threadSignatures(accountID: String) async throws -> [String: ThreadSignature]
-    func trustFacts(accountID: String) async throws -> [TrustConversation]
+    func trustFacts(accountID: String, tokensFor threadIDs: Set<String>?) async throws -> [TrustConversation]
     func setPeople(_ people: Set<String>) async throws
     func knownPeople() async throws -> Set<String>
     func rethread(accountID: String) async throws
@@ -395,7 +395,7 @@ private struct MessageKey: Hashable {
     var rowID: String
 }
 
-private struct ReadTimedOut: Error {}
+struct ReadTimedOut: Error {}
 
 private final class Answer<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
@@ -426,7 +426,7 @@ private final class Answer<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-private func bounded<Value: Sendable>(
+func bounded<Value: Sendable>(
     by limit: Duration,
     _ work: @escaping @Sendable () async throws -> Value
 ) async throws -> Value {
@@ -474,7 +474,7 @@ private struct Input: Sendable {
                 var read: [String: AccountFacts] = [:]
                 for account in accounts {
                     let signatures = try await bounded(by: readLimit) { try await source.threadSignatures(accountID: account.id) }
-                    let conversations = try await bounded(by: readLimit) { try await source.trustFacts(accountID: account.id) }
+                    let conversations = try await bounded(by: readLimit) { try await source.trustFacts(accountID: account.id, tokensFor: nil) }
                     read[account.id] = AccountFacts(signatures: signatures, conversations: conversations)
                 }
                 facts = read

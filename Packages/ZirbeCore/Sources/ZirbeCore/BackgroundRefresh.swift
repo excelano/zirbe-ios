@@ -96,13 +96,19 @@ public enum BackgroundRefresh {
             unread += (try? await store.unreadInboxItems(accountID: account.id)) ?? []
         }
         let trust = trust(accounts: accounts, defaults: defaults, book: contacts)
-        if let verdicts = try? await JunkVerdicts.likelyJunk(in: accounts, source: store, trust: trust, filter: await junk.current) {
+        let listed = Dictionary(grouping: (arrivals + unread).compactMap { item in item.threadID.map { (item.accountID, $0) } }, by: \.0)
+            .mapValues { Set($0.map(\.1)) }
+        if let verdicts = try? await JunkVerdicts.likelyJunk(
+            in: accounts, source: store, trust: trust, filter: await junk.current, tokensFor: listed, limit: junkReadLimit
+        ) {
             arrivals = JunkVerdicts.marking(arrivals, in: verdicts)
             unread = JunkVerdicts.marking(unread, in: verdicts)
         }
         guard !arrivals.isEmpty else { return .upToDate(unread: unread, trust: trust) }
         return .newMail(arrivals, unread: unread, trust: trust)
     }
+
+    static let junkReadLimit = Duration.seconds(10)
 
     static func trust(accounts: [Account], defaults: UserDefaults, book: [TrustPerson]) -> Trust {
         Trust(

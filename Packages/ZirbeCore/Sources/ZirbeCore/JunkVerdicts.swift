@@ -8,12 +8,15 @@ enum JunkVerdicts {
         in accounts: [Account],
         source: any TrustFactsSource,
         trust: Trust,
-        filter: JunkFilter
+        filter: JunkFilter,
+        tokensFor threads: [String: Set<String>],
+        limit: Duration
     ) async throws -> Set<ThreadKey> {
         var owners: [String] = []
         var conversations: [TrustConversation] = []
         for account in accounts {
-            let read = try await source.trustFacts(accountID: account.id)
+            let wanted = threads[account.id]
+            let read = try await bounded(by: limit) { try await source.trustFacts(accountID: account.id, tokensFor: wanted) }
             owners += read.map { _ in account.id }
             conversations += read
         }

@@ -212,7 +212,7 @@ private enum TrustRead {
             json_extract(mailingList, '$.id'), json_extract(mailingList, '$.name'), json_extract(mailingList, '$.post'),
             unsubscribe IS NOT NULL AND unsubscribe != '[]', mailboxName, sentUID IS NOT NULL, threadID,
             invite IS NOT NULL AND json_valid(invite), listMail,
-            CASE WHEN mailboxName = 'INBOX' THEN junkTokens END, arrived
+            arrived
         FROM message WHERE accountID = ?
         """
 
@@ -1906,7 +1906,7 @@ public final class MailStore: @unchecked Sendable {
 
     /// Every conversation as the trust rules read it, grouped as the last rethread
     /// grouped them.
-    public func trustFacts(accountID: String) async throws -> [TrustConversation] {
+    public func trustFacts(accountID: String, tokensFor threadIDs: Set<String>? = nil) async throws -> [TrustConversation] {
         try await database.read { db in
             guard let account = try Account.fetchOne(db, key: accountID) else { return [] }
             let sent = try Self.mailboxName(role: .sent, in: db, accountID: accountID)
@@ -1925,8 +1925,7 @@ public final class MailStore: @unchecked Sendable {
                 let dated = row[7] as Date?
                 let date = dated?.timeIntervalSince1970 ?? 0
                 let listID: String? = row[9]
-                let arrived = (row[19] as Date?)?.timeIntervalSince1970
-                let tokens = (row[18] as String?).flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []
+                let arrived = (row[18] as Date?)?.timeIntervalSince1970
                 messages.append(TrustMessage(
                     id: (row[3] as String?)?.isEmpty == false ? id : nil,
                     rowID: id,
@@ -1945,8 +1944,7 @@ public final class MailStore: @unchecked Sendable {
                         from: row[5],
                         unixSeconds: Int(dated?.timeIntervalSince1970 ?? arrived ?? 0),
                         subject: (row[4] as String?)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    ),
-                    junkTokens: tokens
+                    )
                 ))
                 let held = Message.heldOrder(mailboxName: mailboxName, uid: row[2], id: id, sentMailbox: sent)
                 orders.append((date, held.0, held.1, held.2, held.3))
@@ -1990,7 +1988,42 @@ public final class MailStore: @unchecked Sendable {
                     conversations[conversations.count - 1].members.append(Self.trustPerson(address, name: row[3]))
                 }
             }
+            try Self.loadJunkTokens(into: &conversations, own: own, threadIDs: threadIDs, accountID: accountID, in: db)
             return conversations
+        }
+    }
+
+    private static func loadJunkTokens(
+        into conversations: inout [TrustConversation],
+        own: TrustAccount,
+        threadIDs: Set<String>?,
+        accountID: String,
+        in db: Database
+    ) throws {
+        var judged: [String: (conversation: Int, message: Int)] = [:]
+        for (at, conversation) in conversations.enumerated() where threadIDs?.contains(conversation.id) ?? true {
+            let first = conversation.startsWithContext ? 1 : 0
+            guard let message = conversation.messages.indices.last(where: { index in
+                index >= first && conversation.messages[index].inInbox
+                    && conversation.messages[index].from.map { !own.owns($0.address) } == true
+            }), let rowID = conversation.messages[message].rowID else { continue }
+            judged[rowID] = (at, message)
+        }
+        let decoder = JSONDecoder()
+        let ids = Array(judged.keys)
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            let batch = Array(ids[start..<min(start + 500, ids.count)])
+            let rows = try Row.fetchCursor(
+                db,
+                sql: "SELECT id, junkTokens FROM message WHERE accountID = ? AND junkTokens IS NOT NULL AND id IN (\(databaseQuestionMarks(count: batch.count)))",
+                arguments: StatementArguments([accountID] + batch)
+            )
+            while let row = try rows.next() {
+                let id: String = row[0]
+                let json: String = row[1]
+                guard let place = judged[id], let tokens = try? decoder.decode([String].self, from: Data(json.utf8)) else { continue }
+                conversations[place.conversation].messages[place.message].junkTokens = tokens
+            }
         }
     }
 

@@ -122,9 +122,8 @@ public struct Trust: Sendable {
         let mine = { (message: TrustMessage) in Self.mine(from: message.from?.address, inSent: message.inSent, owns: owns) }
         let drafted = { (message: TrustMessage) in Self.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: owns) }
         let written = { (message: TrustMessage) in mine(message) || drafted(message) }
-        let writtenAddresses = writtenTo(conversations)
-        let judge = Judge(known: knows, own: owns, mine: mine, writtenTo: writtenAddresses, targets: targets)
-        let acquaintances = Set(writtenAddresses.map { Array($0.utf8) })
+        let judge = Judge(known: knows, own: owns, mine: mine, writtenTo: writtenTo(conversations, window: Self.sentWindow), targets: targets)
+        let acquaintances = Set(writtenTo(conversations, window: nil).map { Array($0.utf8) })
         let firsts = firstDates(conversations, written: written)
         let renamed = { (person: TrustPerson) in
             TrustPerson(address: person.address, name: shown(person.address), claimed: person.name)
@@ -201,7 +200,7 @@ public struct Trust: Sendable {
         return name(for: address)
     }
 
-    private func writtenTo(_ conversations: [TrustConversation]) -> [String] {
+    private func writtenTo(_ conversations: [TrustConversation], window: Int?) -> [String] {
         var sent = Array(repeating: [TrustMessage](), count: accounts.count)
         for message in conversations.lazy.flatMap(\.messages) where message.inSent {
             if let account = message.account.flatMap(owner) ?? message.from.flatMap({ owner($0.address) }) {
@@ -209,7 +208,7 @@ public struct Trust: Sendable {
             }
         }
         return sent
-            .flatMap { $0.sorted { $0.date > $1.date }.prefix(Self.sentWindow) }
+            .flatMap { $0.sorted { $0.date > $1.date }.prefix(window ?? $0.count) }
             .filter { $0.from.map { owns($0.address) } == true }
             .flatMap { $0.to + $0.cc }
             .map { String(decoding: key($0.address), as: UTF8.self) }

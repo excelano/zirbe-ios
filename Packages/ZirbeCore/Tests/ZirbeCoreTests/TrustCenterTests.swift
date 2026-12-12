@@ -11,6 +11,7 @@ actor FakeTrustFacts: TrustFactsSource {
     private var held: Set<String> = []
     private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
     private(set) var reads = 0
+    private(set) var tokenRequests: [Set<String>?] = []
     private(set) var people: Set<String> = []
     private(set) var regrouped: [String] = []
     private(set) var setCalls = 0
@@ -72,8 +73,9 @@ actor FakeTrustFacts: TrustFactsSource {
         return signatures
     }
 
-    func trustFacts(accountID: String) async throws -> [TrustConversation] {
+    func trustFacts(accountID: String, tokensFor threadIDs: Set<String>?) async throws -> [TrustConversation] {
         reads += 1
+        tokenRequests.append(threadIDs)
         if failing { throw ReadFailed() }
         let answer = facts[accountID] ?? []
         if held.contains(accountID) {

@@ -72,6 +72,12 @@ final class LikelyJunkTests: XCTestCase {
         XCTAssertEqual(likelyJunk([thread("a", [warned]), earlier]), [true, false])
     }
 
+    func testASenderWrittenToOnlyBeforeTheNewestSentWindowIsStillNotMarked() {
+        let earlier = thread("early", [sent(to: "winner@prize.example", date: 1)])
+        let later = thread("later", (0..<Trust.sentWindow).map { sent(to: "other\($0)@x.example", date: Double(10 + $0)) })
+        XCTAssertEqual(likelyJunk([thread("a", [arrival("winner@prize.example", date: 1000)]), earlier, later]), [false, false, false])
+    }
+
     func testAForgedKnownAddressWithAWarningCanBeMarked() {
         let lists = TrustLists(knownSenders: [KnownSender(entry: "help@evil.example", name: nil)])
         let friend = arrival("help@evil.example", key: "friend", date: 5, tokens: ["minutes"])
