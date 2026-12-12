@@ -37,7 +37,8 @@ the database down and rebuilds it empty.
 
 The junk filter's file, which holds words and addresses counted from your mail, is
 kept in the app's caches folder on your device. It is never uploaded, never shared
-between devices, and rebuilt from your mail if it is lost.
+between devices, rebuilt from your mail if it is lost, and deleted when the last
+account signs out.
 
 Your sign-in credentials are held separately in the iOS Keychain, device-bound. The
 app-specific password you enter, or the tokens Microsoft issues when you sign in
