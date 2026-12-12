@@ -739,6 +739,21 @@ enum GeneratedTables {
     message/rfc822
     """
 
+    static let designLayoutFirst = 500
+
+    static let designLayoutEnd = 900
+
+    static let designButtonPadding = 10
+
+    static let designQuoteStarts = """
+    class=\"gmail_quote
+    <blockquote
+    id=\"divrplyfwdmsg
+    id=\"appendonsend
+    class=\"moz-cite-prefix
+    id=\"mail-editor-reference-message-container
+    """
+
     static let junkTextCap = 32768
 
     static let junkShortestWord = 3
