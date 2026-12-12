@@ -108,6 +108,7 @@ private func isDigit(_ scalar: Unicode.Scalar) -> Bool {
 }
 
 private func number(_ digits: Scalars) -> Int? {
+    guard !digits.isEmpty else { return nil }
     var total = 0
     for digit in digits {
         total = total * 10 + Int(digit.value - 0x30)
