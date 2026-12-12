@@ -2,10 +2,18 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.16.0"
+version = "1.17.0"
 
 [locales."en-us"]
 whats-new = """
+Zirbe learns what junk looks like from your own mail. Move to Junk teaches \
+the filter, and Not Junk moves a conversation back to your inbox and teaches \
+it the other way. New mail the filter thinks is junk stays in your inbox \
+marked Likely junk, without a notification or a count on the badge. Mail \
+from people you know or have written to is never marked. The filter learns \
+on this device from its junk folder and inbox, and the words it keeps stay \
+on the device.
+
 Pictures in email load by who sent them. Settings has Never, From Known \
 Senders and Always; senders and sites you pick with Always Show Images keep \
 loading under any setting, and People and Sites lists them. Images Zirbe \
