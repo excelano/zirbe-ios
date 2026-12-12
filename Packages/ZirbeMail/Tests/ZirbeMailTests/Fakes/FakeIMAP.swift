@@ -141,7 +141,15 @@ actor FakeIMAP: IMAPConnection {
         return held.filter { wanted.isEmpty || wanted.contains($0) }.map(UID.init)
     }
 
-    func messageInfos(_ uids: UIDSet) async throws -> [MessageInfo] { [] }
+    func messageInfos(_ uids: UIDSet) async throws -> [MessageInfo] {
+        try attempt("fetch", "fetch \(numbers(uids))")
+        let held = try folders[current()]!.messages
+        return uids.toArray().compactMap { uid in
+            held[uid.value].map {
+                MessageInfo(sequenceNumber: SequenceNumber(uid.value), uid: uid, subject: $0.subject, parts: $0.parts.map(\.part))
+            }
+        }
+    }
     func messageInfos(_ numbers: SequenceNumberSet) async throws -> [MessageInfo] { [] }
     func structure(of uid: UID) async throws -> [MessagePart] {
         try attempt("structure", "structure \(uid.value)")

@@ -211,4 +211,21 @@ final class MailEngineTests: XCTestCase {
 
         XCTAssertTrue(parts.isEmpty)
     }
+
+    func testFilterPartsForManyMessagesCostOneStructureRequest() async throws {
+        let fake = FakeIMAP()
+        for index in 1...30 {
+            await fake.deliver("Mail \(index)", parts: [(leaf("1", "text/plain; charset=utf-8"), Data("Hello \(index).".utf8))])
+        }
+        let engine = try await engine(fake)
+        _ = await fake.takeLog()
+
+        let parts = try await engine.fetchFilterParts(in: "INBOX", uids: Array(1...30))
+
+        XCTAssertEqual(parts.count, 30)
+        XCTAssertEqual(parts[7]?.text, "Hello 7.")
+        let log = await fake.takeLog()
+        XCTAssertEqual(log.filter { $0.hasPrefix("fetch") }.count, 1)
+        XCTAssertEqual(log.filter { $0.hasPrefix("structure") }.count, 0)
+    }
 }

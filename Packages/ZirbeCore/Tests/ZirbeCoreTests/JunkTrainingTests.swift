@@ -201,7 +201,7 @@ final class JunkTrainingTests: XCTestCase {
         for index in 0..<4 { await server.add(mail("Mail \(index)", id: "<m\(index)@x>", arrived: longAgo)) }
         try await sync.discoverFolders(login: login)
 
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         for index in 0..<3 {
             let trained = await filter.trained(key: key("<j\(index)@x>"))
@@ -219,7 +219,7 @@ final class JunkTrainingTests: XCTestCase {
         for index in 0..<520 { await server.add(mail("Junk \(index)", id: "<j\(index)@x>", arrived: longAgo), to: "Junk") }
         try await sync.discoverFolders(login: login)
 
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         var trained: [Int] = []
         for index in 0..<520 where await filter.trained(key: key("<j\(index)@x>")) == .junk { trained.append(index) }
@@ -234,30 +234,131 @@ final class JunkTrainingTests: XCTestCase {
         await server.add(mail("New", id: "<n@x>", arrived: Date()))
         await server.add(mail("Undated", id: "<u@x>"))
 
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         let ok = await filter.trained(key: key("<ok@x>"))
         XCTAssertEqual(ok, .good)
-        for left in ["<w@x>", "<b@x>", "<n@x>", "<u@x>"] {
+        for left in ["<w@x>", "<n@x>", "<u@x>"] {
             let trained = await filter.trained(key: key(left))
             XCTAssertNil(trained, left)
         }
+        let blockedClass = await filter.trained(key: key("<b@x>"))
+        XCTAssertNotEqual(blockedClass, .good)
     }
 
     func testFirstTrainingWithoutAJunkFolderTrainsGoodOnlyOnce() async throws {
+        await server.removeFolder("Junk")
         await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
         let trainingFetches = await server.filterFetches.count
-        let trainingListings = await server.calls(.fetchRecentEnvelopes).count
 
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         let trained = await filter.trained(key: key("<ok@x>"))
         XCTAssertEqual(trained, .good)
+        let done = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertTrue(done)
         let after = await server.filterFetches.count
         XCTAssertEqual(after, trainingFetches)
-        let listings = await server.calls(.fetchRecentEnvelopes).count
-        XCTAssertEqual(listings - trainingListings, 2)
+    }
+
+    func testFirstTrainingFindsTheJunkFolderWhenNoFoldersWereDiscovered() async throws {
+        await server.add(mail("Offer", id: "<j@x>", arrived: longAgo), to: "Junk")
+        await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
+
+        try await sync.syncInbox(login: login)
+        await sync.trainFirstIfNeeded(login: login)
+
+        let junk = await filter.trained(key: key("<j@x>"))
+        let good = await filter.trained(key: key("<ok@x>"))
+        XCTAssertEqual(junk, .junk)
+        XCTAssertEqual(good, .good)
+    }
+
+    func testFirstTrainingIsNotMarkedDoneWhenFoldersCannotBeListed() async throws {
+        await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
+        await server.fail(.listMailboxes)
+
+        try await syncAndTrain()
+
+        let done = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertFalse(done)
+        let trained = await filter.trained(key: key("<ok@x>"))
+        XCTAssertNil(trained)
+    }
+
+    func testAFailedFirstTrainingIsNotRepeatedInTheSameSession() async throws {
+        await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
+        await server.fail(.listMailboxes)
+        try await syncAndTrain()
+        await server.succeed(.listMailboxes)
+
+        await sync.trainFirstIfNeeded(login: login)
+        let done = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertFalse(done)
+
+        try await start()
+        await sync.trainFirstIfNeeded(login: login)
+        let later = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertTrue(later)
+    }
+
+    func testFirstTrainingSavesTheFilterFileEvenWhenNothingWasTrained() async throws {
+        try await syncAndTrain()
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: filterURL.path))
+        let done = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertTrue(done)
+    }
+
+    func testFirstTrainingSavesAsItGoesSoAnInterruptedRunKeepsWhatItLearned() async throws {
+        for index in 0..<150 { await server.add(mail("Mail \(index)", id: "<m\(index)@x>", arrived: longAgo)) }
+        try await sync.syncInbox(login: login)
+        await server.fail(.fetchFilterParts, after: 1)
+
+        await sync.trainFirstIfNeeded(login: login)
+
+        let done = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertFalse(done)
+        let restarted = JunkFilterStore(url: filterURL)
+        let kept = await restarted.trained(key: key("<m0@x>"))
+        let lost = await restarted.trained(key: key("<m149@x>"))
+        XCTAssertEqual(kept, .good)
+        XCTAssertNil(lost)
+    }
+
+    func testMailWithNoSenderCountsAsSomeoneElses() async throws {
+        await server.add(MailEnvelope(subject: "Offer", to: ["me@x.com"], arrived: longAgo, messageID: "<n@x>"), to: "Junk")
+        try await sync.discoverFolders(login: login)
+
+        try await syncAndTrain()
+
+        let trained = await filter.trained(key: key("<n@x>"))
+        XCTAssertEqual(trained, .junk)
+    }
+
+    func testJunkMovesTheMailEvenWhenTheFilterCannotBeSaved() async throws {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("none-\(UUID().uuidString)/filter.json")
+        sync = SyncService(account: account, store: store, engine: server, sender: FakeMailSender(), junkFilter: JunkFilterStore(url: missing))
+        await server.add(mail("Offer", id: "<a@x>"))
+        let summaries = try await sync.syncInbox(login: login)
+
+        try await sync.junk(threadIDs: summaries.map(\.id), login: login)
+
+        let junk = await server.messages(in: "Junk").map(\.subject)
+        XCTAssertEqual(junk, ["Offer"])
+    }
+
+    func testJunkMovesTheMailEvenWhenItsTokensCannotBeRead() async throws {
+        await server.add(mail("Offer", id: "<a@x>"))
+        await server.failNext(.fetchFilterParts)
+        let summaries = try await sync.syncInbox(login: login)
+        await server.fail(.fetchEnvelopes)
+
+        try await sync.junk(threadIDs: summaries.map(\.id), login: login)
+
+        let junk = await server.messages(in: "Junk").map(\.subject)
+        XCTAssertEqual(junk, ["Offer"])
     }
 
     func testFirstTrainingFetchesDoNotJoinTheInboxCache() async throws {
@@ -265,7 +366,7 @@ final class JunkTrainingTests: XCTestCase {
         await server.add(mail("Offer", id: "<j@x>", arrived: longAgo), to: "Junk")
         try await sync.discoverFolders(login: login)
 
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         let held = try await store.threadSummaries(accountID: account.id).map(\.subject)
         XCTAssertEqual(held, ["Plan"])
@@ -273,13 +374,13 @@ final class JunkTrainingTests: XCTestCase {
 
     func testACorruptFilterFileStartsEmptyAndRetrains() async throws {
         await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
         try Data("{\"junk\":".utf8).write(to: filterURL)
 
         try await start()
         let empty = await filter.trained(key: key("<ok@x>"))
         XCTAssertNil(empty)
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         let again = await filter.trained(key: key("<ok@x>"))
         XCTAssertEqual(again, .good)
@@ -291,17 +392,22 @@ final class JunkTrainingTests: XCTestCase {
         try await sync.discoverFolders(login: login)
         await server.fail(.fetchFilterParts, in: "Junk")
 
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         let unfinished = try await store.isJunkTrained(accountID: account.id)
         XCTAssertFalse(unfinished)
         await server.succeed(.fetchFilterParts)
         try await start()
-        try await sync.syncInbox(login: login)
+        try await syncAndTrain()
 
         let done = try await store.isJunkTrained(accountID: account.id)
         XCTAssertTrue(done)
         let junk = await filter.trained(key: key("<j@x>"))
         XCTAssertEqual(junk, .junk)
+    }
+
+    private func syncAndTrain() async throws {
+        try await sync.syncInbox(login: login)
+        await sync.trainFirstIfNeeded(login: login)
     }
 }

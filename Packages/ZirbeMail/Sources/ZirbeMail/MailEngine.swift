@@ -317,20 +317,12 @@ public actor MailEngine {
                 throw MailEngineError.mailboxNotFound
             }
             var chosen: [(uid: UID, part: MessagePart, html: Bool)] = []
-            for number in uids {
-                let uid = UID(number)
-                let structure: [MessagePart]
-                do {
-                    structure = try await self.server.structure(of: uid)
-                } catch {
-                    guard case IMAPError.fetchFailed = error,
-                          try await self.server.searchUIDs([.uid(Int(number))]).isEmpty
-                    else { throw error }
-                    continue
-                }
-                if let plain = Self.filterLeaf(in: structure, type: "text/plain") {
+            let infos = try await self.server.messageInfos(UIDSet(uids.map { UID($0) }))
+            for info in infos {
+                guard let uid = info.uid else { continue }
+                if let plain = Self.filterLeaf(in: info.parts, type: "text/plain") {
                     chosen.append((uid, plain, false))
-                } else if let html = Self.filterLeaf(in: structure, type: "text/html") {
+                } else if let html = Self.filterLeaf(in: info.parts, type: "text/html") {
                     chosen.append((uid, html, true))
                 }
             }

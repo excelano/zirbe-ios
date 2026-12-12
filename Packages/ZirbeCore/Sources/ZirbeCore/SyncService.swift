@@ -7,6 +7,7 @@
 // fills.
 
 import Foundation
+import Logging
 import ZirbeMail
 import ZirbeTrust
 
@@ -18,6 +19,9 @@ public actor SyncService {
     private let engine: any IMAPTransport
     private let sender: any SMTPTransport
     private let junkFilter: JunkFilterStore
+    private var trainingFailed = false
+    private var isTraining = false
+    private static let log = Logger(label: "zirbe.sync")
 
     /// The production wiring: a real IMAP engine and SMTP sender for the
     /// account's servers.
@@ -77,7 +81,6 @@ public actor SyncService {
         await rereadHeaders()
         try await store.rethread(accountID: account.id)
         await backfillLatestBodies()
-        await trainFirst()
         // The home view is scoped to INBOX: every conversation with an INBOX
         // message, carrying its whole thread. Scoping keeps junk-only and
         // sent-only threads out of the inbox now that other folders also sync.
@@ -321,6 +324,11 @@ public actor SyncService {
     @discardableResult
     public func discoverFolders(login: MailLogin) async throws -> [Mailbox] {
         try await engine.connect(username: account.username, login: login)
+        return try await discoverConnectedFolders()
+    }
+
+    @discardableResult
+    private func discoverConnectedFolders() async throws -> [Mailbox] {
         let mailboxes = try await engine.listMailboxes()
             .filter(\.isSelectable)
             .map { Mailbox(accountID: account.id, name: $0.name, role: MailboxRole($0.specialUse), hierarchyDelimiter: $0.hierarchyDelimiter) }
@@ -637,7 +645,9 @@ public actor SyncService {
     /// Mark conversations as junk: the server's Junk folder (resolved by the
     /// engine, with a name fallback).
     public func junk(threadIDs: [String], login: MailLogin) async throws {
-        try await train(junkSamples(threadIDs: threadIDs, login: login), as: .junk)
+        if let samples = try? await store.junkSamples(threadIDs: threadIDs, accountID: account.id) {
+            await train(samples, as: .junk, login: login)
+        }
         try await relocate(threadIDs: threadIDs, login: login) { mailbox, uids in
             try await self.engine.markJunk(in: mailbox, uids: uids)
         }
@@ -647,8 +657,8 @@ public actor SyncService {
     /// filed in the Junk folder move back to INBOX. In any other folder it only
     /// trains.
     public func notJunk(threadIDs: [String], login: MailLogin) async throws {
-        let samples = try await junkSamples(threadIDs: threadIDs, login: login)
-        try await train(samples, as: .good)
+        let samples = try await store.junkSamples(threadIDs: threadIDs, accountID: account.id)
+        await train(samples, as: .good, login: login)
         guard let junkFolder = try await store.mailboxName(role: .junk, accountID: account.id) else { return }
         let inJunk = samples.filter { $0.mailboxName == junkFolder }
         guard !inJunk.isEmpty else { return }
@@ -720,7 +730,7 @@ public actor SyncService {
     /// by the next sync.
     private func readJunkTokens(of envelopes: [MailEnvelope], in mailbox: String) async {
         let fromOthers = envelopes.filter { envelope in
-            envelope.uid != nil && AddressParser.parseList(envelope.from).first.map { !account.owns($0.address) } == true
+            envelope.uid != nil && account.isFromOthers(AddressParser.parseList(envelope.from).first?.address)
         }
         var byID: [String: MailEnvelope] = [:]
         for envelope in fromOthers { byID[Message(envelope, in: mailbox).id] = envelope }
@@ -738,85 +748,104 @@ public actor SyncService {
         }
     }
 
-    /// The server-backed messages of these conversations, each with its tokens,
-    /// read from the server first when it holds none.
-    private func junkSamples(threadIDs: [String], login: MailLogin) async throws -> [Message] {
-        var samples = try await store.junkSamples(threadIDs: threadIDs, accountID: account.id)
-        let missing = samples.filter { $0.junkTokens.isEmpty && !($0.from.map { account.owns($0.address) } ?? true) }
+    /// Fill in the tokens of messages from others that hold none, from the server.
+    /// Best effort: a failure leaves the messages as they were.
+    private func withTokens(_ samples: [Message], login: MailLogin) async -> [Message] {
+        let missing = samples.filter { $0.junkTokens.isEmpty && account.isFromOthers($0.from?.address) }
         guard !missing.isEmpty else { return samples }
-        try await engine.connect(username: account.username, login: login)
-        for (mailbox, group) in Dictionary(grouping: missing, by: { $0.mailboxName ?? Self.inboxMailbox }) {
-            guard try await stillNumbered(mailbox) else { continue }
-            let uids = group.compactMap(\.uid)
-            let envelopes = try await engine.fetchEnvelopes(in: mailbox, uids: uids, calendarsHeld: [])
-            let parts = try await engine.fetchFilterParts(in: mailbox, uids: uids)
-            var tokens: [String: [String]] = [:]
-            for envelope in envelopes {
-                let id = Message(envelope, in: mailbox).id
-                tokens[id] = JunkText.tokens(of: envelope, part: envelope.uid.flatMap { parts[$0] })
+        var filled = samples
+        do {
+            try await engine.connect(username: account.username, login: login)
+            for (mailbox, group) in Dictionary(grouping: missing, by: { $0.mailboxName ?? Self.inboxMailbox }) {
+                guard try await stillNumbered(mailbox) else { continue }
+                let uids = group.compactMap(\.uid)
+                let envelopes = try await engine.fetchEnvelopes(in: mailbox, uids: uids, calendarsHeld: [])
+                let parts = try await engine.fetchFilterParts(in: mailbox, uids: uids)
+                var tokens: [String: [String]] = [:]
+                for envelope in envelopes {
+                    tokens[Message(envelope, in: mailbox).id] = JunkText.tokens(of: envelope, part: envelope.uid.flatMap { parts[$0] })
+                }
+                try await store.setJunkTokens(tokens, accountID: account.id)
+                for index in filled.indices {
+                    if let found = tokens[filled[index].id] { filled[index].junkTokens = found }
+                }
             }
-            try await store.setJunkTokens(tokens, accountID: account.id)
-            for index in samples.indices {
-                if let found = tokens[samples[index].id] { samples[index].junkTokens = found }
-            }
+        } catch {
+            Self.log.error("Junk filter tokens were not read: \(error)")
         }
-        return samples
+        return filled
     }
 
-    private func train(_ samples: [Message], as junkClass: JunkClass) async throws {
-        let items = samples
-            .filter { sample in !sample.junkTokens.isEmpty && !(sample.from.map { account.owns($0.address) } ?? true) }
+    private func train(_ samples: [Message], as junkClass: JunkClass, login: MailLogin) async {
+        let held = await withTokens(samples, login: login)
+        let items = held
+            .filter { !$0.junkTokens.isEmpty && account.isFromOthers($0.from?.address) }
             .map { JunkTraining(key: $0.junkKey, tokens: $0.junkTokens, junkClass: junkClass) }
-        try await junkFilter.train(items)
+        do {
+            try await junkFilter.train(items)
+        } catch {
+            Self.log.error("The junk filter was not saved: \(error)")
+        }
     }
 
     /// Train the device's filter once per account on the newest mail of its Junk
     /// folder (as junk) and of its inbox (as good): never the user's own mail, mail
     /// from a sender that draws a warning, blocked senders, or mail that arrived
-    /// within the last day. The account is marked trained only when both folders
-    /// were read; a run that fails starts again at the next sync.
-    private func trainFirst() async {
+    /// within the last day. Each batch is trained and saved as it is read. The
+    /// account is marked trained only when both folders were read; an interrupted
+    /// run starts again later, and a failed one is not repeated in this session.
+    public func trainFirstIfNeeded(login: MailLogin) async {
+        guard !trainingFailed, !isTraining else { return }
+        isTraining = true
+        defer { isTraining = false }
         do {
             if await junkFilter.takeLoss() { try await store.clearJunkTrained() }
             guard try await !store.isJunkTrained(accountID: account.id) else { return }
-            let junkFolder = try await store.mailboxName(role: .junk, accountID: account.id)
+            try await engine.connect(username: account.username, login: login)
+            var junkFolder = try await store.mailboxName(role: .junk, accountID: account.id)
+            if junkFolder == nil {
+                try await discoverConnectedFolders()
+                junkFolder = try await store.mailboxName(role: .junk, accountID: account.id)
+            }
             let blocked = Set(try await store.blockedSenders(accountID: account.id))
-            var items: [JunkTraining] = []
             if let junkFolder {
-                for entry in try await trainingEntries(in: junkFolder) {
-                    items.append(JunkTraining(key: entry.message.junkKey, tokens: entry.tokens, junkClass: .junk))
+                try await trainFolder(junkFolder) { entries in
+                    entries.map { JunkTraining(key: $0.message.junkKey, tokens: $0.tokens, junkClass: .junk) }
                 }
             }
-            let inbox = try await trainingEntries(in: Self.inboxMailbox)
-            let warned = senderWarned(inbox.map(\.message))
-            let now = Date()
-            for (entry, warned) in zip(inbox, warned) {
-                guard let from = entry.message.from, !blocked.contains(from.address), !warned,
-                      let arrived = entry.message.arrived, now.timeIntervalSince(arrived) >= Self.settled
-                else { continue }
-                items.append(JunkTraining(key: entry.message.junkKey, tokens: entry.tokens, junkClass: .good))
+            try await trainFolder(Self.inboxMailbox) { entries in
+                let warned = self.senderWarned(entries.map(\.message))
+                let now = Date()
+                return zip(entries, warned).compactMap { entry, warned in
+                    guard !warned, entry.message.from.map({ blocked.contains($0.address) }) != true,
+                          let arrived = entry.message.arrived, now.timeIntervalSince(arrived) >= Self.settled
+                    else { return nil }
+                    return JunkTraining(key: entry.message.junkKey, tokens: entry.tokens, junkClass: .good)
+                }
             }
-            try await junkFilter.train(items, keepingTrained: true)
+            try await junkFilter.save()
             try await store.setJunkTrained(true, accountID: account.id)
-        } catch {}
+        } catch {
+            trainingFailed = true
+            Self.log.error("First junk training did not finish: \(error)")
+        }
     }
 
-    private func trainingEntries(in mailbox: String) async throws -> [(message: Message, tokens: [String])] {
+    private func trainFolder(
+        _ mailbox: String,
+        items: ([(message: Message, tokens: [String])]) -> [JunkTraining]
+    ) async throws {
         let held = try await store.heldCalendars(accountID: account.id, mailboxName: mailbox)
         let envelopes = try await engine.fetchRecentEnvelopes(in: mailbox, limit: Self.firstTraining, calendarsHeld: Set(held.keys))
-            .filter { envelope in AddressParser.parseList(envelope.from).first.map { !account.owns($0.address) } == true }
-        var entries: [(message: Message, tokens: [String])] = []
+            .filter { account.isFromOthers(AddressParser.parseList($0.from).first?.address) }
         for start in stride(from: 0, to: envelopes.count, by: Self.filterBatch) {
             let batch = Array(envelopes[start..<min(start + Self.filterBatch, envelopes.count)])
             let parts = try await engine.fetchFilterParts(in: mailbox, uids: batch.compactMap(\.uid))
-            for envelope in batch {
-                entries.append((
-                    Message(envelope, in: mailbox),
-                    JunkText.tokens(of: envelope, part: envelope.uid.flatMap { parts[$0] })
-                ))
+            let entries = batch.map { envelope in
+                (message: Message(envelope, in: mailbox), tokens: JunkText.tokens(of: envelope, part: envelope.uid.flatMap { parts[$0] }))
             }
+            try await junkFilter.train(items(entries), keepingTrained: true)
         }
-        return entries
     }
 
     private func senderWarned(_ messages: [Message]) -> [Bool] {

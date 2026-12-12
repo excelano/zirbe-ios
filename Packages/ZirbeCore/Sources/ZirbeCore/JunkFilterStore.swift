@@ -73,7 +73,7 @@ public actor JunkFilterStore {
         return changed
     }
 
-    private func save() throws {
+    public func save() throws {
         guard let url else { return }
         try JSONEncoder().encode(filter).write(to: url, options: .atomic)
     }

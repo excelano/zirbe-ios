@@ -298,6 +298,7 @@ public final class InboxModel {
         // mail that lands while the app is away. Also seeds the mark on the first
         // sync after connecting, so a returning inbox isn't announced wholesale.
         try await store.markNotificationWatermark(accountID: account.id)
+        await sync.trainFirstIfNeeded(login: login)
     }
 
     /// Bring back the replies held from an earlier session, so their failed

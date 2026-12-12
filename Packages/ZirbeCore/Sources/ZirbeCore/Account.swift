@@ -58,6 +58,11 @@ public struct Account: Sendable, Hashable, Identifiable, Codable {
         trustAccount.owns(address)
     }
 
+    /// Whether mail from `address` is someone else's; mail with no sender is.
+    public func isFromOthers(_ address: String?) -> Bool {
+        address.map { !owns($0) } ?? true
+    }
+
     public var trustAccount: TrustAccount {
         TrustAccount(address: emailAddress, name: displayName ?? "", aliases: aliases)
     }
