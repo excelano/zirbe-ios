@@ -275,6 +275,26 @@ final class AppSessionTests: XCTestCase {
         XCTAssertTrue(accounts.isEmpty)
     }
 
+    func testRemovingTheLastAccountErasesTheJunkFilterAndOnlyThen() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("junk-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let session = makeSession()
+        let junk = JunkFilterStore(url: url)
+        session.trust.junk = junk
+        try await junk.train([JunkTraining(key: "id:<j@x>", tokens: ["prize"], junkClass: .junk)])
+        try await connectBoth(session)
+
+        await session.remove(home.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let kept = await junk.trained(key: "id:<j@x>")
+        XCTAssertEqual(kept, .junk)
+
+        await session.remove(work.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        let erased = await junk.trained(key: "id:<j@x>")
+        XCTAssertNil(erased)
+    }
+
     func testEachNewAccountGetsAColourNotYetInUse() async throws {
         let session = makeSession()
         try await connectBoth(session)

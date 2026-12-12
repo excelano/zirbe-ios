@@ -137,6 +137,19 @@ final class JunkTrainingTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(held.first { $0.messageID == "<b@x>" }).junkTokens.contains("lottery"))
     }
 
+    func testAnInboxMessageFromTheUsersOwnAddressHoldsItsTokensForTheVerdict() async throws {
+        await server.add(mail("Prize", id: "<a@x>", from: "Me <me@x.com>"))
+        await server.setFilterPart(FilterPart(text: "Lottery winnings", html: false), in: "INBOX", uid: 1)
+
+        try await sync.syncInbox(login: login)
+
+        let fetches = await server.filterFetches
+        XCTAssertEqual(fetches.filter { $0.mailbox == "INBOX" }.first?.uids, [1])
+        let facts = try await store.trustFacts(accountID: account.id)
+        let message = try XCTUnwrap(facts.first?.messages.last)
+        XCTAssertTrue(message.junkTokens.contains("lottery"))
+    }
+
     // MARK: Junk and Not Junk
 
     func testJunkTrainsTheConversationsMessagesFromOthersAsJunk() async throws {
@@ -239,7 +252,7 @@ final class JunkTrainingTests: XCTestCase {
         try await store.setBlocked(true, address: "spam@x.com", accountID: account.id)
         await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
         await server.add(mail("Verify", id: "<w@x>", from: "PayPal <help@evil-mail.example>", arrived: longAgo))
-        await server.add(mail("Deal", id: "<b@x>", from: "Spam <spam@x.com>", arrived: longAgo))
+        await server.add(mail("Deal", id: "<b@x>", from: "Spam <Spam@X.com>", arrived: longAgo))
         await server.add(mail("New", id: "<n@x>", arrived: Date()))
         await server.add(mail("Undated", id: "<u@x>"))
 
@@ -465,6 +478,25 @@ final class JunkTrainingTests: XCTestCase {
         await train()
         let done = try await store.isJunkTrained(accountID: account.id)
         XCTAssertTrue(done)
+    }
+
+    func testCancellingFirstTrainingWaitsUntilItHasEnded() async throws {
+        await server.add(mail("Plan", id: "<ok@x>", arrived: longAgo))
+        try await sync.syncInbox(login: login)
+        await trainingServer.loadFolders(from: server)
+        await trainingServer.holdNextConnect()
+        await sync.startFirstTraining(login: login)
+        while await !trainingServer.isHoldingConnect { await Task.yield() }
+
+        let running = sync!
+        let cancelling = Task { await running.cancelFirstTraining() }
+        await trainingServer.release()
+        await cancelling.value
+
+        let calls = await trainingServer.calls
+        XCTAssertEqual(calls.last, .disconnect)
+        let unfinished = try await store.isJunkTrained(accountID: account.id)
+        XCTAssertFalse(unfinished)
     }
 
     func testNotJunkMovesTheMailEvenWhenItsTokensCannotBeRead() async throws {

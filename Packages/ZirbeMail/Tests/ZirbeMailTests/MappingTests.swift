@@ -57,7 +57,11 @@ final class MappingTests: XCTestCase {
             sequenceNumber: SequenceNumber(1),
             date: Date(timeIntervalSince1970: 1_000),
             internalDate: arrived,
-            additionalFields: ["x-spam-flag": "YES", "x-spam-score": "7.1", "x-mailer": "Mailer 1"]
+            additionalHeaderFields: [
+                HeaderField(name: "X-Spam-Flag", value: "YES"),
+                HeaderField(name: "x-spam-score", value: "7.1"),
+                HeaderField(name: "x-mailer", value: "Mailer 1"),
+            ]
         )
 
         let envelope = MailEnvelope(info)
@@ -65,6 +69,20 @@ final class MappingTests: XCTestCase {
         XCTAssertEqual(envelope.arrived, arrived)
         XCTAssertEqual(envelope.spamHeaders, ["x-spam-flag": "YES", "x-spam-score": "7.1"])
         XCTAssertNil(MailEnvelope(MessageInfo(sequenceNumber: SequenceNumber(2))).arrived)
+    }
+
+    func testTheFirstOfARepeatedSpamHeaderIsRead() {
+        let info = MessageInfo(
+            sequenceNumber: SequenceNumber(1),
+            additionalHeaderFields: [
+                HeaderField(name: "X-Spam-Status", value: "Yes, score=9.2\r\n\trequired=5.0"),
+                HeaderField(name: "X-Spam-Status", value: "No, score=0.1"),
+            ]
+        )
+
+        let envelope = MailEnvelope(info)
+
+        XCTAssertEqual(envelope.spamHeaders, ["x-spam-status": "Yes, score=9.2 required=5.0"])
     }
 
     func testEnvelopeWithoutOptionalHeadersIsEmptyNotNil() {

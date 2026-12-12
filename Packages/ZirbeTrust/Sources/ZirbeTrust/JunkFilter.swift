@@ -54,6 +54,7 @@ public struct JunkFilter: Codable, Sendable {
 
     @discardableResult
     public mutating func train(key: String, tokens: [String], class junkClass: JunkClass) -> Bool {
+        guard !tokens.isEmpty else { return false }
         let key = Exact(text: key)
         if let current = classes[key] {
             if current == junkClass {

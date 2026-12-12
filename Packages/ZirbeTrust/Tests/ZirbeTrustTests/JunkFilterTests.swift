@@ -86,6 +86,18 @@ final class JunkFilterTests: XCTestCase {
         XCTAssertFalse(try JunkVectors.filter(upTo: JunkVectors.training.count, small: true).judgesJunk(key: "id:new-1", tokens: tokens))
     }
 
+    func testAMessageWithoutTokensIsNotTrained() throws {
+        var filter = try JunkVectors.filter(upTo: JunkVectors.training.count, small: false)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let before = try encoder.encode(filter)
+        XCTAssertFalse(filter.train(key: "id:new-1", tokens: [], class: .junk))
+        XCTAssertFalse(filter.train(key: "id:junk-3", tokens: [], class: .good))
+        XCTAssertNil(filter.trained(key: "id:new-1"))
+        XCTAssertEqual(filter.trained(key: "id:junk-3"), .junk)
+        XCTAssertEqual(try encoder.encode(filter), before)
+    }
+
     func testAFilterSurvivesBeingEncodedAndDecoded() throws {
         let filter = try JunkVectors.filter(upTo: JunkVectors.training.count, small: false)
         let again = try JSONDecoder().decode(JunkFilter.self, from: JSONEncoder().encode(filter))

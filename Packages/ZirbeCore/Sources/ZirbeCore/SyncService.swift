@@ -730,15 +730,16 @@ public actor SyncService {
     private static let firstTraining = 500
     private static let settled: TimeInterval = 24 * 60 * 60
 
-    /// Read the text part of each message from others that holds no tokens yet,
-    /// and store its tokens. Best effort: a message left without is read again
-    /// by the next sync.
+    /// Read the text part of each inbox message, and of each junk folder message
+    /// from others, that holds no tokens yet, and store its tokens. Best effort: a
+    /// message left without is read again by the next sync.
     private func readJunkTokens(of envelopes: [MailEnvelope], in mailbox: String) async {
-        let fromOthers = envelopes.filter { envelope in
-            envelope.uid != nil && account.isFromOthers(AddressParser.parseList(envelope.from).first?.address)
+        let judged = envelopes.filter { envelope in
+            envelope.uid != nil
+                && (mailbox == Self.inboxMailbox || account.isFromOthers(AddressParser.parseList(envelope.from).first?.address))
         }
         var byID: [String: MailEnvelope] = [:]
-        for envelope in fromOthers { byID[Message(envelope, in: mailbox).id] = envelope }
+        for envelope in judged { byID[Message(envelope, in: mailbox).id] = envelope }
         guard let lacking = try? await store.messageIDsLackingJunkTokens(Array(byID.keys), accountID: account.id),
               !lacking.isEmpty
         else { return }
@@ -814,6 +815,12 @@ public actor SyncService {
         await trainingTask?.value
     }
 
+    public func cancelFirstTraining() async {
+        let task = trainingTask
+        task?.cancel()
+        await task?.value
+    }
+
     private func trainFirst(on engine: any IMAPTransport, login: MailLogin) async {
         do {
             if await junkFilter.takeLoss() { try await store.clearJunkTrained() }
@@ -834,7 +841,7 @@ public actor SyncService {
                 let warned = self.senderWarned(entries.map(\.message))
                 let now = Date()
                 return zip(entries, warned).compactMap { entry, warned in
-                    guard !warned, entry.message.from.map({ blocked.contains($0.address) }) != true,
+                    guard !warned, entry.message.from.map({ blocked.contains($0.address.lowercased()) }) != true,
                           let arrived = entry.message.arrived, now.timeIntervalSince(arrived) >= Self.settled
                     else { return nil }
                     return JunkTraining(key: entry.message.junkKey, tokens: entry.tokens, junkClass: .good)

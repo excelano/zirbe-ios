@@ -1988,14 +1988,13 @@ public final class MailStore: @unchecked Sendable {
                     conversations[conversations.count - 1].members.append(Self.trustPerson(address, name: row[3]))
                 }
             }
-            try Self.loadJunkTokens(into: &conversations, own: own, threadIDs: threadIDs, accountID: accountID, in: db)
+            try Self.loadJunkTokens(into: &conversations, threadIDs: threadIDs, accountID: accountID, in: db)
             return conversations
         }
     }
 
     private static func loadJunkTokens(
         into conversations: inout [TrustConversation],
-        own: TrustAccount,
         threadIDs: Set<String>?,
         accountID: String,
         in db: Database
@@ -2005,7 +2004,6 @@ public final class MailStore: @unchecked Sendable {
             let first = conversation.startsWithContext ? 1 : 0
             guard let message = conversation.messages.indices.last(where: { index in
                 index >= first && conversation.messages[index].inInbox
-                    && conversation.messages[index].from.map { !own.owns($0.address) } == true
             }), let rowID = conversation.messages[message].rowID else { continue }
             judged[rowID] = (at, message)
         }

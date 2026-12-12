@@ -276,10 +276,12 @@ public final class AppSession {
         let removed = models.remove(at: index)
         await removed.stopLiveRefresh()
         removed.signOut()
+        await removed.cancelFirstTraining()
         try? credentials.delete(for: accountID)
         AttachmentCache.removeAll()
         if models.isEmpty {
             try? await store?.eraseAll()
+            await trust.junk.erase()
             trust.storeWasErased()
         } else {
             try? await store?.eraseAccount(accountID)

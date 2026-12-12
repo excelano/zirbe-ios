@@ -1129,6 +1129,12 @@ public final class InboxModel {
 
     /// Forget the session password, stop any live-refresh watch, close the warm
     /// connection, and clear in-memory state.
+    /// Stop this account's first junk training and wait until it has ended, so
+    /// nothing it learned is written after the account's data is erased.
+    public func cancelFirstTraining() async {
+        await sync.cancelFirstTraining()
+    }
+
     public func signOut() {
         monitorTask?.cancel()
         monitorTask = nil

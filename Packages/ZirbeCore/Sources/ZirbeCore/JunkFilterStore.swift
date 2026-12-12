@@ -86,6 +86,14 @@ public actor JunkFilterStore {
         return changed
     }
 
+    /// Forget everything learned and delete the file, when the last account signs out.
+    public func erase() {
+        filter = JunkFilter()
+        lost = false
+        if let url { try? FileManager.default.removeItem(at: url) }
+        observers.forEach { $0() }
+    }
+
     public func save() throws {
         guard let url else { return }
         try JSONEncoder().encode(filter).write(to: url, options: .atomic)

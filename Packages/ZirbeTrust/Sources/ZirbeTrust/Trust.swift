@@ -165,9 +165,7 @@ public struct Trust: Sendable {
     }
 
     private func judgesJunk(_ conversation: TrustConversation, filter: JunkFilter, acquaintances: Set<[UInt8]>) -> Bool {
-        let newest = conversation.ownMessages.last { message in
-            message.inInbox && message.from.map { owns($0.address) } != true
-        }
+        let newest = conversation.ownMessages.last(where: \.inInbox)
         guard let newest, let junkKey = newest.junkKey else { return false }
         let acquainted = newest.from.map { acquaintances.contains(key($0.address)) } == true
         return !(acquainted && newest.warnings.isEmpty) && filter.judgesJunk(key: junkKey, tokens: newest.junkTokens)

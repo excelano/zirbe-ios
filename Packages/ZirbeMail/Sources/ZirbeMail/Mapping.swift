@@ -37,13 +37,21 @@ extension MailEnvelope {
             listPost: Self.listPostAddress(info.additionalFields?["list-post"]),
             unsubscribe: Self.bracketedLinks(info.additionalFields?["list-unsubscribe"]),
             listHeaders: info.additionalFields?["list-id"] != nil || info.additionalFields?["list-unsubscribe"] != nil,
-            spamHeaders: (info.additionalFields ?? [:]).filter { Self.spamHeaderNames.contains($0.key) }
+            spamHeaders: Self.spamHeaders(info.additionalHeaderFields ?? [])
         )
     }
 }
 
 extension MailEnvelope {
     static let spamHeaderNames: Set<String> = ["x-spam-flag", "x-spam-status", "x-spam-score", "x-spam-level"]
+
+    static func spamHeaders(_ fields: [HeaderField]) -> [String: String] {
+        var found: [String: String] = [:]
+        for field in fields where spamHeaderNames.contains(field.name) && found[field.name] == nil {
+            found[field.name] = field.value
+        }
+        return found
+    }
 
     static func headerValue(_ value: String?) -> String? {
         guard let value else { return nil }

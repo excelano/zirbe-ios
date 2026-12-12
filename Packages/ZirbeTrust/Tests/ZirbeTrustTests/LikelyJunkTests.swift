@@ -85,7 +85,7 @@ final class LikelyJunkTests: XCTestCase {
         XCTAssertEqual(likelyJunk([thread("a", [friend, forged])], lists: lists), [true])
     }
 
-    func testOnlyTheNewestInboxMessageFromOthersIsJudged() {
+    func testOnlyTheNewestInboxMessageIsJudged() {
         let older = arrival("winner@prize.example", key: "old", date: 5)
         let newest = arrival("winner@prize.example", key: "new", date: 6, tokens: ["minutes", "agenda"])
         let outsideInbox = arrival("winner@prize.example", key: "later", date: 7, inbox: false)
@@ -98,7 +98,10 @@ final class LikelyJunkTests: XCTestCase {
         XCTAssertEqual(likelyJunk([thread("a", [arrival("winner@prize.example", key: "kept")])], filter: readyFilter(trainedGood: ["kept"])), [false])
     }
 
-    func testAMessageFromTheUsersOwnAddressInTheInboxIsNotJudged() {
-        XCTAssertEqual(likelyJunk([thread("a", [arrival("me@example.com")])]), [false])
+    func testJunkForgedFromTheUsersOwnAddressIntoTheInboxIsJudged() {
+        XCTAssertEqual(likelyJunk([thread("a", [arrival("me@example.com")])]), [true])
+        let older = arrival("winner@prize.example", key: "old", date: 5)
+        let own = arrival("me@example.com", key: "own", date: 6, tokens: ["minutes", "agenda"])
+        XCTAssertEqual(likelyJunk([thread("a", [older, own])]), [false])
     }
 }
