@@ -58,4 +58,13 @@ final class TrustFactsTokensTests: XCTestCase {
             XCTAssertEqual(held, conversation.id == asked, conversation.id)
         }
     }
+
+    func testNoThreadsAskedLoadsNoTokens() async throws {
+        let store = try await seed(threads: 5, tokens: 5)
+
+        let conversations = try await store.trustFacts(accountID: account.id, tokensFor: [])
+
+        XCTAssertEqual(conversations.count, 5)
+        XCTAssertTrue(conversations.flatMap(\.messages).allSatisfy { $0.junkTokens.isEmpty })
+    }
 }

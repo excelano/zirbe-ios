@@ -15,7 +15,7 @@ enum JunkVerdicts {
         var owners: [String] = []
         var conversations: [TrustConversation] = []
         for account in accounts {
-            let wanted = threads[account.id]
+            let wanted = threads[account.id] ?? []
             let read = try await bounded(by: limit) { try await source.trustFacts(accountID: account.id, tokensFor: wanted) }
             owners += read.map { _ in account.id }
             conversations += read

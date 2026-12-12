@@ -12,6 +12,7 @@
 // next background poll iOS grants, and on pull-to-refresh. This is the middle one.
 
 import Foundation
+import Logging
 import ZirbeMail
 import ZirbeTrust
 
@@ -98,15 +99,22 @@ public enum BackgroundRefresh {
         let trust = trust(accounts: accounts, defaults: defaults, book: contacts)
         let listed = Dictionary(grouping: (arrivals + unread).compactMap { item in item.threadID.map { (item.accountID, $0) } }, by: \.0)
             .mapValues { Set($0.map(\.1)) }
-        if let verdicts = try? await JunkVerdicts.likelyJunk(
-            in: accounts, source: store, trust: trust, filter: await junk.current, tokensFor: listed, limit: junkReadLimit
-        ) {
-            arrivals = JunkVerdicts.marking(arrivals, in: verdicts)
-            unread = JunkVerdicts.marking(unread, in: verdicts)
+        if !listed.isEmpty {
+            do {
+                let verdicts = try await JunkVerdicts.likelyJunk(
+                    in: accounts, source: store, trust: trust, filter: await junk.current, tokensFor: listed, limit: junkReadLimit
+                )
+                arrivals = JunkVerdicts.marking(arrivals, in: verdicts)
+                unread = JunkVerdicts.marking(unread, in: verdicts)
+            } catch {
+                log.error("Judging the poll's mail for junk failed, so none of it is marked: \(String(describing: error))")
+            }
         }
         guard !arrivals.isEmpty else { return .upToDate(unread: unread, trust: trust) }
         return .newMail(arrivals, unread: unread, trust: trust)
     }
+
+    private static let log = Logger(label: "zirbe.background")
 
     static let junkReadLimit = Duration.seconds(10)
 

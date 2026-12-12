@@ -39,6 +39,18 @@ final class JunkVerdictsTests: XCTestCase {
         XCTAssertEqual(requests, [["a"]])
     }
 
+    func testAnAccountWithNothingListedAsksForNoTokens() async throws {
+        let home = Account(emailAddress: "me@home.example", imapHost: "imap.home.example", smtpHost: "smtp.home.example")
+        let source = FakeTrustFacts()
+
+        _ = try await JunkVerdicts.likelyJunk(
+            in: [work, home], source: source, trust: trust, filter: readyFilter(), tokensFor: [work.id: ["a"]], limit: .seconds(5)
+        )
+
+        let requests = await source.tokenRequests
+        XCTAssertEqual(requests, [["a"], []])
+    }
+
     func testASlowReadGivesUpAtTheLimitSoTheCallerCanNotifyUnmarked() async throws {
         let source = FakeTrustFacts()
         await source.set([prize("a")], accountID: work.id)
