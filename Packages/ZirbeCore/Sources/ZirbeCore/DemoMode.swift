@@ -209,18 +209,6 @@ public enum DemoMode {
         #endif
     }
 
-    /// With `--demo-filter=<name>`, the inbox filter to open with: `unread`,
-    /// `text`, `voice` or `video`. Release always returns nil.
-    public static var filter: InboxFilter? {
-        #if DEBUG
-        let prefix = "--demo-filter="
-        let name = ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
-        return InboxFilter.allCases.first { "\($0)" == name }
-        #else
-        return nil
-        #endif
-    }
-
     public static var opensUnknown: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("--demo-unknown")
