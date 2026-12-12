@@ -84,6 +84,22 @@ final class NotificationRulesTests: XCTestCase {
         }
     }
 
+    func testALikelyJunkConversationNeverNotifiesNotEvenAlways() throws {
+        let rules = NotificationRules()
+        let trust = try trust(favorites: ["mom@family.example"])
+        var junk = item("mom@family.example", [.plainText], alert: .always)
+        junk.likelyJunk = true
+        XCTAssertFalse(rules.notifies(junk, by: trust))
+        XCTAssertEqual(NewMailNotification.plan(for: [junk], rules: rules, trust: trust), .none)
+    }
+
+    func testTheBadgeLeavesOutLikelyJunk() {
+        var junk = item("a@x.example", [.plainText])
+        junk.likelyJunk = true
+        let unread = [item("b@x.example", [.plainText]), junk, item("c@x.example", [.plainText])]
+        XCTAssertEqual(NotificationRules().badge(unread, by: nobody), 2)
+    }
+
     func testMuteBeatsAFavorite() throws {
         let rules = NotificationRules()
         let trust = try trust(favorites: ["mom@family.example"])

@@ -120,6 +120,9 @@ struct InboxView: View {
                         enabled: !isSearching,
                         stranger: stranger(of: summary),
                         offers: offers(for: summary),
+                        offersNotJunk: offersNotJunk(for: [summary]),
+                        onJunk: { Task { await junk([summary]) } },
+                        onNotJunk: { Task { await notJunk([summary]) } },
                         onMove: { moveRequest = MoveRequest(model: $0, summaries: [$1]) },
                         onRemove: { close([$0]) },
                         onKnowRequest: { knowing = summary },
@@ -548,6 +551,13 @@ struct InboxView: View {
                     } label: {
                         Label("Move to Junk", systemImage: "xmark.bin")
                     }
+                    if offersNotJunk(for: selectedSummaries) {
+                        Button {
+                            Task { await bulkNotJunk() }
+                        } label: {
+                            Label("Not Junk", systemImage: "tray.and.arrow.down")
+                        }
+                    }
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
@@ -705,8 +715,36 @@ struct InboxView: View {
     private func bulkJunk() async {
         let picked = selectedSummaries
         endSelecting()
-        close(picked)
-        await scope.perform(on: picked) { model, ids in await model.junk(threadIDs: ids) }
+        await junk(picked)
+    }
+
+    private func bulkNotJunk() async {
+        let picked = selectedSummaries
+        endSelecting()
+        await notJunk(picked)
+    }
+
+    private var isViewingJunkFolder: Bool {
+        accountModel?.currentMailbox.role == .junk
+    }
+
+    private func offersNotJunk(for summaries: [ThreadSummary]) -> Bool {
+        !summaries.isEmpty && (isViewingJunkFolder || summaries.allSatisfy { trust.judged($0)?.likelyJunk == true })
+    }
+
+    private func junk(_ summaries: [ThreadSummary]) async {
+        let offered = isViewingJunkFolder ? nil : trust.blockOffer(for: summaries)
+        close(summaries)
+        await scope.perform(on: summaries) { model, ids in await model.junk(threadIDs: ids) }
+        if let offered, let first = summaries.first {
+            let sender = first.participants.first { $0.address.caseInsensitiveCompare(offered) == .orderedSame } ?? Participant(address: offered)
+            blocking = BlockRequest(summary: first, sender: sender)
+        }
+    }
+
+    private func notJunk(_ summaries: [ThreadSummary]) async {
+        if isViewingJunkFolder { close(summaries) }
+        await scope.perform(on: summaries) { model, ids in await model.notJunk(threadIDs: ids) }
     }
 
     private func bulkMove() {
@@ -749,6 +787,9 @@ private struct RowActions: ViewModifier {
     let enabled: Bool
     let stranger: Participant?
     let offers: [KnownOffer]
+    let offersNotJunk: Bool
+    let onJunk: () -> Void
+    let onNotJunk: () -> Void
     /// Opens the move-destination picker for this conversation.
     let onMove: (InboxModel, ThreadSummary) -> Void
     /// Called with the conversation as a swipe or menu action takes it out of
@@ -834,11 +875,13 @@ private struct RowActions: ViewModifier {
                     } label: {
                         Label("Move to…", systemImage: "folder")
                     }
-                    Button(role: .destructive) {
-                        onRemove(summary)
-                        Task { await model.junk(summary) }
-                    } label: {
+                    Button(role: .destructive, action: onJunk) {
                         Label("Move to Junk", systemImage: "xmark.bin")
+                    }
+                    if offersNotJunk {
+                        Button(action: onNotJunk) {
+                            Label("Not Junk", systemImage: "tray.and.arrow.down")
+                        }
                     }
                 }
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -909,13 +952,13 @@ private struct ThreadRow: View {
                 // The subject owns the first line; a pin, flag and mute mark trail it so
                 // subjects still share a left edge whatever their markers.
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    if trust.judged(summary)?.warned == true {
+                    if !likelyJunk && trust.judged(summary)?.warned == true {
                         Image(systemName: "exclamationmark.triangle")
                             .font(.headline)
                             .fontWeight(summary.isUnread ? .bold : .regular)
                             .accessibilityLabel("Sender warning")
                     }
-                    Text(title)
+                    Text(likelyJunk ? "Likely junk · \(title)" : title)
                         .font(.headline)
                         .fontWeight(summary.isUnread ? .bold : .regular)
                         .lineLimit(1)
@@ -971,6 +1014,10 @@ private struct ThreadRow: View {
         }
         .padding(.vertical, 5)
         .contentShape(.rect)
+    }
+
+    private var likelyJunk: Bool {
+        trust.judged(summary)?.likelyJunk == true
     }
 
     private var mediaGlyph: Text {

@@ -38,6 +38,10 @@ does. A name that hides its type, such as `invoice.pdf.exe`, is judged by what
 the file is. The rules are in zirbe-desktop's
 [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md).
 
+## Junk
+
+A filter on the device, trained on the junk folders and inboxes of your accounts and on what you mark Junk or Not Junk, marks a stranger's conversation Likely junk and keeps it quiet: no notification and no badge count. The rules are in zirbe-desktop's [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md#junk).
+
 ## Images
 
 A message is shown as text, and Web View, which you open per message or set as

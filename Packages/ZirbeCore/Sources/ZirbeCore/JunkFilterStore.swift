@@ -31,6 +31,13 @@ public actor JunkFilterStore {
     private var filter: JunkFilter
     private let url: URL?
     private var lost: Bool
+    private var observers: [@Sendable () -> Void] = []
+
+    public init(filter: JunkFilter) {
+        url = nil
+        self.filter = filter
+        lost = false
+    }
 
     public init(url: URL? = nil) {
         self.url = url
@@ -54,6 +61,10 @@ public actor JunkFilterStore {
         filter.trained(key: key)
     }
 
+    public func observe(_ change: @escaping @Sendable () -> Void) {
+        observers.append(change)
+    }
+
     public func takeLoss() -> Bool {
         defer { lost = false }
         return lost
@@ -69,7 +80,9 @@ public actor JunkFilterStore {
             if keepingTrained, filter.trained(key: item.key) != nil { continue }
             if filter.train(key: item.key, tokens: item.tokens, class: item.junkClass) { changed += 1 }
         }
-        if changed > 0 { try save() }
+        guard changed > 0 else { return 0 }
+        defer { observers.forEach { $0() } }
+        try save()
         return changed
     }
 

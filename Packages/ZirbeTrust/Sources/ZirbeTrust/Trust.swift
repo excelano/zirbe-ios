@@ -118,11 +118,13 @@ public struct Trust: Sendable {
         Sites(approved: approved, vouched: message.flatMap(vouched))
     }
 
-    public func judge(_ conversations: [TrustConversation]) -> Judgment {
+    public func judge(_ conversations: [TrustConversation], filter: JunkFilter = JunkFilter()) -> Judgment {
         let mine = { (message: TrustMessage) in Self.mine(from: message.from?.address, inSent: message.inSent, owns: owns) }
         let drafted = { (message: TrustMessage) in Self.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: owns) }
         let written = { (message: TrustMessage) in mine(message) || drafted(message) }
-        let judge = Judge(known: knows, own: owns, mine: mine, writtenTo: writtenTo(conversations), targets: targets)
+        let writtenAddresses = writtenTo(conversations)
+        let judge = Judge(known: knows, own: owns, mine: mine, writtenTo: writtenAddresses, targets: targets)
+        let acquaintances = Set(writtenAddresses.map { Array($0.utf8) })
         let firsts = firstDates(conversations, written: written)
         let renamed = { (person: TrustPerson) in
             TrustPerson(address: person.address, name: shown(person.address), claimed: person.name)
@@ -155,9 +157,20 @@ public struct Trust: Sendable {
                 mine(message) || (drafted(message) && starts(message)) || message.from.map { knows($0.address) } == true
             }
             conversation.known = vouching && conversation.ownMessages.allSatisfy(\.warnings.isEmpty)
+            conversation.likelyJunk = !conversation.known && !conversation.ownMessages.contains(where: mine)
+                && judgesJunk(conversation, filter: filter, acquaintances: acquaintances)
             judged[index] = conversation
         }
         return Judgment(conversations: judged)
+    }
+
+    private func judgesJunk(_ conversation: TrustConversation, filter: JunkFilter, acquaintances: Set<[UInt8]>) -> Bool {
+        let newest = conversation.ownMessages.last { message in
+            message.inInbox && message.from.map { owns($0.address) } != true
+        }
+        guard let newest, let junkKey = newest.junkKey else { return false }
+        let acquainted = newest.from.map { acquaintances.contains(key($0.address)) } == true
+        return !(acquainted && newest.warnings.isEmpty) && filter.judgesJunk(key: junkKey, tokens: newest.junkTokens)
     }
 
     public static func mine(from address: String?, inSent: Bool, owns: (String) -> Bool) -> Bool {

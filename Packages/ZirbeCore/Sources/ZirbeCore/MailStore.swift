@@ -211,7 +211,8 @@ private enum TrustRead {
         SELECT rowid, id, uid, messageID, subject, fromAddress, fromName, date, reaction IS NOT NULL,
             json_extract(mailingList, '$.id'), json_extract(mailingList, '$.name'), json_extract(mailingList, '$.post'),
             unsubscribe IS NOT NULL AND unsubscribe != '[]', mailboxName, sentUID IS NOT NULL, threadID,
-            invite IS NOT NULL AND json_valid(invite), listMail
+            invite IS NOT NULL AND json_valid(invite), listMail,
+            CASE WHEN mailboxName = 'INBOX' THEN junkTokens END, arrived
         FROM message WHERE accountID = ?
         """
 
@@ -1921,8 +1922,11 @@ public final class MailStore: @unchecked Sendable {
                 let index = messages.count
                 let id: String = row[1]
                 let mailboxName: String = row[13]
-                let date = (row[7] as Date?)?.timeIntervalSince1970 ?? 0
+                let dated = row[7] as Date?
+                let date = dated?.timeIntervalSince1970 ?? 0
                 let listID: String? = row[9]
+                let arrived = (row[19] as Date?)?.timeIntervalSince1970
+                let tokens = (row[18] as String?).flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? []
                 messages.append(TrustMessage(
                     id: (row[3] as String?)?.isEmpty == false ? id : nil,
                     rowID: id,
@@ -1934,7 +1938,15 @@ public final class MailStore: @unchecked Sendable {
                     mailingList: listID.map { TrustMailingList(id: $0, name: row[10] ?? $0, post: row[11]) },
                     inSent: mailboxName == sent || row[14],
                     inDrafts: mailboxName == drafts,
-                    account: account.emailAddress
+                    account: account.emailAddress,
+                    inInbox: mailboxName == Self.inboxMailbox,
+                    junkKey: JunkFilter.messageKey(
+                        messageID: row[3],
+                        from: row[5],
+                        unixSeconds: Int(dated?.timeIntervalSince1970 ?? arrived ?? 0),
+                        subject: (row[4] as String?)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    ),
+                    junkTokens: tokens
                 ))
                 let held = Message.heldOrder(mailboxName: mailboxName, uid: row[2], id: id, sentMailbox: sent)
                 orders.append((date, held.0, held.1, held.2, held.3))

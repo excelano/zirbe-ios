@@ -685,6 +685,43 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(projects, ["M"])
     }
 
+    func testNotJunkInTheInboxKeepsTheRowAndTrainsGood() async throws {
+        let junk = JunkFilterStore()
+        let sync = SyncService(account: account, store: store, engine: server, sender: sender, junkFilter: junk)
+        model = InboxModel(account: account, store: store, sync: sync)
+        await server.add(incoming("Receipt", id: "<r@x>"))
+        try await model.signIn(password: "pw")
+
+        await model.notJunk(try summary("Receipt"))
+
+        XCTAssertEqual(model.summaries.map(\.subject), ["Receipt"])
+        let trained = await junk.trained(key: "id:<r@x>")
+        XCTAssertEqual(trained, .good)
+        let moves = await server.calls(.move)
+        XCTAssertTrue(moves.isEmpty)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testNotJunkInTheJunkFolderMovesTheConversationToTheInbox() async throws {
+        let junk = JunkFilterStore()
+        let sync = SyncService(account: account, store: store, engine: server, sender: sender, junkFilter: junk)
+        model = InboxModel(account: account, store: store, sync: sync)
+        await server.add(incoming("Receipt", id: "<r@x>"), to: "Junk")
+        try await model.signIn(password: "pw")
+        await model.discoverFolders()
+        let junkFolder = try XCTUnwrap(model.mailboxes.first { $0.role == .junk })
+        await model.selectMailbox(junkFolder)
+        XCTAssertEqual(model.summaries.map(\.subject), ["Receipt"])
+
+        await model.notJunk(try summary("Receipt"))
+
+        XCTAssertTrue(model.summaries.isEmpty)
+        let inbox = await server.messages(in: "INBOX").map(\.subject)
+        XCTAssertEqual(inbox, ["Receipt"])
+        let trained = await junk.trained(key: "id:<r@x>")
+        XCTAssertEqual(trained, .good)
+    }
+
     func testConcurrentMutationsTakeTurnsAtTheGate() async throws {
         await server.add(incoming("A", id: "<A@x>", minutes: 0))
         await server.add(incoming("B", id: "<B@x>", minutes: 1))

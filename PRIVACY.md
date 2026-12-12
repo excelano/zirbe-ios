@@ -35,6 +35,10 @@ on-device cache of your own mailbox. It is never uploaded, never backed up to an
 Zirbe service, and never shared with anyone. Signing out erases it: the app tears
 the database down and rebuilds it empty.
 
+The junk filter's file, which holds words and addresses counted from your mail, is
+kept in the app's caches folder on your device. It is never uploaded, never shared
+between devices, and rebuilt from your mail if it is lost.
+
 Your sign-in credentials are held separately in the iOS Keychain, device-bound. The
 app-specific password you enter, or the tokens Microsoft issues when you sign in
 with Microsoft, are stored there so Zirbe can reconnect, and nowhere else. They are never written to the message database, never

@@ -45,6 +45,10 @@ public final class TrustCenter {
         didSet { request() }
     }
 
+    public var junk: JunkFilterStore {
+        didSet { watchFilter() }
+    }
+
     public private(set) var trust: Trust
     private var judgment: Judgment
     private var threads: [ThreadKey: JudgedThread] = [:]
@@ -67,14 +71,30 @@ public final class TrustCenter {
 
     private static let log = Logger(label: "zirbe.trust")
 
-    public init(lists: TrustListsStore, book: any AddressBook, readLimit: Duration = .seconds(30)) {
+    public init(
+        lists: TrustListsStore,
+        book: any AddressBook,
+        junk: JunkFilterStore = .device,
+        readLimit: Duration = .seconds(30)
+    ) {
         self.lists = lists
         self.book = book
+        self.junk = junk
         self.readLimit = readLimit
         let trust = Trust(lists: lists.lists, book: [], accounts: [])
         self.trust = trust
         judgment = trust.judge([])
         observe()
+        watchFilter()
+    }
+
+    private func watchFilter() {
+        let store = junk
+        Task { [weak self] in
+            await store.observe {
+                Task { @MainActor in self?.request() }
+            }
+        }
     }
 
     public func judge(_ accounts: [Account], in source: any TrustFactsSource) {
@@ -93,12 +113,26 @@ public final class TrustCenter {
         newSource = true
     }
 
-    public func judged(_ summary: ThreadSummary) -> (known: Bool, warned: Bool)? {
+    public func judged(_ summary: ThreadSummary) -> (known: Bool, warned: Bool, likelyJunk: Bool)? {
         judged(summary.key, holding: summary.signature)
     }
 
-    public func judged(_ key: ThreadKey, holding signature: ThreadSignature?) -> (known: Bool, warned: Bool)? {
-        current(key, holding: signature).map { (known: $0.known, warned: $0.warned) }
+    public func judged(_ key: ThreadKey, holding signature: ThreadSignature?) -> (known: Bool, warned: Bool, likelyJunk: Bool)? {
+        current(key, holding: signature).map { (known: $0.known, warned: $0.warned, likelyJunk: $0.likelyJunk) }
+    }
+
+    public func isLikelyJunk(accountID: String, threadID: String?) -> Bool {
+        threadID.map { threads[ThreadKey(accountID: accountID, threadID: $0)]?.likelyJunk == true } ?? false
+    }
+
+    public func blockOffer(for summaries: [ThreadSummary]) -> String? {
+        let starters = summaries.map { threads[$0.key]?.starter }
+        guard let first = starters.first, let address = first,
+              Set(summaries.map(\.accountID)).count == 1,
+              starters.allSatisfy({ $0.map(TrustText.addressKey) == TrustText.addressKey(address) }),
+              !accounts.contains(where: { $0.owns(address) }),
+              !trust.knows(address) else { return nil }
+        return address
     }
 
     public func hasJudged(accountID: String) -> Bool {
@@ -304,6 +338,7 @@ public final class TrustCenter {
                 }
             }
         }
+        let filter = await junk.current
         let fetches = needsFacts
         needsFacts = false
         let input = Input(
@@ -312,6 +347,7 @@ public final class TrustCenter {
             accounts: accounts,
             source: fetches ? source : nil,
             facts: facts,
+            filter: filter,
             readLimit: readLimit
         )
         let result = await Task.detached { await input.judged() }.value
@@ -344,6 +380,8 @@ private struct JudgedThread: Sendable {
     var known: Bool
     var warned: Bool
     var stranger: String?
+    var starter: String?
+    var likelyJunk: Bool
     var signature: ThreadSignature?
 }
 
@@ -415,6 +453,7 @@ private struct Input: Sendable {
     var accounts: [Account]
     var source: (any TrustFactsSource)?
     var facts: [String: AccountFacts]
+    var filter: JunkFilter
     var readLimit: Duration
 
     struct Result: Sendable {
@@ -449,7 +488,7 @@ private struct Input: Sendable {
             accounts: accounts.map(\.trustAccount)
         )
         let owners = accounts.flatMap { account in (facts[account.id]?.conversations ?? []).map { _ in account.id } }
-        let judgment = trust.judge(accounts.flatMap { facts[$0.id]?.conversations ?? [] })
+        let judgment = trust.judge(accounts.flatMap { facts[$0.id]?.conversations ?? [] }, filter: filter)
         var threads: [ThreadKey: JudgedThread] = [:]
         var messages: [MessageKey: (warnings: [SenderWarning], first: Bool)] = [:]
         var posts: [ThreadKey: [SenderWarning]] = [:]
@@ -465,6 +504,8 @@ private struct Input: Sendable {
                 known: conversation.known,
                 warned: own.contains { !$0.warnings.isEmpty },
                 stranger: own.reversed().lazy.compactMap(\.from).first { account?.owns($0.address) != true }?.address,
+                starter: own.first?.from?.address,
+                likelyJunk: conversation.likelyJunk,
                 signature: facts[accountID]?.signatures[conversation.id]
             )
             for message in own {

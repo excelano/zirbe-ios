@@ -31,10 +31,12 @@ public struct NewMailItem: Sendable, Equatable {
     public let alert: ConversationAlert
     /// The emoji when the message is a reaction, so the banner reads as one.
     public let reaction: String?
+    public var likelyJunk: Bool
 
     public init(
         accountID: String, accountAddress: String? = nil, threadID: String?, senderName: String?, senderAddress: String?,
-        subject: String?, kinds: Set<MessageKind> = [.anythingElse], alert: ConversationAlert = .default, reaction: String? = nil
+        subject: String?, kinds: Set<MessageKind> = [.anythingElse], alert: ConversationAlert = .default, reaction: String? = nil,
+        likelyJunk: Bool = false
     ) {
         self.accountID = accountID
         self.accountAddress = accountAddress ?? accountID
@@ -45,6 +47,7 @@ public struct NewMailItem: Sendable, Equatable {
         self.kinds = kinds
         self.alert = alert
         self.reaction = reaction
+        self.likelyJunk = likelyJunk
     }
 }
 

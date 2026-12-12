@@ -157,7 +157,7 @@ final class TrustCenterTests: XCTestCase {
         }
     }
 
-    private func judged(_ thread: String, _ account: Account? = nil) -> (known: Bool, warned: Bool)? {
+    private func judged(_ thread: String, _ account: Account? = nil) -> (known: Bool, warned: Bool, likelyJunk: Bool)? {
         center.judged(key(thread, account), holding: held[key(thread, account)])
     }
 
@@ -192,6 +192,101 @@ final class TrustCenterTests: XCTestCase {
         let regrouped = await store.regrouped
         XCTAssertEqual(people, ["bob@example.org", "ana@example.com"])
         XCTAssertEqual(regrouped, [work.id, home.id])
+    }
+
+    private func arrival(_ address: String, subject: String, row: String, tokens: [String], daysAgo: Double = 1) -> TrustMessage {
+        TrustMessage(
+            id: row, rowID: row, from: person(address), to: [person("me@example.com")],
+            subject: subject, date: 1_000_000 - daysAgo * 86_400, account: "me@example.com",
+            inInbox: true, junkKey: "id:\(row)", junkTokens: tokens
+        )
+    }
+
+    private func trainedFilter(extra: [JunkTraining] = []) async throws -> JunkFilterStore {
+        let junk = JunkFilterStore()
+        var items = extra
+        for index in 0..<20 {
+            items.append(JunkTraining(key: "junk-\(index)", tokens: ["prize", "claim", "junk\(index)"], junkClass: .junk))
+            items.append(JunkTraining(key: "good-\(index)", tokens: ["agenda", "minutes", "good\(index)"], junkClass: .good))
+        }
+        try await junk.train(items)
+        return junk
+    }
+
+    private func summary(_ thread: String, accountID: String? = nil) -> ThreadSummary {
+        ThreadSummary(
+            id: thread, accountID: accountID ?? work.id, subject: thread, participants: [], lastActivity: nil,
+            isUnread: true, messageCount: 1, signature: held[key(thread)]
+        )
+    }
+
+    func testAConversationTheFilterJudgesJunkIsLikelyJunkInTheJudgment() async throws {
+        center.junk = try await trainedFilter()
+        await set([
+            conversation("a", [arrival("win@prize.example", subject: "Prize", row: "r1", tokens: ["prize", "claim"])]),
+            conversation("b", [arrival("ann@work.example", subject: "Agenda", row: "r2", tokens: ["agenda", "minutes"])]),
+        ], work)
+        await judge([work])
+
+        XCTAssertEqual(judged("a")?.likelyJunk, true)
+        XCTAssertEqual(judged("b")?.likelyJunk, false)
+        XCTAssertTrue(center.isLikelyJunk(accountID: work.id, threadID: "a"))
+        XCTAssertFalse(center.isLikelyJunk(accountID: work.id, threadID: "b"))
+        XCTAssertFalse(center.isLikelyJunk(accountID: work.id, threadID: nil))
+    }
+
+    func testTheJudgmentFollowsTheFilterWhenItLearnsWithoutReadingTheMailAgain() async throws {
+        let junk = try await trainedFilter()
+        center.junk = junk
+        await set([conversation("a", [arrival("win@prize.example", subject: "Prize", row: "r1", tokens: ["prize", "claim"])])], work)
+        await judge([work])
+        XCTAssertEqual(judged("a")?.likelyJunk, true)
+        let reads = await store.reads
+
+        try await junk.train([JunkTraining(key: "id:r1", tokens: ["prize", "claim"], junkClass: .good)])
+        await settle()
+
+        XCTAssertEqual(judged("a")?.likelyJunk, false)
+        let after = await store.reads
+        XCTAssertEqual(after, reads)
+    }
+
+    func testABlockOfferNamesOneUnknownSenderWhoStartedEveryConversation() async throws {
+        await set([
+            conversation("a", [arrival("win@prize.example", subject: "One", row: "r1", tokens: [])]),
+            conversation("b", [arrival("WIN@prize.example", subject: "Two", row: "r2", tokens: [])]),
+            conversation("c", [arrival("other@prize.example", subject: "Three", row: "r3", tokens: [])]),
+        ], work)
+        await judge([work])
+
+        XCTAssertEqual(center.blockOffer(for: [summary("a")]), "win@prize.example")
+        XCTAssertEqual(center.blockOffer(for: [summary("a"), summary("b")]), "win@prize.example")
+        XCTAssertNil(center.blockOffer(for: [summary("a"), summary("c")]))
+        XCTAssertNil(center.blockOffer(for: []))
+    }
+
+    func testNoBlockIsOfferedForAKnownSenderOrTheUsersOwnAddress() async throws {
+        center.lists.lists.knownSenders.append(KnownSender(entry: "ann@work.example", name: nil))
+        let own = TrustMessage(
+            id: "r2", rowID: "r2", from: person("me@example.com"), to: [person("pal@x.example")],
+            subject: "Note", date: 1_000_000, inInbox: true
+        )
+        await set([
+            conversation("a", [arrival("ann@work.example", subject: "Agenda", row: "r1", tokens: [])]),
+            conversation("b", [own]),
+        ], work)
+        await judge([work])
+
+        XCTAssertNil(center.blockOffer(for: [summary("a")]))
+        XCTAssertNil(center.blockOffer(for: [summary("b")]))
+    }
+
+    func testNoBlockIsOfferedAcrossTwoAccounts() async throws {
+        await set([conversation("a", [arrival("win@prize.example", subject: "One", row: "r1", tokens: [])])], work)
+        await set([conversation("a", [arrival("win@prize.example", subject: "One", row: "r9", tokens: [])])], home)
+        await judge([work, home])
+
+        XCTAssertNil(center.blockOffer(for: [summary("a"), summary("a", accountID: home.id)]))
     }
 
     private func settle() async {

@@ -50,7 +50,7 @@ public enum BackgroundRefresh {
     @discardableResult
     public static func run(book: any ContactReader) async -> BackgroundRefreshResult {
         guard let store = try? MailStore(path: StoreLocation.databasePath()) else { return .failed }
-        return await run(store: store, credentials: KeychainStore(), oauth: OAuthClient(), book: book, defaults: .standard) {
+        return await run(store: store, credentials: KeychainStore(), oauth: OAuthClient(), book: book, defaults: .standard, junk: .device) {
             SyncService(account: $0, store: store)
         }
     }
@@ -61,6 +61,7 @@ public enum BackgroundRefresh {
         oauth: OAuthClient,
         book: any ContactReader,
         defaults: UserDefaults,
+        junk: JunkFilterStore,
         makeSync: (Account) -> SyncService
     ) async -> BackgroundRefreshResult {
         guard let accounts = try? await store.accounts() else { return .failed }
@@ -95,6 +96,10 @@ public enum BackgroundRefresh {
             unread += (try? await store.unreadInboxItems(accountID: account.id)) ?? []
         }
         let trust = trust(accounts: accounts, defaults: defaults, book: contacts)
+        if let verdicts = try? await JunkVerdicts.likelyJunk(in: accounts, source: store, trust: trust, filter: await junk.current) {
+            arrivals = JunkVerdicts.marking(arrivals, in: verdicts)
+            unread = JunkVerdicts.marking(unread, in: verdicts)
+        }
         guard !arrivals.isEmpty else { return .upToDate(unread: unread, trust: trust) }
         return .newMail(arrivals, unread: unread, trust: trust)
     }

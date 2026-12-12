@@ -294,6 +294,27 @@ public enum DemoData {
         return store
     }
 
+    public static let junkFilter = JunkFilterStore(filter: trainedFilter())
+
+    private static let prizeTokens = ["from:winner@prize-desk.example", "subject:prize", "subject:won", "prize", "claim", "winner"]
+
+    private static func trainedFilter() -> JunkFilter {
+        var filter = JunkFilter()
+        for index in 0..<20 {
+            filter.train(key: "demo-junk-\(index)", tokens: ["prize", "claim", "winner", "junk\(index)"], class: .junk)
+            filter.train(key: "demo-good-\(index)", tokens: ["lunch", "cabin", "coffee", "good\(index)"], class: .good)
+        }
+        return filter
+    }
+
+    private static func prizeSample() -> Message {
+        var prize = msg("prize-1", from: Participant(address: "winner@prize-desk.example", claimedName: "Prize Desk"), to: [me],
+            subject: "You have won a prize", body: "Claim your prize today. You are our winner.",
+            minutesAgo: 8, seen: false, uid: 220)
+        prize.junkTokens = prizeTokens
+        return prize
+    }
+
     private static let me = account.me
     private static let priya = Participant(address: "priya.menon@hey.com", claimedName: "Priya Menon")
     private static let daniel = Participant(address: "daniel.okafor@gmail.com", claimedName: "Daniel Okafor")
@@ -308,7 +329,7 @@ public enum DemoData {
     @MainActor
     public static func model(for account: Account = account, store: MailStore) -> InboxModel {
         let offline = DemoTransport()
-        let sync = SyncService(account: account, store: store, engine: offline, sender: offline)
+        let sync = SyncService(account: account, store: store, engine: offline, sender: offline, junkFilter: junkFilter)
         let model = InboxModel(account: account, store: store, sync: sync)
         model.enterDemoMode()
         return model
@@ -435,6 +456,7 @@ public enum DemoData {
             minutesAgo: 4 * 24 * 60, uid: 111))
 
         all += phishingSamples()
+        all.append(prizeSample())
         all.append(linksSample())
 
         // A meeting as a conversation: the invitation, an update that moved it

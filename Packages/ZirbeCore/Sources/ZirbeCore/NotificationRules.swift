@@ -63,7 +63,7 @@ public struct NotificationRules: Sendable, Equatable {
     }
 
     public func notifies(_ item: NewMailItem, by trust: Trust) -> Bool {
-        guard enabled, item.senderAddress.map({ !trust.owns($0, account: item.accountAddress) }) ?? true else { return false }
+        guard enabled, !item.likelyJunk, item.senderAddress.map({ !trust.owns($0, account: item.accountAddress) }) ?? true else { return false }
         switch item.alert {
         case .mute: return false
         case .always: return true

@@ -99,7 +99,11 @@ public final class AppSession {
     }
 
     public var unreadInbox: [NewMailItem] {
-        models.flatMap(\.unreadInbox)
+        models.flatMap(\.unreadInbox).map { item in
+            var item = item
+            item.likelyJunk = trust.isLikelyJunk(accountID: item.accountID, threadID: item.threadID)
+            return item
+        }
     }
 
     public var blockedSenders: [BlockedSender] {
@@ -313,6 +317,7 @@ public final class AppSession {
             store = demoStore
             models = demoModels
             trust.lists = DemoData.trustListsStore()
+            trust.junk = DemoData.junkFilter
             currentAccountID = DemoData.account.id
             rejudge()
         } catch {

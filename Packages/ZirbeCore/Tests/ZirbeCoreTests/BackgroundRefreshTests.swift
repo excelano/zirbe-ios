@@ -32,9 +32,9 @@ final class BackgroundRefreshTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func poll(_ credentials: FakeCredentials) async -> BackgroundRefreshResult {
+    private func poll(_ credentials: FakeCredentials, junk: JunkFilterStore = JunkFilterStore()) async -> BackgroundRefreshResult {
         await BackgroundRefresh.run(
-            store: store, credentials: credentials, oauth: OAuthClient(), book: contacts, defaults: defaults
+            store: store, credentials: credentials, oauth: OAuthClient(), book: contacts, defaults: defaults, junk: junk
         ) { [store, servers] account in
             SyncService(account: account, store: store!, engine: servers[account.id]!, sender: FakeMailSender())
         }
@@ -51,7 +51,8 @@ final class BackgroundRefreshTests: XCTestCase {
         let training = FakeMailServer()
         await deliver("Plan", id: "<a@x>", to: work)
         _ = await BackgroundRefresh.run(
-            store: store, credentials: FakeCredentials([work.id: "pw"]), oauth: OAuthClient(), book: contacts, defaults: defaults
+            store: store, credentials: FakeCredentials([work.id: "pw"]), oauth: OAuthClient(), book: contacts, defaults: defaults,
+            junk: JunkFilterStore()
         ) { [store, servers] account in
             SyncService(
                 account: account, store: store!, engine: servers[account.id]!, sender: FakeMailSender(),
@@ -73,6 +74,40 @@ final class BackgroundRefreshTests: XCTestCase {
         XCTAssertEqual(Set(arrivals.map(\.accountID)), [work.id, home.id])
         XCTAssertEqual(Set(arrivals.compactMap(\.subject)), ["Standup", "Dinner"])
         XCTAssertEqual(Set(unread.compactMap(\.subject)), ["Standup", "Dinner"])
+    }
+
+    private func readyFilter() async throws -> JunkFilterStore {
+        let junk = JunkFilterStore()
+        var items: [JunkTraining] = []
+        for index in 0..<20 {
+            items.append(JunkTraining(key: "junk-\(index)", tokens: ["from:pat@x.com", "subject:standup", "junk\(index)"], junkClass: .junk))
+            items.append(JunkTraining(key: "good-\(index)", tokens: ["from:ann@x.com", "subject:dinner", "good\(index)"], junkClass: .good))
+        }
+        try await junk.train(items)
+        return junk
+    }
+
+    func testALikelyJunkArrivalIsMarkedAndCountsForNothing() async throws {
+        await deliver("Standup", id: "<w@x>", to: work)
+        await deliver("Dinner", id: "<h@x>", to: home)
+        let junk = try await readyFilter()
+
+        let result = await poll(FakeCredentials([work.id: "pw", home.id: "pw"]), junk: junk)
+
+        guard case let .newMail(arrivals, unread, trust) = result else { return XCTFail("expected new mail") }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: arrivals.map { ($0.subject, $0.likelyJunk) }), ["Standup": true, "Dinner": false])
+        XCTAssertEqual(unread.filter(\.likelyJunk).compactMap(\.subject), ["Standup"])
+        XCTAssertEqual(NewMailNotification.plan(for: arrivals, trust: trust).bannerSubjects, ["Dinner"])
+        XCTAssertEqual(NotificationRules().badge(unread, by: trust), 1)
+    }
+
+    func testWithoutAReadyFilterNothingIsMarked() async throws {
+        await deliver("Standup", id: "<w@x>", to: work)
+
+        let result = await poll(FakeCredentials([work.id: "pw"]))
+
+        guard case let .newMail(arrivals, _, _) = result else { return XCTFail("expected new mail") }
+        XCTAssertEqual(arrivals.map(\.likelyJunk), [false])
     }
 
     func testTheNextPollIsUpToDate() async throws {
@@ -219,5 +254,14 @@ final class BackgroundRefreshTests: XCTestCase {
         let rules = NotificationRules(who: Dictionary(uniqueKeysWithValues: MessageKind.allCases.map { ($0, NotifyWho.knownSenders) }))
         XCTAssertEqual(unread.compactMap(\.subject), ["Standup"])
         XCTAssertEqual(rules.badge(unread, by: trust), 1)
+    }
+}
+
+private extension NewMailNotification.Plan {
+    var bannerSubjects: [String] {
+        switch self {
+        case .none, .summary: []
+        case .items(let banners): banners.map(\.body)
+        }
     }
 }

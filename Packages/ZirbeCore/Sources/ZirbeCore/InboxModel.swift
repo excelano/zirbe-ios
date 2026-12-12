@@ -1055,6 +1055,20 @@ public final class InboxModel {
         await junk(threadIDs: [summary.id])
     }
 
+    public func notJunk(threadIDs: [String]) async {
+        guard let login else {
+            errorMessage = "Connect an account first."
+            return
+        }
+        await bulkMutate(threadIDs, removingRows: isViewing(.junk)) { ids in
+            try await self.sync.notJunk(threadIDs: ids, login: login)
+        }
+    }
+
+    public func notJunk(_ summary: ThreadSummary) async {
+        await notJunk(threadIDs: [summary.id])
+    }
+
     /// Block a sender: add the address to the blocklist and sync, which moves
     /// their existing INBOX mail to Junk and keeps new arrivals out on every
     /// later sync. The address is normalized; the account's own address can't be

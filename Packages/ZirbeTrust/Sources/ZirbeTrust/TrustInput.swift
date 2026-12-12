@@ -57,6 +57,9 @@ public struct TrustMessage: Sendable {
     public var invite: TrustInvite?
     public var warnings: [SenderWarning]
     public var firstFrom: Bool
+    public var inInbox: Bool
+    public var junkKey: String?
+    public var junkTokens: [String]
 
     public init(
         id: String? = nil,
@@ -75,7 +78,10 @@ public struct TrustMessage: Sendable {
         account: String? = nil,
         invite: TrustInvite? = nil,
         warnings: [SenderWarning] = [],
-        firstFrom: Bool = false
+        firstFrom: Bool = false,
+        inInbox: Bool = false,
+        junkKey: String? = nil,
+        junkTokens: [String] = []
     ) {
         self.id = id
         self.rowID = rowID
@@ -94,6 +100,9 @@ public struct TrustMessage: Sendable {
         self.invite = invite
         self.warnings = warnings
         self.firstFrom = firstFrom
+        self.inInbox = inInbox
+        self.junkKey = junkKey
+        self.junkTokens = junkTokens
     }
 }
 
@@ -103,6 +112,7 @@ public struct TrustConversation: Sendable {
     public var messages: [TrustMessage]
     public var startsWithContext: Bool
     public var known: Bool
+    public var likelyJunk = false
 
     public init(
         id: String,
