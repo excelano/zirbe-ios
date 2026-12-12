@@ -2,7 +2,7 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.17.0"
+version = "1.17.1"
 
 [locales."en-us"]
 whats-new = """
