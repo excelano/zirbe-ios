@@ -82,6 +82,11 @@ enum JSON: Equatable, Sendable, Codable {
         return nil
     }
 
+    var number: Double? {
+        if case .number(let value) = self { return value }
+        return nil
+    }
+
     var array: [JSON]? {
         if case .array(let value) = self { return value }
         return nil
@@ -115,6 +120,10 @@ extension Bool: JSONValue {
 
 extension Int: JSONValue {
     var json: JSON { .number(Double(self)) }
+}
+
+extension Double: JSONValue {
+    var json: JSON { .number(self) }
 }
 
 extension Optional: JSONValue where Wrapped: JSONValue {
@@ -227,6 +236,16 @@ struct Check {
         failures.append(
             "\(testCase.name) \(label): expected \(expected.text), got \(actual.text)\n    case: \(JSON.object(testCase.fields).text)"
         )
+    }
+
+    mutating func near(_ key: String, _ actual: Double, within tolerance: Double) {
+        checked.insert(key)
+        guard let expected = testCase.fields[key]?.string.flatMap({ Double($0) }) else {
+            failures.append("\(testCase.name) has no number written as text in field \(key)")
+            return
+        }
+        guard abs(actual - expected) > tolerance || actual.isNaN else { return }
+        failures.append("\(testCase.name) \(key): expected \(expected) within \(tolerance), got \(actual)\n    case: \(JSON.object(testCase.fields).text)")
     }
 
     mutating func fail(_ error: Error) {

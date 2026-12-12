@@ -40,7 +40,7 @@ Four layers, each depending only on the ones below:
 - **ZirbeTrust** (`Packages/ZirbeTrust/`) — the trust rules of zirbe-desktop's
   `TRUST.md` (sender and link warnings, look-alike letters, public suffixes,
   list titles, the attachment groups of `Attachments.swift`, the image policy
-  of `Images.swift`, and the tracker rule of `Trackers.swift` with the MD5 and
+  of `Images.swift`, the junk filter of `JunkText.swift` and `JunkFilter.swift`, and the tracker rule of `Trackers.swift` with the MD5 and
   SHA-256 of `Digest.swift`) as pure Swift that imports nothing, not even
   Foundation, below ZirbeCore. It runs `swift test` on Linux as well as on the
   Mac. Its tables in `Sources/ZirbeTrust/Generated/` and its test cases in
