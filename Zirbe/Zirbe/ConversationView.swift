@@ -67,6 +67,10 @@ struct ConversationView: View {
     /// detail column.
     let onClose: () -> Void
 
+    // Keep the bubbles and reply field together on wide Mac displays without
+    // narrowing the scroll surface or the HTML viewer.
+    private let readingWidth: CGFloat? = ProcessInfo.processInfo.isiOSAppOnMac ? 820 : nil
+
     @Environment(\.scenePhase) private var scenePhase
     @State private var thread: ZirbeCore.Thread?
     /// The user's just-added reactions still inside their undo window. The badge
@@ -252,6 +256,7 @@ struct ConversationView: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 6)
+                    .frame(maxWidth: readingWidth)
                 }
                 if !isSearching {
                     Divider()
@@ -262,6 +267,7 @@ struct ConversationView: View {
                         onClearTarget: { dismissKeyboard() },
                         onSend: { send(into: thread) }
                     )
+                    .frame(maxWidth: readingWidth)
                 }
             } else if isLoading {
                 ProgressView("Loading…").frame(maxHeight: .infinity)
@@ -607,6 +613,7 @@ struct ConversationView: View {
                 .padding()
                 // Room for a reaction badge overhanging the newest bubble's top edge.
                 .padding(.top, 6)
+                .frame(maxWidth: readingWidth)
             }
             .onChange(of: heldPosition, initial: true) { _, position in
                 scroll(proxy, to: position)
