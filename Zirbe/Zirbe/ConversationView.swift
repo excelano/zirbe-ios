@@ -614,6 +614,7 @@ struct ConversationView: View {
                 // Room for a reaction badge overhanging the newest bubble's top edge.
                 .padding(.top, 6)
                 .frame(maxWidth: readingWidth)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: heldPosition, initial: true) { _, position in
                 scroll(proxy, to: position)
