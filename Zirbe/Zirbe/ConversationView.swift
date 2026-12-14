@@ -69,7 +69,10 @@ struct ConversationView: View {
 
     // Keep the bubbles and reply field together on wide Mac displays without
     // narrowing the scroll surface or the HTML viewer.
-    private let readingWidth: CGFloat? = ProcessInfo.processInfo.isiOSAppOnMac ? 820 : nil
+    private var readingWidth: CGFloat? {
+        let process = ProcessInfo.processInfo
+        return process.isMacCatalystApp || process.isiOSAppOnMac ? 820 : nil
+    }
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var thread: ZirbeCore.Thread?
@@ -215,6 +218,7 @@ struct ConversationView: View {
                 },
                 onUnsubscribe: unsubscribeOffer.map { offer in { unsubscribe(offer.request, from: offer.messageID) } }
             )
+            .frame(maxWidth: readingWidth)
             Divider()
             if let thread {
                 if !isSearching {
@@ -223,6 +227,7 @@ struct ConversationView: View {
                         cc: activeCc(in: thread),
                         isNoteToSelf: thread.isNoteToSelf(as: model.account)
                     ) { showRecipients = true }
+                    .frame(maxWidth: readingWidth)
                     Divider()
                 }
                 // The chat stays mounted under the search panel so closing Find
@@ -1120,6 +1125,12 @@ private struct ConversationTopBar: View {
                 .presentationCompactAdaptation(.popover)
             }
 
+            #if targetEnvironment(macCatalyst)
+            circleButton(systemName: "magnifyingglass", tint: .accentColor, action: onFind)
+                .accessibilityLabel("Find in Conversation")
+                .help("Find in Conversation")
+                .keyboardShortcut("f")
+            #endif
             Menu {
                 Button(action: onFind) {
                     Label("Find in Conversation", systemImage: "magnifyingglass")

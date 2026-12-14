@@ -111,9 +111,12 @@ struct RootView: View {
                     ConversationView(model: model, summary: summary, onClose: closeConversation)
                         .id(summary.key)
                 } else {
-                    Color.zirbeCanvas.ignoresSafeArea()
+                    ContentUnavailableView("Select a conversation", systemImage: "bubble.left.and.bubble.right")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.zirbeCanvas.ignoresSafeArea())
                 }
             }
+            .navigationSplitViewStyle(.balanced)
             .onChange(of: session.model?.currentMailbox) { path.removeAll() }
         } else {
             NavigationStack(path: $path) {

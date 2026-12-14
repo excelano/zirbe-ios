@@ -578,6 +578,7 @@ struct InboxView: View {
                             .font(.headline)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                         Image(systemName: "chevron.down")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
