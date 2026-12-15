@@ -2,10 +2,18 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.18.0"
+version = "1.19.0"
 
 [locales."en-us"]
 whats-new = """
+Mail that claims to come from your own domain, but that no one signed in \
+to your mail server sent, now carries a warning, even when that domain is \
+on your Known senders. Zirbe turns this on for an account once it has seen \
+your own mail arrive signed in, so it stays off on servers that don't \
+record sign-ins. Text an email hides between its words, such as zero-size \
+or invisible lettering, no longer hides junk from the junk filter. Links to \
+Oracle Cloud storage are marked as a site where anyone can publish.
+
 The filter menu has Text Messages: conversations people wrote, without \
 newsletters or designed mail.
 
