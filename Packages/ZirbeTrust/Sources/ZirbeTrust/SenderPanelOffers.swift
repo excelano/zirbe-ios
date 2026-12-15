@@ -7,10 +7,10 @@ public struct SenderPanelOffers: Equatable, Sendable {
     public let addsToKnown: Bool
     public let clears: [SenderWarning]
 
-    public init(claimed: String?, address: String, warnings: [SenderWarning]?, own: Bool, clears: [SenderWarning], trust: Trust) {
+    public init(claimed: String?, address: String, warnings: [SenderWarning]?, own: Bool, warned: [SenderWarning], trust: Trust) {
         let name = claimed.map(TrustText.trimmed).flatMap { $0.isEmpty ? nil : $0 }
         self.name = name
-        self.clears = clears
+        self.clears = warned.filter(\.clearedByKnowing)
         guard warnings != nil, !own else {
             acceptsName = false
             addsToKnown = false
@@ -20,7 +20,7 @@ public struct SenderPanelOffers: Equatable, Sendable {
         let alreadyShown = { (name: String) in
             shown.map { $0.unicodeScalars.elementsEqual(name.unicodeScalars) } == true
         }
-        acceptsName = clears.isEmpty && name.map { name in
+        acceptsName = warned.isEmpty && name.map { name in
             !alreadyShown(name) && nameWarnings(name: name, address: address).isEmpty
         } == true
         addsToKnown = !trust.knows(address)

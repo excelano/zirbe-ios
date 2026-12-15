@@ -60,6 +60,7 @@ public struct TrustMessage: Sendable {
     public var inInbox: Bool
     public var junkKey: String?
     public var junkTokens: [String]
+    public var receipt: Receipt?
 
     public init(
         id: String? = nil,
@@ -81,7 +82,8 @@ public struct TrustMessage: Sendable {
         firstFrom: Bool = false,
         inInbox: Bool = false,
         junkKey: String? = nil,
-        junkTokens: [String] = []
+        junkTokens: [String] = [],
+        receipt: Receipt? = nil
     ) {
         self.id = id
         self.rowID = rowID
@@ -103,6 +105,7 @@ public struct TrustMessage: Sendable {
         self.inInbox = inInbox
         self.junkKey = junkKey
         self.junkTokens = junkTokens
+        self.receipt = receipt
     }
 }
 

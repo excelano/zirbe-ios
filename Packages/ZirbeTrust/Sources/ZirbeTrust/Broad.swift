@@ -56,7 +56,7 @@ public enum Broad: CaseIterable, Error, Sendable {
         if Hosts.isPublicSuffix(host) {
             return .publicSuffix
         }
-        return sharedHosts.contains { siteMatches(entry: host, host: $0) } ? .sharedPart : nil
+        return sharedHosts.contains { covers(host, $0) } ? .sharedPart : nil
     }
 
     public static func approvableSite(_ host: String) -> Result<String, Broad> {
@@ -85,7 +85,17 @@ public enum Broad: CaseIterable, Error, Sendable {
     }
 
     static func listed(_ table: [String], _ host: String) -> Bool {
-        let host = Hosts.normalized(host)
-        return table.contains { Hosts.within(host, $0) }
+        table.contains { covers($0, host) }
+    }
+
+    static func covers(_ outer: String, _ inner: String) -> Bool {
+        let outer = TrustText.split(Hosts.normalized(outer), on: ".", keepingEmpty: true)
+        let inner = TrustText.split(Hosts.normalized(inner), on: ".", keepingEmpty: true)
+        guard outer.count <= inner.count else {
+            return false
+        }
+        return zip(outer.reversed(), inner.reversed()).allSatisfy { a, b in
+            TrustText.same(a, b) || TrustText.same(a, "*") || TrustText.same(b, "*")
+        }
     }
 }

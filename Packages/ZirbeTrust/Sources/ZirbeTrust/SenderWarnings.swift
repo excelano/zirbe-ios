@@ -8,6 +8,7 @@ public enum SenderWarning: Hashable, Sendable {
     case fakeReply
     case lookAlike(domain: String, like: String)
     case mixedScript(from: String)
+    case ownDomain(domain: String)
 
     public var kind: String {
         switch self {
@@ -17,6 +18,7 @@ public enum SenderWarning: Hashable, Sendable {
         case .fakeReply: "FakeReply"
         case .lookAlike: "LookAlike"
         case .mixedScript: "MixedScript"
+        case .ownDomain: "OwnDomain"
         }
     }
 
@@ -34,6 +36,8 @@ public enum SenderWarning: Hashable, Sendable {
             "Writes from \(Hosts.shown(domain)), which looks like \(Hosts.shown(like))."
         case .mixedScript(let from):
             "Writes from \(Hosts.shownAddress(from)), whose name mixes alphabets."
+        case .ownDomain(let domain):
+            "Writes from your domain, \(Hosts.shown(domain)), but wasn't sent by anyone signed in to your mail server."
         }
     }
 
@@ -44,7 +48,15 @@ public enum SenderWarning: Hashable, Sendable {
         case .addressInName(let domain): [domain]
         case .lookAlike(let domain, let like): [domain, like]
         case .mixedScript(let from): [from]
+        case .ownDomain(let domain): [domain]
         }
+    }
+
+    public var clearedByKnowing: Bool {
+        if case .ownDomain = self {
+            return false
+        }
+        return true
     }
 
     public static func == (left: SenderWarning, right: SenderWarning) -> Bool {
@@ -114,12 +126,28 @@ func addressDrawsWarning(_ address: String) -> Bool {
         || Targets.brands.lookAlike(domain) != nil
 }
 
+public func home(account: TrustAccount, messages: some Sequence<TrustMessage>) -> [String]? {
+    let signedIn = messages.contains { message in
+        message.receipt == .authenticated && message.from.map { account.owns($0.address) } == true
+    }
+    guard signedIn else { return nil }
+    let domains = ([account.address] + account.aliases)
+        .map { address in
+            let host = Hosts.hostOf(address)
+            return Hosts.registrable(host) ?? host
+        }
+        .filter { !$0.isEmpty && !Broad.isFreeMail($0) && !Hosts.isPublicSuffix($0) }
+        .sorted(by: TrustText.precedes)
+    return domains.enumerated().filter { at, domain in at == 0 || Array(domains[at - 1].utf8) != Array(domain.utf8) }.map(\.element)
+}
+
 struct Judge {
     private let known: (String) -> Bool
     private let own: (String) -> Bool
     private let mine: (TrustMessage) -> Bool
     private let writtenTo: Set<[UInt8]>
     private let targets: Targets
+    private let home: (TrustMessage) -> [String]?
     private let seen = Seen()
 
     init(
@@ -127,13 +155,15 @@ struct Judge {
         own: @escaping (String) -> Bool,
         mine: @escaping (TrustMessage) -> Bool,
         writtenTo: some Sequence<String>,
-        targets: Targets
+        targets: Targets,
+        home: @escaping (TrustMessage) -> [String]?
     ) {
         self.known = known
         self.own = own
         self.mine = mine
         self.writtenTo = Set(writtenTo.map { Array($0.utf8) })
         self.targets = targets
+        self.home = home
     }
 
     func warnings(in conversation: TrustConversation) -> [[SenderWarning]] {
@@ -146,11 +176,18 @@ struct Judge {
         in conversation: TrustConversation,
         answered: inout Bool?
     ) -> [SenderWarning] {
-        guard let from = message.from, !message.isReaction, !known(from.address), !mine(message) else {
+        guard let from = message.from, !message.isReaction, !mine(message) else {
             return []
         }
         let sender = domain(of: from.address)
-        var found = facts(of: from.claimed ?? from.name ?? "").faults(
+        var found: [SenderWarning] = []
+        if message.receipt == .unauthenticated, home(message)?.contains(where: { Array($0.utf8) == Array(sender.registrable.utf8) }) == true {
+            found.append(.ownDomain(domain: sender.registrable))
+        }
+        if known(from.address) {
+            return found
+        }
+        found += facts(of: from.claimed ?? from.name ?? "").faults(
             domain: sender.registrable,
             hiddenAddress: TrustText.invisible(from.address)
         )

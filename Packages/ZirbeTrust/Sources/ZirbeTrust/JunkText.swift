@@ -30,9 +30,10 @@ public struct JunkFacts: Equatable, Sendable {
 
 public enum JunkText {
     public static func filterText(_ part: String, html: Bool) -> String {
-        let bytes = cut(Array(part.utf8))
-        guard html else { return String(decoding: bytes, as: UTF8.self) }
-        var (text, addresses) = strip(bytes)
+        let bytes = Array(part.utf8)
+        guard html else { return String(decoding: cut(bytes, GeneratedTables.junkTextCap), as: UTF8.self) }
+        let (stripped, addresses) = strip(withoutHidden(cut(bytes, GeneratedTables.junkMarkupCap)))
+        var text = cut(stripped, GeneratedTables.junkTextCap)
         for address in addresses {
             text.append(0x0A)
             text += address
@@ -148,7 +149,7 @@ public enum JunkText {
         for scalar in text {
             if TrustText.isAlphanumeric(scalar) {
                 run.append(scalar)
-            } else {
+            } else if !TrustText.isFormat(scalar) {
                 finish()
             }
         }
@@ -222,13 +223,16 @@ public enum JunkText {
         isAlphabetic(byte) || isDigit(byte)
     }
 
-    private static func cut(_ bytes: [UInt8]) -> [UInt8] {
-        var end = min(bytes.count, GeneratedTables.junkTextCap)
+    private static func cut(_ bytes: [UInt8], _ cap: Int) -> [UInt8] {
+        var end = min(bytes.count, cap)
         while end < bytes.count, bytes[end] & 0xC0 == 0x80 {
             end -= 1
         }
         return Array(bytes[..<end])
     }
+
+    private static let voidElements = TrustText.split(GeneratedTables.junkVoidElements, on: "\n")
+    private static let rawTextElements = ["script", "style"]
 
     private static func strip(_ html: [UInt8]) -> (text: [UInt8], addresses: [[UInt8]]) {
         var text: [UInt8] = []
@@ -241,31 +245,101 @@ public enum JunkText {
                 at = end
                 continue
             }
-            let rest = html[at...]
-            if rest.starts(with: "<!--".utf8) {
-                at = find("-->", in: html, from: at + 4).map { $0 + 3 } ?? html.count
-            } else if rest.starts(with: "<!".utf8) || rest.starts(with: "<?".utf8) {
-                at = html[at...].firstIndex(of: UInt8(ascii: ">")).map { $0 + 1 } ?? html.count
-            } else if isTagStart(html, at) {
-                let closing = html[at + 1] == UInt8(ascii: "/")
-                let nameStart = at + 1 + (closing ? 1 : 0)
-                let nameEnd = html[nameStart...].firstIndex { !isAlphanumericByte($0) } ?? html.count
-                let end = tagEnd(html, from: nameEnd)
+            let (found, next) = markup(html, at: at)
+            switch found {
+            case let .tag(closing, _, attributes):
                 text.append(0x20)
                 if !closing {
-                    addresses += attributeAddresses(html[nameEnd..<end])
+                    addresses += attributeAddresses(html[attributes])
                 }
-                at = min(end + 1, html.count)
-                let name = String(decoding: html[nameStart..<nameEnd].map(lowerByte), as: UTF8.self)
-                if !closing, name == "script" || name == "style" {
-                    at = closingTag(html, from: at, name: name)
-                }
-            } else {
+            case .skipped:
+                break
+            case .lessThan:
                 text.append(UInt8(ascii: "<"))
-                at += 1
             }
+            at = next
         }
         return (text, addresses)
+    }
+
+    private struct OpenElement {
+        let name: String
+        let hidden: Bool
+        let start: Int
+    }
+
+    static func withoutHidden(_ html: [UInt8]) -> [UInt8] {
+        var open: [OpenElement] = []
+        var hidden: [(Int, Int)] = []
+        var at = 0
+        while let start = html[at...].firstIndex(of: UInt8(ascii: "<")) {
+            let (found, next) = markup(html, at: start)
+            at = next
+            guard case let .tag(closing, name, attributes) = found else { continue }
+            if closing {
+                if let index = open.lastIndex(where: { $0.name == name }) {
+                    if open[index].hidden {
+                        hidden.append((open[index].start, at))
+                    }
+                    open.removeSubrange(index...)
+                }
+            } else if !rawTextElements.contains(name), !voidElements.contains(name) {
+                var style: [UInt8]?
+                var hiddenAttribute = false
+                eachAttribute(html[attributes]) { attribute, value in
+                    if attribute == "style" {
+                        if style == nil {
+                            style = decodeEntities(value ?? [])
+                        }
+                    } else if attribute == "hidden" {
+                        hiddenAttribute = true
+                    }
+                }
+                let concealed = hides(style: style.map { String(decoding: $0, as: UTF8.self) }, hidden: hiddenAttribute)
+                open.append(OpenElement(name: name, hidden: concealed, start: start))
+            }
+        }
+        hidden.sort(by: <)
+        var kept: [UInt8] = []
+        kept.reserveCapacity(html.count)
+        var from = 0
+        for (start, end) in hidden {
+            if start >= from {
+                kept += html[from..<start]
+            }
+            from = max(from, end)
+        }
+        kept += html[from...]
+        return kept
+    }
+
+    private enum Markup {
+        case tag(closing: Bool, name: String, attributes: Range<Int>)
+        case skipped
+        case lessThan
+    }
+
+    private static func markup(_ html: [UInt8], at: Int) -> (Markup, Int) {
+        let rest = html[at...]
+        if rest.starts(with: "<!--".utf8) {
+            return (.skipped, find("-->", in: html, from: at + 4).map { $0 + 3 } ?? html.count)
+        }
+        if rest.starts(with: "<!".utf8) || rest.starts(with: "<?".utf8) {
+            return (.skipped, html[at...].firstIndex(of: UInt8(ascii: ">")).map { $0 + 1 } ?? html.count)
+        }
+        guard isTagStart(html, at) else {
+            return (.lessThan, at + 1)
+        }
+        let closing = html[at + 1] == UInt8(ascii: "/")
+        let nameStart = at + 1 + (closing ? 1 : 0)
+        let nameEnd = html[nameStart...].firstIndex { !isAlphanumericByte($0) } ?? html.count
+        let end = tagEnd(html, from: nameEnd)
+        let name = String(decoding: html[nameStart..<nameEnd].map(lowerByte), as: UTF8.self)
+        var next = min(end + 1, html.count)
+        if !closing, rawTextElements.contains(name) {
+            next = closingTag(html, from: next, name: name)
+        }
+        return (.tag(closing: closing, name: name, attributes: nameEnd..<end), next)
     }
 
     private static func find(_ needle: String, in bytes: [UInt8], from: Int) -> Int? {
@@ -312,8 +386,19 @@ public enum JunkText {
     }
 
     private static func attributeAddresses(_ attributes: ArraySlice<UInt8>) -> [[UInt8]] {
-        let bytes = Array(attributes)
         var addresses: [[UInt8]] = []
+        eachAttribute(attributes) { name, value in
+            guard name == "href" || name == "src" else { return }
+            let value = decodeEntities(value ?? [])
+            if startsAddress(value[...]) {
+                addresses.append(value)
+            }
+        }
+        return addresses
+    }
+
+    private static func eachAttribute(_ attributes: ArraySlice<UInt8>, _ each: (String, ArraySlice<UInt8>?) -> Void) {
+        let bytes = Array(attributes)
         var at = 0
         while at < bytes.count {
             while at < bytes.count, isSpace(bytes[at]) || bytes[at] == UInt8(ascii: "/") {
@@ -327,7 +412,12 @@ public enum JunkText {
             while at < bytes.count, isSpace(bytes[at]) {
                 at += 1
             }
-            guard at < bytes.count, bytes[at] == UInt8(ascii: "=") else { continue }
+            guard at < bytes.count, bytes[at] == UInt8(ascii: "=") else {
+                if !name.isEmpty {
+                    each(name, nil)
+                }
+                continue
+            }
             at += 1
             while at < bytes.count, isSpace(bytes[at]) {
                 at += 1
@@ -346,14 +436,8 @@ public enum JunkText {
                 }
                 end = at
             }
-            if name == "href" || name == "src" {
-                let value = decodeEntities(bytes[start..<end])
-                if startsAddress(value[...]) {
-                    addresses.append(value)
-                }
-            }
+            each(name, bytes[start..<end])
         }
-        return addresses
     }
 
     private static func decodeEntities(_ text: ArraySlice<UInt8>) -> [UInt8] {

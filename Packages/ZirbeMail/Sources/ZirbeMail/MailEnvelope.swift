@@ -179,6 +179,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
     /// The spam headers the message arrived with (`X-Spam-Flag`, `X-Spam-Status`,
     /// `X-Spam-Score`, `X-Spam-Level`), keyed by lowercased name.
     public var spamHeaders: [String: String]
+    /// The `Received` header values, topmost first.
+    public var received: [String]
 
     /// Stable identity for SwiftUI lists: the UID when present, else the
     /// Message-ID, else the sequence number.
@@ -212,7 +214,8 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         listPost: String? = nil,
         unsubscribe: [String] = [],
         listHeaders: Bool = false,
-        spamHeaders: [String: String] = [:]
+        spamHeaders: [String: String] = [:],
+        received: [String] = []
     ) {
         self.sequenceNumber = sequenceNumber
         self.uid = uid
@@ -238,6 +241,7 @@ public struct MailEnvelope: Sendable, Hashable, Identifiable {
         self.unsubscribe = unsubscribe
         self.listHeaders = listHeaders
         self.spamHeaders = spamHeaders
+        self.received = received
     }
 }
 

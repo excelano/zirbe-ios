@@ -38,19 +38,23 @@ extension Runners {
         }
         let own = try testCase.strings("own")
         let known = try testCase.strings("known")
+        let account = try testCase.string("account")
+        let inputs = try testCase.field("messages").array ?? []
+        let found = home(account: TrustAccount(address: account, name: ""), messages: try inputs.map { try trustMessage($0, in: testCase) })
+        check.equal("homes", found.map { [account: $0] } ?? [:])
         let judge = Judge(
             known: { address in known.contains { Hosts.same($0, address) } },
             own: { address in own.contains { TrustAccount(address: $0, name: "").owns(address) } },
             mine: \.inSent,
             writtenTo: try testCase.strings("written_to"),
-            targets: try targetSet(testCase)
+            targets: try targetSet(testCase),
+            home: { _ in found }
         )
         let held = try testCase.field("conversation")
         guard let described = held.object else {
             check.equal("conversation", JSON.null)
             return
         }
-        let inputs = try testCase.field("messages").array ?? []
         let messageJSON = described["messages"]?.array ?? []
         for message in messageJSON {
             var input = message.object ?? [:]
@@ -65,15 +69,25 @@ extension Runners {
             members: try (described["members"]?.array ?? []).map { TrustPerson(address: try string($0, in: testCase)) },
             messages: try messageJSON.map { try trustMessage($0, in: testCase) }
         )
-        let found = judge.warnings(in: conversation)
+        let judgedWarnings = judge.warnings(in: conversation)
         var judged = described
-        judged["messages"] = .array(zip(messageJSON, zip(conversation.messages, found)).map { message, pair in
+        judged["messages"] = .array(zip(messageJSON, zip(conversation.messages, judgedWarnings)).map { message, pair in
             var fields = message.object ?? [:]
             fields["mine"] = .bool(pair.0.inSent)
             fields["warnings"] = pair.1.map(warningJSON).json
             return .object(fields)
         })
         check.equal("conversation", JSON.object(judged))
+    }
+
+    static let receipts: Runner = { testCase, check in
+        check.equal("receipt", Received.receipt(try testCase.strings("received"))?.rawValue)
+    }
+
+    static let homes: Runner = { testCase, check in
+        let account = TrustAccount(address: try testCase.string("address"), name: "", aliases: try testCase.strings("aliases"))
+        let messages = try (try testCase.field("messages").array ?? []).map { try trustMessage($0, in: testCase) }
+        check.equal("home", home(account: account, messages: messages))
     }
 
     private static let targetSets = Vectors.shared.targetSets.mapValues { Targets($0) }
@@ -99,6 +113,8 @@ extension Runners {
             fields["like"] = .string(like)
         case .mixedScript(let from):
             fields["from"] = .string(from)
+        case .ownDomain(let domain):
+            fields["domain"] = .string(domain)
         }
         return .object(fields)
     }
@@ -112,6 +128,7 @@ extension Runners {
         case "FakeReply": return .fakeReply
         case "LookAlike": return .lookAlike(domain: try field("domain"), like: try field("like"))
         case "MixedScript": return .mixedScript(from: try field("from"))
+        case "OwnDomain": return .ownDomain(domain: try field("domain"))
         case let kind: throw CaseError(description: "\(testCase.name) names no warning \(kind)")
         }
     }
@@ -136,7 +153,13 @@ extension Runners {
             isReaction: json["reaction"] != .null,
             isListMail: json["list"].bool ?? false,
             mailingList: list,
-            inSent: json["in_sent"].bool ?? false
+            inSent: json["in_sent"].bool ?? false,
+            receipt: try json["receipt"].string.map { name in
+                guard let receipt = Receipt(rawValue: name) else {
+                    throw CaseError(description: "\(testCase.name) names no receipt \(name)")
+                }
+                return receipt
+            }
         )
     }
 
@@ -180,7 +203,7 @@ private func stranger() -> TrustMessage {
 
 private let standardTargets = Targets(Brand.all.flatMap(\.domains) + ["example.org", "gmail.com", "mel.org", "b\u{00FC}cher.de"])
 
-private func judged(_ messages: [TrustMessage], known: [String] = [], writtenTo: [String] = []) -> [SenderWarning] {
+private func judged(_ messages: [TrustMessage], known: [String] = [], writtenTo: [String] = [], home: [String]? = nil) -> [SenderWarning] {
     var members: [TrustPerson] = []
     for person in messages.flatMap({ [$0.from].compactMap { $0 } + $0.to + $0.cc }) where person.address != me {
         if !members.contains(where: { $0.address == person.address }) {
@@ -192,7 +215,8 @@ private func judged(_ messages: [TrustMessage], known: [String] = [], writtenTo:
         own: { $0 == me },
         mine: \.inSent,
         writtenTo: writtenTo,
-        targets: standardTargets
+        targets: standardTargets,
+        home: { _ in home }
     )
     let conversation = TrustConversation(id: "c", members: members, messages: messages)
     return judge.warnings(in: conversation).last ?? []
@@ -215,6 +239,26 @@ private func mixedScript(_ from: String) -> SenderWarning {
 }
 
 final class SenderWarningsTests: XCTestCase {
+    func testMailFromTheOwnDomainReceivedFromOutsideIsWarnedThoughTheSenderIsKnown() {
+        var spoof = from("DocuSign", "it@example.org")
+        spoof.receipt = .unauthenticated
+        let ownDomain = SenderWarning.ownDomain(domain: "example.org")
+        XCTAssertEqual(judged([spoof], home: ["example.org"]), [ownDomain, brand("DocuSign", "example.org")])
+        XCTAssertEqual(judged([spoof], known: ["it@example.org"], home: ["example.org"]), [ownDomain])
+        XCTAssertEqual(judged([spoof]), [brand("DocuSign", "example.org")])
+        spoof.receipt = .authenticated
+        XCTAssertEqual(judged([spoof], home: ["example.org"]), [brand("DocuSign", "example.org")])
+        XCTAssertFalse(ownDomain.clearedByKnowing)
+    }
+
+    func testTheOwnDomainIsKnownOnlyOnceTheServerShowsItRecordsSignIns() {
+        let account = TrustAccount(address: "me@example.org", name: "", aliases: ["me@gmail.com"])
+        var own = from("Me", "me@example.org")
+        XCTAssertNil(home(account: account, messages: [own]))
+        own.receipt = .authenticated
+        XCTAssertEqual(home(account: account, messages: [own]), ["example.org"])
+    }
+
     func testAHiddenCharacterInTheDomainDoesNotMakeItTheBrands() {
         let found = judgeOne(from("PayPal", "x@pay\u{200B}pal.com"))
         XCTAssertTrue(found.contains(brand("PayPal", "pay\u{200B}pal.com")), "\(found)")

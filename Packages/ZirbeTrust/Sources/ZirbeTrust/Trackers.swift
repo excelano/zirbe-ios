@@ -59,13 +59,7 @@ public struct Recipient: Equatable, Sendable {
 }
 
 public func declaredTracker(width: String?, height: String?, style: String?, hidden: Bool) -> Tracker? {
-    let declarations = TrustText.split(style ?? "", on: ";", keepingEmpty: true).compactMap { declaration -> (String, String)? in
-        let parts = TrustText.split(declaration, on: ":", limit: 1, keepingEmpty: true)
-        guard parts.count == 2 else { return nil }
-        let value = TrustText.trimmed(TrustText.asciiLowercased(parts[1]))
-        let important = withoutSuffix(value, "important").flatMap { withoutSuffix(TrustText.trimmed($0), "!") }
-        return (TrustText.asciiLowercased(TrustText.trimmed(parts[0])), TrustText.trimmed(important ?? value))
-    }
+    let declarations = declarations(style)
     let tiny = [width, height].compactMap { $0 }.contains(where: atMostOnePixel)
         || declarations.contains { property, value in
             trackerSizeProperties.contains { TrustText.same($0, property) } && atMostOnePixel(value)
@@ -73,10 +67,37 @@ public func declaredTracker(width: String?, height: String?, style: String?, hid
     if tiny {
         return .size
     }
-    let invisible = hidden || declarations.contains { property, value in
+    return hidden || invisible(declarations) ? .hidden : nil
+}
+
+func hides(style: String?, hidden: Bool) -> Bool {
+    let declarations = declarations(style)
+    return hidden || invisible(declarations)
+        || declarations.contains { property, value in TrustText.same(property, "font-size") && zeroLength(value) }
+}
+
+private func declarations(_ style: String?) -> [(String, String)] {
+    TrustText.split(style ?? "", on: ";", keepingEmpty: true).compactMap { declaration -> (String, String)? in
+        let parts = TrustText.split(declaration, on: ":", limit: 1, keepingEmpty: true)
+        guard parts.count == 2 else { return nil }
+        let value = TrustText.trimmed(TrustText.asciiLowercased(parts[1]))
+        let important = withoutSuffix(value, "important").flatMap { withoutSuffix(TrustText.trimmed($0), "!") }
+        return (TrustText.asciiLowercased(TrustText.trimmed(parts[0])), TrustText.trimmed(important ?? value))
+    }
+}
+
+private func invisible(_ declarations: [(String, String)]) -> Bool {
+    declarations.contains { property, value in
         trackerHiddenDeclarations.contains { TrustText.same($0.property, property) && sameValue(value, $0.value) }
     }
-    return invisible ? .hidden : nil
+}
+
+private func zeroLength(_ value: String) -> Bool {
+    var scalars = Array(value.unicodeScalars)
+    while let last = scalars.last, last.isASCII, (0x41...0x5A).contains(last.value) || (0x61...0x7A).contains(last.value) || last == "%" {
+        scalars.removeLast()
+    }
+    return float(TrustText.trimmed(String(String.UnicodeScalarView(scalars)))) == 0
 }
 
 public func tracker(url: String, recipient: Recipient) -> Tracker? {
