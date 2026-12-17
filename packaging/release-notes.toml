@@ -2,10 +2,14 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.19.0"
+version = "1.19.1"
 
 [locales."en-us"]
 whats-new = """
+A message sent only as HTML no longer shows the words it hides, such as \
+zero-size or invisible lettering slipped between the letters you see, so \
+its text reads as the message does.
+
 Mail that claims to come from your own domain, but that no one signed in \
 to your mail server sent, now carries a warning, even when that domain is \
 on your Known senders. Zirbe turns this on for an account once it has seen \
@@ -22,11 +26,6 @@ teach a filter that runs on this device and keeps its words there. New \
 mail it judges junk stays in your inbox marked Likely junk, with no \
 notification and no count on the badge. Mail from people you know or have \
 written to is never marked.
-
-Pictures in email load by who sent them: Never, From Known Senders or \
-Always, and senders and sites you pick with Always Show Images. Images Zirbe \
-recognizes as trackers, such as a 1-pixel image or one that contains your \
-address, are left out under every setting, and the image bar says how many.
 
 Zirbe talks only to your own mail servers, the sites that hold the pictures \
 you let load, and, when you sign in with Microsoft, Microsoft's sign-in \
