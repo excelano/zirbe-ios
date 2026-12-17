@@ -212,6 +212,14 @@ final class AttachmentClassificationTests: XCTestCase {
         XCTAssertEqual(body?.attachments, [])
     }
 
+    func testHiddenSpansAreLeftOutOfTheBubbleText() {
+        let html = part("1", "text/html")
+        let letters = "Webmail".map { #"\#($0)<span style="font-size:0px">invoice&#8204;</span>"# }.joined()
+        let markup = #"<p>\#(letters) login</p><p>Visible<span style="display:none"> padding</span> end</p>"#
+        let body = MailEngine.messageBody(structure: [html], plain: nil, html: (html, markup), calendar: nil)
+        XCTAssertEqual(body?.text, "Webmail login\nVisible end")
+    }
+
     func testATextPartThatFailedToLoadLeavesTheMessageUncachedForARetry() {
         let html = part("1", "text/html")
         let parts = [html, part("2", "application/pdf", disposition: "attachment", filename: "Plan.pdf")]
