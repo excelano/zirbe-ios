@@ -465,6 +465,28 @@ struct InboxView: View {
         return hasSeveralAccounts && accountModel.isViewingInbox ? accountModel.account.title : accountModel.currentMailbox.displayName
     }
 
+    private var folderPicker: some View {
+        Button {
+            showingMailboxes = true
+        } label: {
+            HStack(spacing: 4) {
+                if hasSeveralAccounts, let accountModel {
+                    AccountDot(color: accountModel.account.color)
+                }
+                Text(folderTitle.middleTruncated(toFit: folderTitleWidth, font: .preferredFont(forTextStyle: .headline)))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+        }
+        .accessibilityLabel(folderAccessibilityLabel)
+    }
+
     private var folderAccessibilityLabel: String {
         guard let accountModel else { return "Switch folder, currently All Inboxes" }
         return hasSeveralAccounts
@@ -567,24 +589,15 @@ struct InboxView: View {
             // Top left is the folder selector, the way Mail's leading corner opens
             // the mailbox list.
             ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    showingMailboxes = true
-                } label: {
-                    HStack(spacing: 4) {
-                        if hasSeveralAccounts, let accountModel {
-                            AccountDot(color: accountModel.account.color)
-                        }
-                        Text(folderTitle.middleTruncated(toFit: folderTitleWidth, font: .preferredFont(forTextStyle: .headline)))
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
+                #if targetEnvironment(macCatalyst)
+                if openedThread != nil {
+                    Text(folderTitle).font(.headline).lineLimit(1)
+                } else {
+                    folderPicker
                 }
-                .accessibilityLabel(folderAccessibilityLabel)
+                #else
+                folderPicker
+                #endif
             }
             // Top right pairs Select with Settings, the gear sitting at the far
             // edge: Mail's one deliberately overloaded corner, kept to two.
