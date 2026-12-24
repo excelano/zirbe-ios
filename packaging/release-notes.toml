@@ -2,10 +2,14 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.19.1"
+version = "1.19.2"
 
 [locales."en-us"]
 whats-new = """
+Hardens the address Zirbe shows beside a link: a font hidden inside a \
+drawing in a message can no longer change how that address looks. Messages \
+built to be slow to read now open faster.
+
 A message sent only as HTML no longer shows the words it hides, such as \
 zero-size or invisible lettering slipped between the letters you see, so \
 its text reads as the message does.
