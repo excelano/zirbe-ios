@@ -11,6 +11,7 @@ import SwiftUI
 import ZirbeCore
 
 struct RootView: View {
+    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var session = AppSession()
     /// The navigation stack's pushed conversations, each with the summary it was
     /// opened from, so an inbox reload doesn't redraw the open conversation.
@@ -103,18 +104,28 @@ struct RootView: View {
     @ViewBuilder
     private func navigation(scope: InboxScope) -> some View {
         if horizontalSizeClass == .regular {
+            #if targetEnvironment(macCatalyst)
+            NavigationSplitView(columnVisibility: $columns) {
+                MailboxesView(model: session.model ?? scope.models[0], mode: .browse, session: session, sidebar: true)
+                    .navigationSplitViewColumnWidth(min: 168, ideal: 206, max: 280)
+            } content: {
+                InboxView(scope: scope, session: session, onRemoveAccount: removeAccount, openedThread: openedThread, senderView: $senderView)
+                    .navigationSplitViewColumnWidth(min: 280, ideal: 342, max: 420)
+            } detail: {
+                detail(scope: scope)
+            }
+            .navigationSplitViewStyle(.balanced)
+            .onChange(of: session.model?.currentMailbox) { path.removeAll() }
+            #else
             NavigationSplitView {
                 InboxView(scope: scope, session: session, onRemoveAccount: removeAccount, openedThread: openedThread, senderView: $senderView)
                     .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 480)
             } detail: {
-                if let summary = path.last, let model = scope.model(for: summary) {
-                    ConversationView(model: model, summary: summary, onClose: closeConversation)
-                        .id(summary.key)
-                } else {
-                    Color.zirbeCanvas.ignoresSafeArea()
-                }
+                detail(scope: scope)
             }
+            .navigationSplitViewStyle(.balanced)
             .onChange(of: session.model?.currentMailbox) { path.removeAll() }
+            #endif
         } else {
             NavigationStack(path: $path) {
                 InboxView(scope: scope, session: session, onRemoveAccount: removeAccount, senderView: $senderView)
@@ -124,6 +135,18 @@ struct RootView: View {
                         }
                     }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(scope: InboxScope) -> some View {
+        if let summary = path.last, let model = scope.model(for: summary) {
+            ConversationView(model: model, summary: summary, onClose: closeConversation)
+                .id(summary.key)
+        } else {
+            ContentUnavailableView("Select a conversation", systemImage: "bubble.left.and.bubble.right")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.zirbeCanvas.ignoresSafeArea())
         }
     }
 
