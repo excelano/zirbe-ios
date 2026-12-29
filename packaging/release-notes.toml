@@ -2,13 +2,16 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.20.0"
+version = "1.20.1"
 
 [locales."en-us"]
 whats-new = """
 Zirbe now runs on the Mac, with your folders in a sidebar beside your \
 conversations. It needs macOS 26. On iPad, an empty conversation \
 pane says to select a conversation.
+
+Web View shows all of a formatted message sent from Apple Mail, not only \
+the text before its first picture.
 
 Hardens the address Zirbe shows beside a link: a font hidden inside a \
 drawing in a message can no longer change how that address looks.
