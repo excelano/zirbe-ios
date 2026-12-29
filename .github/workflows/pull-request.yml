@@ -1,27 +1,28 @@
 # Author: David M. Anderson
 # Built with AI assistance (Claude, Anthropic)
 #
-# Builds and tests a pull request merged into main, and opens its Mac Catalyst
-# build on demo mail for screenshots. A pull request's code runs here, so no job
-# is given a secret or a token that can write. Two jobs, because GitHub gives this
-# account one or two Mac runners at a time and cancels a job left queued.
+# Builds and tests a pull request merged into main, or with no number the branch
+# the run is started on, and opens its Mac Catalyst build on demo mail for
+# screenshots. A pull request's code runs here, so no job is given a secret or a
+# token that can write. Two jobs, because GitHub gives this account one or two
+# Mac runners at a time and cancels a job left queued.
 name: pull-request
 
-run-name: pull request ${{ inputs.number }}
+run-name: ${{ inputs.number && format('pull request {0}', inputs.number) || github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
       number:
-        description: The pull request's number
-        required: true
+        description: The pull request's number; empty for the branch the run is started on
+        required: false
         type: number
 
 permissions:
   contents: read
 
 env:
-  REF: refs/pull/${{ inputs.number }}/merge
+  REF: ${{ inputs.number && format('refs/pull/{0}/merge', inputs.number) || github.ref }}
 
 jobs:
   ios:
