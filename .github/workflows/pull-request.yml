@@ -1,0 +1,100 @@
+# Author: David M. Anderson
+# Built with AI assistance (Claude, Anthropic)
+#
+# Builds and tests a pull request merged into main, and opens its Mac Catalyst
+# build on demo mail for screenshots. A pull request's code runs here, so no job
+# is given a secret or a token that can write.
+name: pull-request
+
+run-name: pull request ${{ inputs.number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: The pull request's number
+        required: true
+        type: number
+
+permissions:
+  contents: read
+
+env:
+  REF: refs/pull/${{ inputs.number }}/merge
+
+jobs:
+  packages:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ZirbeCore, ZirbeMail, ZirbeTrust]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - run: swift test --package-path "Packages/${{ matrix.package }}"
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - run: |
+          xcodebuild -project Zirbe/Zirbe.xcodeproj -scheme Zirbe -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=YES -quiet build
+
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ env.REF }}
+          persist-credentials: false
+      - name: Build
+        run: |
+          xcodebuild -project Zirbe/Zirbe.xcodeproj -scheme Zirbe -configuration Debug \
+            -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet build
+      - name: Open and take screenshots
+        run: |
+          app="$RUNNER_TEMP/derived/Build/Products/Debug-maccatalyst/Zirbe.app"
+          shots="$RUNNER_TEMP/shots"
+          mkdir -p "$shots"
+          shot() {
+            name=$1 width=$2 height=$3
+            shift 3
+            pkill -x Zirbe && sleep 2
+            open -n "$app" --args -ApplePersistenceIgnoreState YES --demo "$@"
+            sleep 15
+            osascript -e 'tell application "System Events" to tell process "Zirbe"' \
+              -e 'set frontmost to true' \
+              -e 'set position of window 1 to {0, 30}' \
+              -e "set size of window 1 to {$width, $height}" \
+              -e 'delay 3' \
+              -e 'return size of window 1' \
+              -e 'end tell' || echo "::warning::$name: the window was not resized"
+            screencapture -x "$shots/$name.png"
+            pgrep -x Zirbe >/dev/null || { echo "::error::$name: Zirbe is not running"; return 1; }
+          }
+          set +e
+          failed=0
+          shot wide-inbox 1800 1000 || failed=1
+          shot wide-conversation 1800 1000 --demo-open || failed=1
+          shot wide-two-accounts 1800 1000 --demo-open --demo-two-accounts || failed=1
+          shot narrow-conversation 990 700 --demo-open || failed=1
+          cp ~/Library/Logs/DiagnosticReports/Zirbe* "$shots/" 2>/dev/null
+          exit "$failed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: mac-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: error
+          retention-days: 7
