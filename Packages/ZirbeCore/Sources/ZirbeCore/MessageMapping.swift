@@ -34,7 +34,8 @@ extension Message {
             isListMail: envelope.listHeaders,
             kinds: MessageKind.classify(MessageKind.facts(of: envelope)),
             mailboxName: mailbox,
-            arrived: envelope.arrived
+            arrived: envelope.arrived,
+            receipt: Received.receipt(envelope.received)
         )
     }
 }

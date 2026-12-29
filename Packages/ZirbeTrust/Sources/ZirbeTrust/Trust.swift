@@ -123,7 +123,15 @@ public struct Trust: Sendable {
         let drafted = { (message: TrustMessage) in Self.drafted(from: message.from?.address, inDrafts: message.inDrafts, owns: owns) }
         let written = { (message: TrustMessage) in mine(message) || drafted(message) }
         let writtenTo = writtenTo(conversations)
-        let judge = Judge(known: knows, own: owns, mine: mine, writtenTo: writtenTo.recent, targets: targets)
+        let homes = homes(conversations)
+        let judge = Judge(
+            known: knows,
+            own: owns,
+            mine: mine,
+            writtenTo: writtenTo.recent,
+            targets: targets,
+            home: { message in message.account.flatMap(owner).flatMap { homes[$0] } }
+        )
         let acquaintances = Set(writtenTo.ever.map { Array($0.utf8) })
         let firsts = firstDates(conversations, written: written)
         let renamed = { (person: TrustPerson) in
@@ -162,6 +170,22 @@ public struct Trust: Sendable {
             judged[index] = conversation
         }
         return Judgment(conversations: judged)
+    }
+
+    private func homes(_ conversations: [TrustConversation]) -> [Int: [String]] {
+        var held = Array(repeating: [TrustMessage](), count: accounts.count)
+        for conversation in conversations {
+            for message in conversation.messages {
+                if let account = message.account.flatMap(owner) {
+                    held[account].append(message)
+                }
+            }
+        }
+        var homes: [Int: [String]] = [:]
+        for (index, account) in accounts.enumerated() {
+            homes[index] = home(account: account, messages: held[index])
+        }
+        return homes
     }
 
     private func judgesJunk(_ conversation: TrustConversation, filter: JunkFilter, acquaintances: Set<[UInt8]>) -> Bool {

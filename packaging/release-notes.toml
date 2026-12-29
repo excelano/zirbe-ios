@@ -2,10 +2,26 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.18.0"
+version = "1.19.2"
 
 [locales."en-us"]
 whats-new = """
+Hardens the address Zirbe shows beside a link: a font hidden inside a \
+drawing in a message can no longer change how that address looks. Messages \
+built to be slow to read now open faster.
+
+A message sent only as HTML no longer shows the words it hides, such as \
+zero-size or invisible lettering slipped between the letters you see, so \
+its text reads as the message does.
+
+Mail that claims to come from your own domain, but that no one signed in \
+to your mail server sent, now carries a warning, even when that domain is \
+on your Known senders. Zirbe turns this on for an account once it has seen \
+your own mail arrive signed in, so it stays off on servers that don't \
+record sign-ins. Text an email hides between its words, such as zero-size \
+or invisible lettering, no longer hides junk from the junk filter. Links to \
+Oracle Cloud storage are marked as a site where anyone can publish.
+
 The filter menu has Text Messages: conversations people wrote, without \
 newsletters or designed mail.
 
@@ -15,24 +31,7 @@ mail it judges junk stays in your inbox marked Likely junk, with no \
 notification and no count on the badge. Mail from people you know or have \
 written to is never marked.
 
-Pictures in email load by who sent them: Never, From Known Senders or \
-Always, and senders and sites you pick with Always Show Images. Images Zirbe \
-recognizes as trackers, such as a 1-pixel image or one that contains your \
-address, are left out under every setting, and the image bar says how many.
-
-A program attached to an email, such as an installer, a script or an archive \
-that holds one, does not open, share or save; its chip is marked and says \
-what the file is. A risky file, such as a document that can run macros, \
-still shows a preview, but Share and Save to Files warn you first.
-
-An attached web page opens inside Zirbe instead of a browser, with its \
-links checked and its pictures under the message's rules. \
-A saved web archive opens only in Zirbe for desktop.
-
-A name that hides its type, such as invoice.pdf.exe, is judged by what the \
-file really is.
-
 Zirbe talks only to your own mail servers, the sites that hold the pictures \
-you let load, and, when you sign in with Microsoft, Microsoft's sign-in \
-service. No backend, no analytics, no third-party SDKs.
+you let load, and, when you sign in through your mail provider, its \
+sign-in service. No backend, no analytics, no third-party SDKs.
 """

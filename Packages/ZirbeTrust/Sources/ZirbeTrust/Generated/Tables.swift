@@ -91,6 +91,8 @@ enum GeneratedTables {
     forms.gle
     storage.googleapis.com
     firebasestorage.googleapis.com
+    objectstorage.*.oraclecloud.com
+    customer-oci.com
     forms.office.com
     onedrive.live.com
     1drv.ms
@@ -180,6 +182,18 @@ enum GeneratedTables {
     display|none
     visibility|hidden
     opacity|0
+    """
+
+    static let smtpProtocols = """
+    smtp|false
+    esmtp|false
+    esmtps|false
+    esmtpa|true
+    esmtpsa|true
+    utf8smtp|false
+    utf8smtps|false
+    utf8smtpa|true
+    utf8smtpsa|true
     """
 
     static let trackingParameters = """
@@ -755,6 +769,24 @@ enum GeneratedTables {
     """
 
     static let junkTextCap = 32768
+
+    static let junkMarkupCap = 4194304
+
+    static let junkVoidElements = """
+    area
+    base
+    br
+    col
+    embed
+    hr
+    img
+    input
+    link
+    meta
+    source
+    track
+    wbr
+    """
 
     static let junkShortestWord = 3
 

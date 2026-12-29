@@ -385,6 +385,31 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(facts.flatMap(\.messages).map(\.isListMail), [true])
     }
 
+    func testMailFromTheOwnDomainReceivedFromOutsideIsWarnedOnceTheServerShowsItRecordsSignIns() async throws {
+        var note = incoming("Note to self", id: "<note@x>", from: "Me <me@x.com>", minutes: 0)
+        note.received = [
+            "from x.com by x.com with LMTP id 1; Tue, 15 Dec 2026 10:00:01 -0500",
+            "from [192.0.2.2] (helo=box)\r\n\tby x.com with esmtpsa (TLS1.3); Tue, 15 Dec 2026 10:00:00 -0500",
+        ]
+        var spoof = incoming("Verify your password", id: "<spoof@x>", from: "IT <it@x.com>", minutes: 1)
+        spoof.received = [
+            "from x.com by x.com with LMTP id 2; Tue, 15 Dec 2026 13:25:03 -0500",
+            "from [192.0.2.1] (port=59707 helo=[10.0.0.2])\r\n\tby x.com with esmtp (Exim 4.100.3); Tue, 15 Dec 2026 13:25:02 -0500",
+        ]
+        await server.add(note)
+        await server.add(spoof)
+
+        try await sync.syncInbox(login: login)
+
+        let facts = try await store.trustFacts(accountID: account.id)
+        let messages = facts.flatMap(\.messages)
+        XCTAssertEqual(messages.first { $0.id == "mid:<note@x>" }?.receipt, .authenticated)
+        XCTAssertEqual(messages.first { $0.id == "mid:<spoof@x>" }?.receipt, .unauthenticated)
+        let trust = Trust(lists: TrustLists(), book: [], accounts: [account.trustAccount])
+        let judged = trust.judge(facts).conversations.flatMap(\.messages)
+        XCTAssertEqual(judged.first { $0.id == "mid:<spoof@x>" }?.warnings, [.ownDomain(domain: "x.com")])
+    }
+
     func testSentFailureLeavesTheInboxSyncStanding() async throws {
         await server.add(incoming("Plan", id: "<a@x>"))
         await server.fail(.sentMailbox)

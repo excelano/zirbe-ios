@@ -68,6 +68,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
     /// Whether the message's HTML body is laid out as designed mail; nil until it is judged.
     var designed: Bool?
     var arrived: Date?
+    /// The message's `Receipt` raw value; nil when its headers do not say.
+    var receipt: String?
 
     init(_ message: Message, accountID: String, mailboxName: String) {
         var filed = message
@@ -103,6 +105,7 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
         self.junkTokens = message.junkTokens.isEmpty ? nil : message.junkTokens
         self.designed = message.designed ? true : nil
         self.arrived = message.arrived
+        self.receipt = message.receipt?.rawValue
         self.snippet = message.bodyText.flatMap(Self.preview(of:))
             ?? message.transcript.flatMap(Self.preview(of:))
     }
@@ -167,7 +170,8 @@ struct MessageRow: Codable, FetchableRecord, PersistableRecord {
             designed: designed ?? false,
             mailboxName: mailboxName,
             junkTokens: junkTokens ?? [],
-            arrived: arrived
+            arrived: arrived,
+            receipt: receipt.flatMap(Receipt.init(rawValue:))
         )
     }
 }
@@ -216,7 +220,7 @@ private enum TrustRead {
             json_extract(mailingList, '$.id'), json_extract(mailingList, '$.name'), json_extract(mailingList, '$.post'),
             unsubscribe IS NOT NULL AND unsubscribe != '[]', mailboxName, sentUID IS NOT NULL, threadID,
             invite IS NOT NULL AND json_valid(invite), listMail,
-            arrived
+            arrived, receipt
         FROM message WHERE accountID = ?
         """
 
@@ -2001,7 +2005,8 @@ public final class MailStore: @unchecked Sendable {
                         from: row[5],
                         unixSeconds: Int(dated?.timeIntervalSince1970 ?? arrived ?? 0),
                         subject: (row[4] as String?)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    )
+                    ),
+                    receipt: (row[19] as String?).flatMap(Receipt.init(rawValue:))
                 ))
                 let held = Message.heldOrder(mailboxName: mailboxName, uid: row[2], id: id, sentMailbox: sent)
                 orders.append((date, held.0, held.1, held.2, held.3))
@@ -2692,6 +2697,12 @@ public final class MailStore: @unchecked Sendable {
                 t.add(column: "hasTextMessage", .boolean).notNull().defaults(to: false)
             }
             try db.execute(sql: "UPDATE thread SET hasTextMessage = \(MailStore.holdsTextMessage)")
+        }
+        migrator.registerMigration("v43-message-receipt") { db in
+            try db.alter(table: "message") { t in
+                t.add(column: "receipt", .text)
+            }
+            try db.execute(sql: "UPDATE message SET listMail = NULL")
         }
         return migrator
     }()

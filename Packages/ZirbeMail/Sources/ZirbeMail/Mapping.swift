@@ -37,7 +37,8 @@ extension MailEnvelope {
             listPost: Self.listPostAddress(info.additionalFields?["list-post"]),
             unsubscribe: Self.bracketedLinks(info.additionalFields?["list-unsubscribe"]),
             listHeaders: info.additionalFields?["list-id"] != nil || info.additionalFields?["list-unsubscribe"] != nil,
-            spamHeaders: Self.spamHeaders(info.additionalHeaderFields ?? [])
+            spamHeaders: Self.spamHeaders(info.additionalHeaderFields ?? []),
+            received: (info.additionalHeaderFields ?? []).filter { $0.name == "received" }.map(\.value)
         )
     }
 }

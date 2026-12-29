@@ -33,7 +33,7 @@ struct SenderPanel: View {
             address: address,
             warnings: warnings,
             own: request.own,
-            clears: trust.warningsFor(entry: address),
+            warned: trust.warningsFor(entry: address),
             trust: trust.trust
         )
         let asking = confirming && offers.asksFirst

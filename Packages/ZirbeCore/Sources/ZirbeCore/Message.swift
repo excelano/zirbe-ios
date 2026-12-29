@@ -88,6 +88,9 @@ public struct Message: Sendable, Hashable, Identifiable {
     public var junkTokens: [String]
     /// When the server received the message (its INTERNALDATE).
     public var arrived: Date?
+    /// Whether the account's server received the message from a sender signed
+    /// in to it, from its `Received` headers; nil when they do not say.
+    public var receipt: Receipt?
 
     public init(
         messageID: String? = nil,
@@ -118,7 +121,8 @@ public struct Message: Sendable, Hashable, Identifiable {
         inSent: Bool = false,
         inDrafts: Bool = false,
         junkTokens: [String] = [],
-        arrived: Date? = nil
+        arrived: Date? = nil,
+        receipt: Receipt? = nil
     ) {
         self.messageID = messageID
         self.uid = uid
@@ -148,6 +152,7 @@ public struct Message: Sendable, Hashable, Identifiable {
         self.inSent = inSent
         self.inDrafts = inDrafts
         self.junkTokens = junkTokens
+        self.receipt = receipt
         self.arrived = arrived
     }
 

@@ -24,10 +24,10 @@ private func offers(
     _ claimed: String?,
     warnings: [SenderWarning]? = [],
     own: Bool = false,
-    clears: [SenderWarning] = [],
+    warned: [SenderWarning] = [],
     trust: Trust
 ) -> SenderPanelOffers {
-    SenderPanelOffers(claimed: claimed, address: address, warnings: warnings, own: own, clears: clears, trust: trust)
+    SenderPanelOffers(claimed: claimed, address: address, warnings: warnings, own: own, warned: warned, trust: trust)
 }
 
 final class SenderPanelOffersTests: XCTestCase {
@@ -39,7 +39,7 @@ final class SenderPanelOffersTests: XCTestCase {
     }
 
     func testAWarningOnMailFromTheAddressWithholdsAcceptNameAndAsksBeforeAdding() throws {
-        let found = offers("DocuSign", warnings: [brand], clears: [brand], trust: try trust())
+        let found = offers("DocuSign", warnings: [brand], warned: [brand], trust: try trust())
         XCTAssertFalse(found.acceptsName)
         XCTAssertTrue(found.addsToKnown)
         XCTAssertTrue(found.asksFirst)
@@ -99,7 +99,7 @@ final class SenderPanelOffersTests: XCTestCase {
     }
 
     func testANameWithInvisibleCharactersIsNeverAcceptedEvenOnceKnown() throws {
-        let unknown = offers("Ana\u{200B} Lopez", warnings: [SenderWarning.invisible], clears: [SenderWarning.invisible], trust: try trust())
+        let unknown = offers("Ana\u{200B} Lopez", warnings: [SenderWarning.invisible], warned: [SenderWarning.invisible], trust: try trust())
         XCTAssertFalse(unknown.acceptsName)
         XCTAssertTrue(unknown.addsToKnown)
         let known = offers("Ana\u{200B} Lopez", trust: try trust(known: true))
@@ -134,10 +134,10 @@ final class SenderPanelOffersTests: XCTestCase {
         XCTAssertTrue(judged.warnings.isEmpty)
         let clears = judgment.warnings(forEntry: address)
         XCTAssertEqual(clears, [brand])
-        let found = offers("Ana", warnings: judged.warnings, clears: clears, trust: trust)
+        let found = offers("Ana", warnings: judged.warnings, warned: clears, trust: trust)
         XCTAssertFalse(found.acceptsName)
         XCTAssertTrue(found.addsToKnown)
         XCTAssertTrue(found.asksFirst)
-        XCTAssertFalse(offers("Ana", warnings: judged.warnings, clears: [], trust: trust).asksFirst)
+        XCTAssertFalse(offers("Ana", warnings: judged.warnings, warned: [], trust: trust).asksFirst)
     }
 }
