@@ -123,7 +123,6 @@ struct RootView: View {
             } detail: {
                 detail(scope: scope)
             }
-            .navigationSplitViewStyle(.balanced)
             .onChange(of: session.model?.currentMailbox) { path.removeAll() }
             #endif
         } else {
