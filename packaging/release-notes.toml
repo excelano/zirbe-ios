@@ -2,17 +2,18 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.19.2"
+version = "1.20.0"
 
 [locales."en-us"]
 whats-new = """
-Hardens the address Zirbe shows beside a link: a font hidden inside a \
-drawing in a message can no longer change how that address looks. Messages \
-built to be slow to read now open faster.
+Zirbe now runs on the Mac, with your folders in a sidebar beside your \
+conversations. It needs macOS 26. On iPad, an empty conversation \
+pane says to select a conversation.
 
-A message sent only as HTML no longer shows the words it hides, such as \
-zero-size or invisible lettering slipped between the letters you see, so \
-its text reads as the message does.
+Hardens the address Zirbe shows beside a link: a font hidden inside a \
+drawing in a message can no longer change how that address looks.
+
+A message sent only as HTML no longer shows the words it hides.
 
 Mail that claims to come from your own domain, but that no one signed in \
 to your mail server sent, now carries a warning, even when that domain is \

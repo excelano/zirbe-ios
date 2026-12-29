@@ -11,7 +11,7 @@
 # record's sign-in fields, never here: this repository is public.
 
 apple-review-notes = """
-Zirbe is a standards-based email client for iPhone and iPad. It connects only to the mail servers of the account you sign in with, using IMAP to read and SMTP to send. There is no Zirbe account, server, or backend, and no registration step; the sign-in is an ordinary email mailbox on a private server.
+Zirbe is a standards-based email client for iPhone, iPad and Mac. It connects only to the mail servers of the account you sign in with, using IMAP to read and SMTP to send. There is no Zirbe account, server, or backend, and no registration step; the sign-in is an ordinary email mailbox on a private server.
 
 DEMO ACCOUNT
 The address and password are in the sign-in fields of this submission. The mailbox is on a private server, so its settings are entered by hand:
