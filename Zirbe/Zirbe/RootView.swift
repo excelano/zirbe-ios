@@ -8,6 +8,7 @@
 // device-bound Keychain — never on disk in the clear, never synced.
 
 import SwiftUI
+import UIKit
 import ZirbeCore
 
 struct RootView: View {
@@ -115,6 +116,7 @@ struct RootView: View {
                 detail(scope: scope)
             }
             .navigationSplitViewStyle(.balanced)
+            .onAppear(perform: hideWindowTitle)
             .onChange(of: session.model?.currentMailbox) { path.removeAll() }
             #else
             NavigationSplitView {
@@ -136,6 +138,15 @@ struct RootView: View {
             }
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    /// The window takes its title from the folder sidebar and draws it over the list.
+    private func hideWindowTitle() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.titlebar?.titleVisibility = .hidden
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func detail(scope: InboxScope) -> some View {
