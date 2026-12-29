@@ -3,7 +3,8 @@
 #
 # Builds and tests a pull request merged into main, and opens its Mac Catalyst
 # build on demo mail for screenshots. A pull request's code runs here, so no job
-# is given a secret or a token that can write.
+# is given a secret or a token that can write. Two jobs, because GitHub gives this
+# account one or two Mac runners at a time and cancels a job left queued.
 name: pull-request
 
 run-name: pull request ${{ inputs.number }}
@@ -23,29 +24,24 @@ env:
   REF: refs/pull/${{ inputs.number }}/merge
 
 jobs:
-  packages:
-    runs-on: macos-26
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [ZirbeCore, ZirbeMail, ZirbeTrust]
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          ref: ${{ env.REF }}
-          persist-credentials: false
-      - run: swift test --package-path "Packages/${{ matrix.package }}"
-
   ios:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           ref: ${{ env.REF }}
           persist-credentials: false
-      - run: |
+      - name: Package tests
+        run: |
+          failed=0
+          for package in ZirbeTrust ZirbeCore ZirbeMail; do
+            swift test --package-path "Packages/$package" || failed=1
+          done
+          exit "$failed"
+      - name: Build
+        if: always()
+        run: |
           xcodebuild -project Zirbe/Zirbe.xcodeproj -scheme Zirbe -configuration Debug \
             -destination 'generic/platform=iOS Simulator' ONLY_ACTIVE_ARCH=YES -quiet build
 
