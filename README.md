@@ -8,6 +8,8 @@ app, which is the primary Zirbe app.
 
 https://excelano.com/zirbe/ is the product page for every platform.
 
+To try new versions before release, [join the TestFlight beta](https://testflight.apple.com/join/JH8HjMG3).
+
 ## The name
 
 *Zirbe* is German for the Swiss stone pine, the pine of the Alps. The name
