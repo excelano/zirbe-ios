@@ -148,22 +148,13 @@ final class QRReaderTests: XCTestCase {
             ("https://big.example/scan", CGRect(x: 2500, y: 1500, width: 2000, height: 2000)),
         ]))
         var links: [String]?
-        let started = ContinuousClock.now
+        var linksWhenTheMainActorWasNextFree: [String]?
         let reading = Task { @MainActor in links = await QRReader.links(in: image) }
-        var last = ContinuousClock.now
-        var longest = Duration.zero
-        while links == nil {
-            try await Task.sleep(for: .milliseconds(10))
-            let now = ContinuousClock.now
-            longest = max(longest, now - last)
-            last = now
-        }
+        let other = Task { @MainActor in linksWhenTheMainActorWasNextFree = links }
+        await other.value
         await reading.value
-        let took = ContinuousClock.now - started
-        print("reading a 35 megapixel image took \(took); the main actor's longest wait was \(longest)")
         XCTAssertEqual(links, ["https://big.example/scan"])
-        XCTAssertGreaterThan(took, .milliseconds(50), "the read was too quick to show whether it blocks")
-        XCTAssertLessThan(longest * 4, took, "the main actor waited through most of the read")
+        XCTAssertNil(linksWhenTheMainActorWasNextFree, "the main actor waited for the read")
     }
 
     private func pdfPage(width: Double, height: Double, codes: [(text: String, top: Double, side: Double)]) throws -> Data {
