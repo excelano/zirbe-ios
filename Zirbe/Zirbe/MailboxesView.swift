@@ -27,42 +27,58 @@ struct MailboxesView: View {
     /// and by the inbox, where the list just refreshes in place.
     var onMoved: (() -> Void)?
     var session: AppSession?
+    var sidebar = false
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let accounts = browsedAccounts {
-                    allInboxesRow
-                    ForEach(accounts, id: \.account.id) { account in
-                        Section {
-                            folderRows(in: account)
-                        } header: {
-                            accountHeader(account)
+        Group {
+            if sidebar {
+                folders
+                    .listStyle(.sidebar)
+                    .environment(\.defaultMinListRowHeight, 34)
+                    .refreshable { await reload() }
+            } else {
+                NavigationStack {
+                    folders
+                        .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
+                        .background(Color.zirbeCanvas)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { dismiss() }
+                            }
                         }
+                }
+            }
+        }
+        .task(id: (browsedAccounts ?? [model]).map(\.account.id)) { await reload() }
+    }
+
+    private func reload() async {
+        let accounts = browsedAccounts ?? [model]
+        for account in accounts { await account.loadMailboxes() }
+        for account in accounts where !Task.isCancelled { await account.discoverFolders() }
+    }
+
+    private var folders: some View {
+        List {
+            if let accounts = browsedAccounts {
+                allInboxesRow
+                ForEach(accounts, id: \.account.id) { account in
+                    Section {
+                        folderRows(in: account)
+                    } header: {
+                        accountHeader(account)
                     }
-                } else {
-                    folderRows(in: model)
                 }
+            } else {
+                folderRows(in: model)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Color.zirbeCanvas)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .overlay { if isEmpty { emptyState } }
         }
-        .task {
-            let accounts = browsedAccounts ?? [model]
-            for account in accounts { await account.loadMailboxes() }
-            for account in accounts { await account.discoverFolders() }
-        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if isEmpty { emptyState } }
     }
 
     private var browsedAccounts: [InboxModel]? {
@@ -74,7 +90,7 @@ struct MailboxesView: View {
 
     private var allInboxesRow: some View {
         Button(action: pickAllInboxes) {
-            HStack(spacing: 12) {
+            HStack(spacing: sidebar ? 7 : 12) {
                 Image(systemName: "tray.2")
                     .foregroundStyle(.tint)
                     .frame(width: 24)
@@ -86,17 +102,17 @@ struct MailboxesView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                if isViewingAllInboxes {
+                if !sidebar && isViewingAllInboxes {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.tint)
                 }
             }
             .contentShape(Rectangle())
-            .padding(.vertical, 2)
+            .padding(.vertical, sidebar ? 0 : 2)
         }
         .buttonStyle(.plain)
-        .listRowBackground(Color.zirbeCanvas)
+        .listRowBackground(rowBackground(selected: isViewingAllInboxes))
     }
 
     private func pickAllInboxes() {
@@ -104,7 +120,7 @@ struct MailboxesView: View {
             await session?.selectAllInboxes()
             await session?.scope?.refresh()
         }
-        dismiss()
+        if !sidebar { dismiss() }
     }
 
     private var isEmpty: Bool {
@@ -115,7 +131,19 @@ struct MailboxesView: View {
         ForEach(sortedMailboxes(in: account)) { mailbox in
             Button { pick(mailbox, in: account) } label: { row(mailbox, in: account) }
                 .buttonStyle(.plain)
-                .listRowBackground(Color.zirbeCanvas)
+                .listRowBackground(rowBackground(selected: !isViewingAllInboxes && account === model && mailbox.name == account.currentMailbox.name))
+                .accessibilityAddTraits(sidebar && !isViewingAllInboxes && account === model && mailbox.name == account.currentMailbox.name ? .isSelected : [])
+        }
+    }
+
+    @ViewBuilder
+    private func rowBackground(selected: Bool) -> some View {
+        if sidebar {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(selected ? Color.accentColor.opacity(0.18) : Color.clear)
+                .padding(.vertical, 1)
+        } else {
+            Color.zirbeCanvas
         }
     }
 
@@ -164,11 +192,13 @@ struct MailboxesView: View {
 
     @ViewBuilder
     private func row(_ mailbox: Mailbox, in account: InboxModel) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: sidebar ? 7 : 12) {
             Image(systemName: symbol(for: mailbox))
                 .foregroundStyle(.tint)
                 .frame(width: 24)
             Text(mailbox.displayName)
+                .lineLimit(sidebar ? 1 : nil)
+                .truncationMode(.middle)
                 .foregroundStyle(.primary)
             Spacer()
             if let count = account.unreadCounts[mailbox.name], count > 0 {
@@ -176,14 +206,14 @@ struct MailboxesView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            if case .browse = mode, !isViewingAllInboxes, account === model, mailbox.name == account.currentMailbox.name {
+            if !sidebar, case .browse = mode, !isViewingAllInboxes, account === model, mailbox.name == account.currentMailbox.name {
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.tint)
             }
         }
         .contentShape(Rectangle())
-        .padding(.vertical, 2)
+        .padding(.vertical, sidebar ? 0 : 2)
     }
 
     private var emptyState: some View {
@@ -220,6 +250,6 @@ struct MailboxesView: View {
             Task { await model.move(threadIDs: threadIDs, to: mailbox.name) }
             onMoved?()
         }
-        dismiss()
+        if !sidebar { dismiss() }
     }
 }

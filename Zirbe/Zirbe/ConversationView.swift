@@ -67,6 +67,13 @@ struct ConversationView: View {
     /// detail column.
     let onClose: () -> Void
 
+    // Keep the bubbles and reply field together on wide Mac displays without
+    // narrowing the scroll surface or the HTML viewer.
+    private var readingWidth: CGFloat? {
+        let process = ProcessInfo.processInfo
+        return process.isMacCatalystApp || process.isiOSAppOnMac ? 820 : nil
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @State private var thread: ZirbeCore.Thread?
     /// The user's just-added reactions still inside their undo window. The badge
@@ -211,6 +218,7 @@ struct ConversationView: View {
                 },
                 onUnsubscribe: unsubscribeOffer.map { offer in { unsubscribe(offer.request, from: offer.messageID) } }
             )
+            .frame(maxWidth: readingWidth)
             Divider()
             if let thread {
                 if !isSearching {
@@ -219,6 +227,7 @@ struct ConversationView: View {
                         cc: activeCc(in: thread),
                         isNoteToSelf: thread.isNoteToSelf(as: model.account)
                     ) { showRecipients = true }
+                    .frame(maxWidth: readingWidth)
                     Divider()
                 }
                 // The chat stays mounted under the search panel so closing Find
@@ -252,6 +261,7 @@ struct ConversationView: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 6)
+                    .frame(maxWidth: readingWidth)
                 }
                 if !isSearching {
                     Divider()
@@ -262,6 +272,7 @@ struct ConversationView: View {
                         onClearTarget: { dismissKeyboard() },
                         onSend: { send(into: thread) }
                     )
+                    .frame(maxWidth: readingWidth)
                 }
             } else if isLoading {
                 ProgressView("Loading…").frame(maxHeight: .infinity)
@@ -607,6 +618,8 @@ struct ConversationView: View {
                 .padding()
                 // Room for a reaction badge overhanging the newest bubble's top edge.
                 .padding(.top, 6)
+                .frame(maxWidth: readingWidth)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: heldPosition, initial: true) { _, position in
                 scroll(proxy, to: position)
@@ -1112,6 +1125,12 @@ private struct ConversationTopBar: View {
                 .presentationCompactAdaptation(.popover)
             }
 
+            #if targetEnvironment(macCatalyst)
+            circleButton(systemName: "magnifyingglass", tint: .accentColor, action: onFind)
+                .accessibilityLabel("Find in Conversation")
+                .help("Find in Conversation")
+                .keyboardShortcut("f")
+            #endif
             Menu {
                 Button(action: onFind) {
                     Label("Find in Conversation", systemImage: "magnifyingglass")
