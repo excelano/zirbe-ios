@@ -194,6 +194,10 @@ struct InboxView: View {
             .onChange(of: openedThread?.wrappedValue?.key) { _, key in follow(key) }
             .environment(\.editMode, $editMode)
             .navigationBarTitleDisplayMode(.inline)
+            #if targetEnvironment(macCatalyst)
+            // Without its own title the list shows the folder sidebar's.
+            .navigationTitle(showsFolderSidebar ? folderTitle : "")
+            #endif
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
             .toolbar { toolbarContent }
             .searchable(text: $searchText, prompt: "Search chats")
@@ -465,6 +469,15 @@ struct InboxView: View {
         return hasSeveralAccounts && accountModel.isViewingInbox ? accountModel.account.title : accountModel.currentMailbox.displayName
     }
 
+    /// Whether the folders have their own column beside the list, as on a wide Mac window.
+    private var showsFolderSidebar: Bool {
+        #if targetEnvironment(macCatalyst)
+        openedThread != nil
+        #else
+        false
+        #endif
+    }
+
     private var folderPicker: some View {
         Button {
             showingMailboxes = true
@@ -588,16 +601,8 @@ struct InboxView: View {
         } else {
             // Top left is the folder selector, the way Mail's leading corner opens
             // the mailbox list.
-            ToolbarItem(placement: .topBarLeading) {
-                #if targetEnvironment(macCatalyst)
-                if openedThread != nil {
-                    Text(folderTitle).font(.headline).lineLimit(1)
-                } else {
-                    folderPicker
-                }
-                #else
-                folderPicker
-                #endif
+            if !showsFolderSidebar {
+                ToolbarItem(placement: .topBarLeading) { folderPicker }
             }
             // Top right pairs Select with Settings, the gear sitting at the far
             // edge: Mail's one deliberately overloaded corner, kept to two.
