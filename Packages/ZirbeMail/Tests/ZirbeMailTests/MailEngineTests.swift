@@ -247,6 +247,65 @@ final class MailEngineTests: XCTestCase {
         XCTAssertNil(bodies["words"]?.html)
     }
 
+    func testWebViewHoldsTheTextAfterAPictureInAFormattedAppleMailMessage() async throws {
+        let mixed = [EnclosingMultipart(path: [], subtype: "alternative"), EnclosingMultipart(path: [2], subtype: "mixed")]
+        func piece(_ section: String, _ type: String, filename: String? = nil, contentID: String? = nil) -> MessagePart {
+            MessagePart(sectionString: section, contentType: type, disposition: filename.map { _ in "inline" }, filename: filename, contentId: contentID, enclosingMultiparts: mixed)
+        }
+        let fake = FakeIMAP()
+        await fake.deliver("Garden", parts: [
+            (leaf("1", "text/plain; charset=utf-8"), Data("The roses came up. The tulips did not.".utf8)),
+            (piece("2.1", "text/html; charset=utf-8"), Data("<p>The roses came up.</p>".utf8)),
+            (piece("2.2", "image/jpeg", filename: "roses.jpg", contentID: "<roses@example.org>"), Data([0xFF, 0xD8])),
+            (piece("2.3", "text/html; charset=utf-8"), Data("<p>The tulips did not.</p><img src=\"cid:roses@example.org\">".utf8)),
+            (piece("2.4", "text/html", filename: "page.html"), Data("<p>A file.</p>".utf8)),
+        ])
+        let engine = try await engine(fake)
+
+        let body = try await engine.fetchHTMLBody(in: "INBOX", uid: 1)
+
+        XCTAssertEqual(body?.html, "<p>The roses came up.</p>\n<p>The tulips did not.</p><img src=\"cid:roses@example.org\">")
+        XCTAssertEqual(body?.images.map(\.contentID), ["<roses@example.org>"])
+    }
+
+    func testWebViewIsNotShownWithAPieceMissing() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Garden", parts: [
+            (leaf("1", "text/html"), Data("<p>The roses came up.</p>".utf8)),
+            (leaf("2", "text/html"), nil),
+        ])
+        let engine = try await engine(fake)
+
+        let body = try await engine.fetchHTMLBody(in: "INBOX", uid: 1)
+
+        XCTAssertNil(body)
+    }
+
+    func testWebViewLeavesOutAnEmptyPiece() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Garden", parts: [
+            (leaf("1", "text/html", size: 28), Data("<p>The roses came up.</p>".utf8)),
+            (leaf("2", "text/html", size: 0), nil),
+        ])
+        let engine = try await engine(fake)
+
+        let body = try await engine.fetchHTMLBody(in: "INBOX", uid: 1)
+
+        XCTAssertEqual(body?.html, "<p>The roses came up.</p>")
+    }
+
+    func testWebViewStillOpensAMessageWhoseOnlyHTMLIsNamed() async throws {
+        let fake = FakeIMAP()
+        await fake.deliver("Page", parts: [
+            (leaf("1", "text/html", filename: "page.html", disposition: "inline"), Data("<p>Hi.</p>".utf8)),
+        ])
+        let engine = try await engine(fake)
+
+        let body = try await engine.fetchHTMLBody(in: "INBOX", uid: 1)
+
+        XCTAssertEqual(body?.html, "<p>Hi.</p>")
+    }
+
     func testFilterPartsAreCutToTheCapOnACharacterBoundary() async throws {
         let fake = FakeIMAP()
         let text = String(repeating: "a", count: MailEngine.filterTextCap - 1) + "\u{e9}tail"

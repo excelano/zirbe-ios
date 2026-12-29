@@ -399,17 +399,21 @@ public actor MailEngine {
     /// logos and signature graphics from on-device bytes. Returns nil when the
     /// message has no HTML alternative.
     ///
-    /// The HTML part and the referenced inline images are pulled in one pipelined
-    /// round trip. Only `image/*` parts carrying a Content-ID the HTML actually
-    /// references are kept; unreferenced inline parts and real attachments are
-    /// never carried out. No remote resources the markup points at are touched
-    /// here; loading those is the renderer's decision, off by default.
+    /// Apple Mail sends one HTML document for each run of text around a picture,
+    /// so every HTML part of the body is joined, in order. They and the referenced
+    /// inline images are pulled in one pipelined round trip. Only `image/*` parts
+    /// carrying a Content-ID the HTML actually references are kept; unreferenced
+    /// inline parts and real attachments are never carried out. No remote
+    /// resources the markup points at are touched here; loading those is the
+    /// renderer's decision, off by default.
     public func fetchHTMLBody(in mailbox: String, uid: UInt32) async throws -> HTMLBody? {
         try await perform {
             _ = try await self.server.select(mailbox)
             let u = UID(uid)
             let structure = try await self.server.structure(of: u)
-            guard let htmlPart = Self.textLeaf(in: structure, type: "text/html") else { return nil }
+            var htmlParts = Self.htmlBodyLeaves(in: structure).filter { $0.size != 0 }
+            if htmlParts.isEmpty, let named = Self.textLeaf(in: structure, type: "text/html") { htmlParts = [named] }
+            guard !htmlParts.isEmpty else { return nil }
 
             // Inline image candidates: image parts carrying a Content-ID. Fetch
             // them alongside the HTML in one round trip, then keep only the ones
@@ -417,16 +421,20 @@ public actor MailEngine {
             let imageParts = structure.filter {
                 $0.contentId != nil && $0.contentType.lowercased().hasPrefix("image/")
             }
-            let requests = [(u, htmlPart.section)] + imageParts.map { (u, $0.section) }
+            let requests = htmlParts.map { (u, $0.section) } + imageParts.map { (u, $0.section) }
             let fetched = try await self.server.parts(requests)
             func bytes(of part: MessagePart) -> Data? {
                 fetched[u]?.first(where: { $0.section == part.section })?.data
             }
 
-            guard let htmlData = bytes(of: htmlPart) else { return nil }
-            var filledHTML = htmlPart
-            filledHTML.data = htmlData
-            guard let html = Self.readableText(of: filledHTML) else { return nil }
+            let pieces = htmlParts.compactMap { part -> String? in
+                guard let data = bytes(of: part) else { return nil }
+                var filled = part
+                filled.data = data
+                return Self.readableText(of: filled)
+            }
+            guard pieces.count == htmlParts.count else { return nil }
+            let html = pieces.joined(separator: "\n")
 
             let referenced = Self.referencedCIDs(in: html)
             let images: [InlineImagePart] = imageParts.compactMap { part in
