@@ -186,6 +186,15 @@ struct InboxView: View {
             } message: { refusal in
                 Text(refusal.reason)
             }
+            .alert(
+                "Unsent Reply",
+                isPresented: Binding(get: { scope.notice != nil }, set: { if !$0 { scope.clearNotice() } }),
+                presenting: scope.notice
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { notice in
+                Text(notice)
+            }
     }
 
     var body: some View {

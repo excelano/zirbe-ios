@@ -72,6 +72,10 @@ public final class InboxModel {
     /// the view clears it once shown. A refusal is not held for retry.
     public var sendRefusal: String?
 
+    /// What became of a reply still waiting to send when its conversation went to
+    /// Trash or Junk, for the list to show; the view clears it once shown.
+    public var notice: String?
+
     /// Whether a gated operation — a sync or a mutation — currently holds the
     /// gate, and the operations queued behind it. Both are `@MainActor`-isolated
     /// along with the rest of this class, so they need no further synchronization.
@@ -314,7 +318,7 @@ public final class InboxModel {
     private func retryHeldReplies(login: MailLogin) async {
         var delivered = false
         for draft in pendingReplies.values.sorted(by: { $0.date < $1.date })
-        where transmitting.insert(draft.messageID).inserted {
+        where pendingReplies[draft.messageID] != nil && transmitting.insert(draft.messageID).inserted {
             defer { transmitting.remove(draft.messageID) }
             do {
                 try await sync.transmit(draft, login: login)
@@ -336,6 +340,46 @@ public final class InboxModel {
             delivered = true
         }
         if delivered { try? await reloadList() }
+    }
+
+    /// Take the waiting replies of conversations going to Trash or Junk off the
+    /// queue, so no sync sends them. One on its way to the server right now is
+    /// waited for: if it goes through it is no longer ours to cancel.
+    private func claimWaitingReplies(in threadIDs: [String]) async -> [OutgoingDraft] {
+        guard !pendingReplies.isEmpty else { return [] }
+        var claimed: [OutgoingDraft] = []
+        for id in threadIDs {
+            let messages = (try? await store.thread(id: id, accountID: account.id))?.messages ?? []
+            for draft in messages.compactMap({ $0.messageID.flatMap { pendingReplies[$0] } }) {
+                while transmitting.contains(draft.messageID) {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                // A reply that went through has no failure left; one the server
+                // refused outright does, and its text is still worth keeping.
+                if pendingReplies.removeValue(forKey: draft.messageID) != nil || sendFailures[draft.messageID] != nil {
+                    claimed.append(draft)
+                } else {
+                    notice = "Your reply had already been sent."
+                }
+            }
+        }
+        return claimed
+    }
+
+    /// Save claimed replies to Drafts before their conversations move. If the
+    /// server doesn't take one, it waits to send again and nothing moves.
+    private func keepInDrafts(_ claimed: [OutgoingDraft], login: MailLogin) async throws {
+        for (index, draft) in claimed.enumerated() {
+            do {
+                try await sync.keepInDrafts(draft, login: login)
+            } catch {
+                for waiting in claimed[index...] { pendingReplies[waiting.messageID] = waiting }
+                notice = "The conversation stays: its unsent reply couldn't be saved to Drafts."
+                throw error
+            }
+            sendFailures[draft.messageID] = nil
+            notice = "Your unsent reply was not sent and is kept in Drafts."
+        }
     }
 
     /// Load the cached folder list immediately (no network), for opening the
@@ -786,9 +830,13 @@ public final class InboxModel {
     /// already hold the gate, so leaving the rows up reads as a dead tap. The
     /// reload at the end is still the truth: anything the server refused comes
     /// straight back.
+    ///
+    /// `cancelingRepliesWith` is given by the actions that throw a conversation
+    /// away: a reply in it still waiting to send goes to Drafts instead.
     private func bulkMutate(
         _ threadIDs: [String],
         removingRows: Bool = false,
+        cancelingRepliesWith login: MailLogin? = nil,
         _ mutate: @escaping ([String]) async throws -> Void
     ) async {
         let removed: Set<String> = removingRows ? Set(threadIDs) : []
@@ -796,12 +844,16 @@ public final class InboxModel {
             pendingRemovals.formUnion(removed)
             summaries.removeAll { removed.contains($0.id) }
         }
+        let claimed = login == nil ? [] : await claimWaitingReplies(in: threadIDs)
         // Gated, so a live-refresh or pull sync can't land mid-mutation and write
         // its pre-delete snapshot back over it.
         await attempt {
             try await self.exclusively {
                 var caught: Error?
-                do { try await mutate(threadIDs) } catch { caught = error }
+                do {
+                    if let login { try await self.keepInDrafts(claimed, login: login) }
+                    try await mutate(threadIDs)
+                } catch { caught = error }
                 self.pendingRemovals.subtract(removed)
                 try await self.reloadList()
                 if let caught { throw caught }
@@ -1008,7 +1060,7 @@ public final class InboxModel {
             errorMessage = "Connect an account first."
             return
         }
-        await bulkMutate(threadIDs, removingRows: !isViewing(.trash)) { ids in
+        await bulkMutate(threadIDs, removingRows: !isViewing(.trash), cancelingRepliesWith: login) { ids in
             try await self.sync.trash(threadIDs: ids, login: login)
         }
     }
@@ -1045,7 +1097,7 @@ public final class InboxModel {
             errorMessage = "Connect an account first."
             return
         }
-        await bulkMutate(threadIDs, removingRows: !isViewing(.junk)) { ids in
+        await bulkMutate(threadIDs, removingRows: !isViewing(.junk), cancelingRepliesWith: login) { ids in
             try await self.sync.junk(threadIDs: ids, login: login)
         }
     }

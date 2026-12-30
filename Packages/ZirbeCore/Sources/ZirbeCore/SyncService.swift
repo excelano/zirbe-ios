@@ -515,6 +515,16 @@ public actor SyncService {
         return newUID
     }
 
+    /// Save a reply that never went out to the server's Drafts folder, then drop it
+    /// from the outbox and its bubble from the conversation. The next Drafts sync
+    /// brings the draft in; filed here it would move with the conversation.
+    func keepInDrafts(_ draft: OutgoingDraft, login: MailLogin) async throws {
+        try await engine.connect(username: account.username, login: login)
+        _ = try await engine.saveToDrafts(draft.outgoingMessage)
+        try await store.releaseFromRetry(messageID: draft.messageID, accountID: account.id)
+        try await store.deleteMessages(ids: [draft.localMessage.id], accountID: account.id)
+    }
+
     /// Delete a draft: expunge its server copy from Drafts and drop the local copy,
     /// then rethread so it leaves the Drafts list. Called when a draft is sent (its
     /// content now lives as a real message) or explicitly discarded.

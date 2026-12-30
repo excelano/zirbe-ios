@@ -30,6 +30,12 @@ public enum InboxScope {
     public var hasSynced: Bool { models.allSatisfy(\.hasSynced) }
     public var errorMessage: String? { models.lazy.compactMap(\.errorMessage).first }
 
+    public var notice: String? { models.lazy.compactMap(\.notice).first }
+
+    public func clearNotice() {
+        models.first { $0.notice != nil }?.notice = nil
+    }
+
     public func model(for summary: ThreadSummary) -> InboxModel? {
         models.first { $0.account.id == summary.accountID }
     }

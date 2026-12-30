@@ -666,6 +666,109 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(inbox.count, 1)
     }
 
+    /// The conversation from `signInWithPlan` with a reply that has not gone out.
+    private func signInWithWaitingReply() async throws -> (id: String, reply: String) {
+        let thread = try await signInWithPlan()
+        await sender.fail()
+        let failed = await model.sendReply(to: thread, body: "See you there")
+        let reply = try XCTUnwrap(failed?.messages.last { $0.didFailToSend }?.messageID)
+        return (thread.id, reply)
+    }
+
+    func testTrashAndJunkKeepAWaitingReplyInDraftsAndNeverSendIt() async throws {
+        for junk in [false, true] {
+            try await setUp()
+            let waiting = try await signInWithWaitingReply()
+
+            if junk {
+                await model.junk(threadIDs: [waiting.id])
+            } else {
+                await model.trash(threadIDs: [waiting.id])
+            }
+            await sender.succeed()
+            await model.refresh()
+
+            let sent = await sender.sent
+            XCTAssertTrue(sent.isEmpty, "a reply in a conversation the user threw away still went out")
+            let drafts = await server.messages(in: "Drafts").map(\.messageID)
+            XCTAssertEqual(drafts, [waiting.reply])
+            let held = try await store.heldForRetry(accountID: account.id)
+            XCTAssertTrue(held.isEmpty, "a relaunch would send it")
+            let moved = await server.messages(in: junk ? "Junk" : "Trash").map(\.subject)
+            XCTAssertEqual(moved, ["Plan"], "the draft stays out of the folder the conversation went to")
+            XCTAssertTrue(model.summaries.isEmpty)
+            XCTAssertEqual(model.notice, "Your unsent reply was not sent and is kept in Drafts.")
+        }
+    }
+
+    func testArchiveLetsAWaitingReplyGo() async throws {
+        let waiting = try await signInWithWaitingReply()
+
+        await model.archive(threadIDs: [waiting.id])
+        await sender.succeed()
+        await model.refresh()
+
+        let sent = await sender.sent.map(\.messageID)
+        XCTAssertEqual(sent, [waiting.reply])
+        XCTAssertNil(model.notice)
+    }
+
+    func testATrashThatCannotKeepTheReplyMovesNothingAndTheReplyStillWaits() async throws {
+        let waiting = try await signInWithWaitingReply()
+        await server.fail(.saveToDrafts)
+
+        await model.trash(threadIDs: [waiting.id])
+
+        XCTAssertEqual(model.summaries.map(\.subject), ["Plan"])
+        XCTAssertTrue(model.canRetry(messageID: waiting.reply))
+        let held = try await store.heldForRetry(accountID: account.id).map(\.messageID)
+        XCTAssertEqual(held, [waiting.reply])
+        let trashed = await server.messages(in: "Trash")
+        XCTAssertTrue(trashed.isEmpty)
+        XCTAssertEqual(model.notice, "The conversation stays: its unsent reply couldn't be saved to Drafts.")
+    }
+
+    func testTrashingWhileTheReplyIsGoingOutSaysItWasSent() async throws {
+        let waiting = try await signInWithWaitingReply()
+        await sender.succeed()
+        await sender.holdNext()
+        let retry = Task { await model.retrySend(messageID: waiting.reply, in: waiting.id) }
+        while await !sender.isHolding { await Task.yield() }
+
+        let trash = Task { await model.trash(threadIDs: [waiting.id]) }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertTrue(model.summaries.isEmpty, "the row leaves on the tap")
+        await sender.release()
+        _ = await retry.value
+        await trash.value
+
+        XCTAssertEqual(model.notice, "Your reply had already been sent.")
+        let drafts = await server.messages(in: "Drafts")
+        XCTAssertTrue(drafts.isEmpty)
+        let sent = await sender.sent.map(\.messageID)
+        XCTAssertEqual(sent, [waiting.reply])
+    }
+
+    func testTrashingWhileTheReplyFailsAgainKeepsItInDrafts() async throws {
+        let waiting = try await signInWithWaitingReply()
+        await sender.holdNext()
+        let retry = Task { await model.retrySend(messageID: waiting.reply, in: waiting.id) }
+        while await !sender.isHolding { await Task.yield() }
+
+        let trash = Task { await model.trash(threadIDs: [waiting.id]) }
+        for _ in 0..<5 { await Task.yield() }
+        await sender.release()
+        _ = await retry.value
+        await trash.value
+        await sender.succeed()
+        await model.refresh()
+
+        let sent = await sender.sent
+        XCTAssertTrue(sent.isEmpty)
+        let drafts = await server.messages(in: "Drafts").map(\.messageID)
+        XCTAssertEqual(drafts, [waiting.reply])
+    }
+
     func testArchiveJunkAndMoveEachLeaveTheInbox() async throws {
         for (i, subject) in ["A", "J", "M"].enumerated() {
             await server.add(incoming(subject, id: "<\(subject)@x>", minutes: i))
