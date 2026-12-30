@@ -7,8 +7,7 @@ version = "1.20.1"
 [locales."en-us"]
 whats-new = """
 Zirbe now runs on the Mac, with your folders in a sidebar beside your \
-conversations. It needs macOS 26. On iPad, an empty conversation \
-pane says to select a conversation.
+conversations. It needs macOS 26.
 
 Web View shows all of a formatted message sent from Apple Mail, not only \
 the text before its first picture.
@@ -23,8 +22,7 @@ to your mail server sent, now carries a warning, even when that domain is \
 on your Known senders. Zirbe turns this on for an account once it has seen \
 your own mail arrive signed in, so it stays off on servers that don't \
 record sign-ins. Text an email hides between its words, such as zero-size \
-or invisible lettering, no longer hides junk from the junk filter. Links to \
-Oracle Cloud storage are marked as a site where anyone can publish.
+or invisible lettering, no longer hides junk from the junk filter.
 
 The filter menu has Text Messages: conversations people wrote, without \
 newsletters or designed mail.
