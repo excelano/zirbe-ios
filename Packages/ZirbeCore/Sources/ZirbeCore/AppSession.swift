@@ -12,6 +12,7 @@ import Foundation
 import Logging
 import Observation
 import ZirbeMail
+import ZirbeTrust
 
 @MainActor
 @Observable
@@ -24,6 +25,7 @@ public final class AppSession {
     /// True until the first restore attempt finishes, so the UI can hold a
     /// launch view instead of flashing onboarding before a silent auto-connect.
     public private(set) var isRestoring = true
+    public private(set) var isSettingUp: Bool
     public let trust: TrustCenter
     public var trustLists: TrustListsStore { trust.lists }
 
@@ -35,6 +37,7 @@ public final class AppSession {
     private let defaults: UserDefaults
 
     private static let currentAccountKey = "session.currentAccountID"
+    private static let setupDoneKey = "session.setupDone"
     private static let threaderRulesKey = "session.threaderRules"
     private static let log = Logger(label: "zirbe.session")
 
@@ -60,6 +63,7 @@ public final class AppSession {
         self.openStore = openStore
         self.makeModel = makeModel
         self.defaults = defaults
+        isSettingUp = !defaults.bool(forKey: Self.setupDoneKey)
         trust = TrustCenter(lists: TrustListsStore(defaults: defaults), book: NoAddressBook())
         trust.onRegrouped = { [weak self] in
             for model in self?.models ?? [] {
@@ -229,6 +233,43 @@ public final class AppSession {
         credential.login(accountID: accountID, store: credentials, client: oauth)
     }
 
+    public func runSetupAgain() {
+        isSettingUp = true
+    }
+
+    public func setupReview() async -> SetupReview {
+        while models.contains(where: \.isSyncing) {
+            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return SetupReview() }
+        }
+        return await trust.setupReview()
+    }
+
+    public func finishSetup(_ choices: SetupReview.Choices = .init()) async {
+        isSettingUp = false
+        let byAccount = Dictionary(grouping: choices.junk, by: \.account)
+        for model in models {
+            if let junked = byAccount[model.account.emailAddress] {
+                await model.junk(threadIDs: junked.map(\.conversation))
+            }
+        }
+        var lists = trustLists.lists
+        choices.apply(to: &lists)
+        if lists != trustLists.lists {
+            trustLists.lists = lists
+        }
+        #if DEBUG
+        if !DemoMode.isActive { defaults.set(true, forKey: Self.setupDoneKey) }
+        #else
+        defaults.set(true, forKey: Self.setupDoneKey)
+        #endif
+        for model in models {
+            let blocked = Set((byAccount[model.account.emailAddress] ?? []).compactMap(\.block))
+            if !blocked.isEmpty {
+                await model.block(addresses: blocked.sorted())
+            }
+        }
+    }
+
     public func setAppearance(label: String?, color: AccountColor, accountID: String) async {
         guard let model = models.first(where: { $0.account.id == accountID }) else { return }
         do {
@@ -316,9 +357,11 @@ public final class AppSession {
                 model.onListReloaded = { [weak self] in self?.rejudge() }
                 model.trust = trust
             }
+            isSettingUp = DemoMode.setupStep != nil
             store = demoStore
             models = demoModels
             trust.lists = DemoData.trustListsStore()
+            if isSettingUp { trust.lists.lists = TrustLists() }
             trust.junk = DemoData.junkFilter
             currentAccountID = DemoData.account.id
             rejudge()

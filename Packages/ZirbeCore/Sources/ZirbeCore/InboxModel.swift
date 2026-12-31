@@ -1130,15 +1130,21 @@ public final class InboxModel {
     /// blocked. Server-touching (the sync moves the backlog), so a failed sync
     /// surfaces in `errorMessage` with the address still added.
     public func block(address: String) async {
+        await block(addresses: [address])
+    }
+
+    public func block(addresses: [String]) async {
         guard let login else {
             errorMessage = "Connect an account first."
             return
         }
-        let normalized = address.lowercased()
-        guard !normalized.isEmpty, !account.owns(normalized) else { return }
+        let blocked = addresses.map { $0.lowercased() }.filter { !$0.isEmpty && !account.owns($0) }
+        guard !blocked.isEmpty else { return }
         await attempt {
             try await self.exclusively {
-                try await self.store.setBlocked(true, address: normalized, accountID: self.account.id)
+                for address in blocked {
+                    try await self.store.setBlocked(true, address: address, accountID: self.account.id)
+                }
                 try await self.sync.syncInbox(login: login)
                 self.blockedSenders = try await self.store.blockedSenders(accountID: self.account.id)
                 try await self.reloadList()

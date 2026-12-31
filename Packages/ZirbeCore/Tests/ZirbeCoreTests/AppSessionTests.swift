@@ -539,4 +539,53 @@ final class AppSessionTests: XCTestCase {
         XCTAssertFalse(session.isViewingAllInboxes)
         XCTAssertEqual(session.scope?.isAllInboxes, false)
     }
+
+    func testSetupRunsOnceAndSkippingItChangesNothing() async throws {
+        let session = makeSession()
+        XCTAssertTrue(session.isSettingUp)
+        try await connectBoth(session)
+        let before = session.trustLists.lists
+
+        await session.finishSetup()
+
+        XCTAssertFalse(session.isSettingUp)
+        XCTAssertEqual(session.trustLists.lists, before)
+        XCTAssertFalse(makeSession().isSettingUp)
+        session.runSetupAgain()
+        XCTAssertTrue(session.isSettingUp)
+    }
+
+    func testSetupReviewsHeldMailAndFinishingAppliesOnlyWhatWasChosen() async throws {
+        let session = makeSession()
+        for index in 0..<5 {
+            _ = await servers[work.id]!.add(MailEnvelope(
+                subject: "News \(index)", from: "Shop <news@shop.example>", to: [work.emailAddress],
+                date: Date(timeIntervalSince1970: Double(index)), messageID: "<n\(index)@x>", flags: ["\\Seen"]
+            ))
+        }
+        for id in ["fake", "other"] {
+            _ = await servers[work.id]!.add(MailEnvelope(
+                subject: "Pay \(id)", from: "PayPal <\(id)@\(id).example>", to: [work.emailAddress],
+                date: Date(timeIntervalSince1970: 100), messageID: "<\(id)@x>"
+            ))
+        }
+        try await session.connect(account: work, password: "work-pw")
+
+        var review = await session.setupReview()
+        XCTAssertEqual(review.organizations.map(\.domain), ["shop.example"])
+        XCTAssertEqual(review.organizations.map(\.isOn), [true])
+        XCTAssertEqual(review.spam.map(\.title).sorted(), ["Pay fake", "Pay other"])
+        XCTAssertTrue(session.trustLists.lists.knownSenders.isEmpty)
+
+        let fake = try XCTUnwrap(review.spam.firstIndex { $0.title == "Pay fake" })
+        review.spam[fake].isOn = true
+        await session.finishSetup(review.choices)
+
+        XCTAssertEqual(session.trustLists.lists.knownSenders.map(\.entry), ["shop.example"])
+        XCTAssertEqual(session.model?.blockedSenders, ["fake@fake.example"])
+        let subjects = session.model?.summaries.map(\.subject) ?? []
+        XCTAssertFalse(subjects.contains("Pay fake"))
+        XCTAssertTrue(subjects.contains("Pay other"))
+        XCTAssertNil(session.model?.errorMessage)
+    }
 }

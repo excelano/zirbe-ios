@@ -40,6 +40,10 @@ does. A name that hides its type, such as `invoice.pdf.exe`, is judged by what
 the file is. The rules are in zirbe-desktop's
 [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md).
 
+## Setup
+
+After the first sign-in, a short setup shows how Zirbe presents senders and links, then offers to review the mail on the device and suggest people you know, organizations that write often, and likely spam. Nothing is sent anywhere, and nothing changes until you finish. Settings runs it again. The rules are in zirbe-desktop's [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md#guided-setup).
+
 ## Junk
 
 A filter on the device, trained on the junk folders and inboxes of your accounts and on what you mark Junk or Not Junk, marks a stranger's conversation Likely junk and keeps it quiet: no notification and no badge count. The rules are in zirbe-desktop's [TRUST.md](https://github.com/excelano/zirbe-desktop/blob/main/TRUST.md#junk).

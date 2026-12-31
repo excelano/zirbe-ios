@@ -30,6 +30,8 @@ struct RootView: View {
         Group {
             if session.isRestoring {
                 launch
+            } else if session.isSettingUp, session.scope != nil {
+                SetupView(session: session)
             } else if let scope = session.scope {
                 navigation(scope: scope)
                 .id(scopeID)

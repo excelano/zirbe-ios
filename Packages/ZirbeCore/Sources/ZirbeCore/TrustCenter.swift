@@ -279,6 +279,18 @@ public final class TrustCenter {
         judgment.warnings(forEntry: entry)
     }
 
+    public func setupReview() async -> SetupReview {
+        while running != nil || !accounts.allSatisfy({ judgedAccounts.contains($0.id) }) {
+            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return SetupReview() }
+        }
+        return SetupReview(
+            accounts.flatMap { facts[$0.id]?.conversations ?? [] },
+            judgment: judgment,
+            trust: trust,
+            accounts: accounts.map(\.trustAccount)
+        )
+    }
+
     var isSettled: Bool {
         running == nil
     }

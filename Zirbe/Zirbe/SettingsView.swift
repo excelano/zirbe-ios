@@ -65,6 +65,10 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink("People and Sites", value: SettingsPage.peopleAndSites)
+                    Button("Run Setup Again") {
+                        dismiss()
+                        session.runSetupAgain()
+                    }
                 }
 
                 Section {

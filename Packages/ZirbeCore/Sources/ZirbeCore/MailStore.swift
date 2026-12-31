@@ -220,7 +220,8 @@ private enum TrustRead {
             json_extract(mailingList, '$.id'), json_extract(mailingList, '$.name'), json_extract(mailingList, '$.post'),
             unsubscribe IS NOT NULL AND unsubscribe != '[]', mailboxName, sentUID IS NOT NULL, threadID,
             invite IS NOT NULL AND json_valid(invite), listMail,
-            arrived, receipt
+            arrived, receipt,
+            EXISTS (SELECT 1 FROM json_each(\(array("flags"))) WHERE json_extract(value, '$.seen') IS NOT NULL)
         FROM message WHERE accountID = ?
         """
 
@@ -2010,7 +2011,8 @@ public final class MailStore: @unchecked Sendable {
                         unixSeconds: Int(dated?.timeIntervalSince1970 ?? arrived ?? 0),
                         subject: (row[4] as String?)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     ),
-                    receipt: (row[19] as String?).flatMap(Receipt.init(rawValue:))
+                    receipt: (row[19] as String?).flatMap(Receipt.init(rawValue:)),
+                    seen: (row[20] as Bool?) ?? false
                 ))
                 let held = Message.heldOrder(mailboxName: mailboxName, uid: row[2], id: id, sentMailbox: sent)
                 orders.append((date, held.0, held.1, held.2, held.3))

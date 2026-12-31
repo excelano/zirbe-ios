@@ -122,6 +122,15 @@ public enum DemoMode {
         #endif
     }
 
+    public static var setupStep: Int? {
+        #if DEBUG
+        let prefix = "--demo-setup="
+        return ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.flatMap { Int($0.dropFirst(prefix.count)) }
+        #else
+        return nil
+        #endif
+    }
+
     public static var opensMarkedLinks: Bool {
         #if DEBUG
         return ProcessInfo.processInfo.arguments.contains("--demo-link-marks")
