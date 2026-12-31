@@ -42,7 +42,7 @@ top=$((top + 150))
 # The runner keeps UTC, and the demo mail is dated from now, so the app runs in
 # the zone where it is mid-afternoon.
 ahead=$((15 - 10#$(date -u +%H)))
-[ "$ahead" -lt -12 ] && ahead=$((ahead + 24))
+[ "$ahead" -gt 14 ] && ahead=$((ahead - 24))
 zone=$(printf 'Etc/GMT%+d' $((-ahead)))
 
 shot() {
