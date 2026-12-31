@@ -20,22 +20,23 @@ public enum QuotedText {
         public var visible: String
         /// The quoted history, or nil when there is none to fold.
         public var quoted: String?
+        /// The signature under the new words, or nil when there is none.
+        public var signature: String?
 
-        public init(visible: String, quoted: String?) {
+        public init(visible: String, quoted: String?, signature: String? = nil) {
             self.visible = visible
             self.quoted = quoted
+            self.signature = signature
         }
     }
 
-    /// Split `body` at the first quoted-history boundary via Klartext, and drop a
-    /// trailing signature from the visible text so the bubble shows just the new
-    /// words. Klartext separates the signature on conservative markers only (the
-    /// RFC 3676 `-- ` delimiter, mobile/auto footers), so a mid-message "Thanks,"
-    /// is never mistaken for one. The signature is only hidden from this glance,
-    /// not lost: the raw body and the HTML Web View still carry it in full.
+    /// Split `body` into the new words, the signature under them and the quoted
+    /// history, all by Klartext. It separates a signature on conservative markers
+    /// only (the RFC 3676 `-- ` delimiter, mobile/auto footers), so a mid-message
+    /// "Thanks," is never mistaken for one.
     public static func fold(_ body: String) -> Folded {
         let parsed = Klartext.parse(plainText: body)
-        return Folded(visible: parsed.visible, quoted: parsed.quoted)
+        return Folded(visible: parsed.visible, quoted: parsed.quoted, signature: parsed.signature)
     }
 
     /// A one-line glance of a body for the inbox row. Klartext's preview strips

@@ -450,7 +450,7 @@ public enum DemoData {
         ]
 
         all.append(msg("book-1", from: leo, to: [me, priya, daniel], subject: "Book club: the next pick",
-            body: "Votes are in — we're reading Piranesi next. Meeting at my place on the 25th, I'll sort out snacks.",
+            body: "Votes are in — we're reading Piranesi next. Meeting at my place on the 25th, I'll sort out snacks.\n\n-- \nLeo\nRiverside Book Club\nEvery last Tuesday",
             minutesAgo: 2 * 24 * 60, uid: 108))
 
         all += [

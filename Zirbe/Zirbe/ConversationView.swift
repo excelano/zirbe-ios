@@ -1651,6 +1651,7 @@ private struct MessageBubble: View {
     /// to zero on release.
     @State private var replyDragOffset: CGFloat = 0
     @State private var quoteExpanded = false
+    @State private var signatureExpanded = false
     /// Which action is fetching, so only the tapped button shows a spinner: nil
     /// when idle, true for Show Images, false for Web View.
     @State private var loadingWithImages: Bool?
@@ -1812,12 +1813,16 @@ private struct MessageBubble: View {
                     Text("Loading…")
                         .foregroundStyle(.secondary)
                 } else if let folded {
-                    Text(folded.visible.isEmpty ? "(quoted message)" : folded.visible)
+                    Text(folded.visible.isEmpty ? folded.signature ?? "(quoted message)" : folded.visible)
                         .foregroundStyle(folded.visible.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(isOwn ? .white : .primary))
                 } else {
                     Text("(no text content)")
                         .foregroundStyle(isOwn ? .white : .primary)
                 }
+            }
+            if showsBody, hasVisibleBody, let signature = folded?.signature {
+                foldControl("Signature", isExpanded: $signatureExpanded)
+                if signatureExpanded { subdued(signature, font: .footnote) }
             }
             if !message.attachments.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -1860,23 +1865,8 @@ private struct MessageBubble: View {
                 .padding(.top, 2)
             }
             if showsBody, let quoted = folded?.quoted {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { quoteExpanded.toggle() }
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: quoteExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 8, weight: .semibold))
-                        Text(quoteExpanded ? "Hide quoted text" : "Show quoted text")
-                            .font(.system(size: 11))
-                    }
-                    .foregroundStyle(isOwn ? AnyShapeStyle(Color.white.opacity(0.6)) : AnyShapeStyle(.tertiary))
-                }
-                .buttonStyle(.plain)
-                if quoteExpanded {
-                    Text(quoted)
-                        .font(.callout)
-                        .foregroundStyle(isOwn ? Color.white.opacity(0.85) : .secondary)
-                }
+                foldControl(quoteExpanded ? "Hide quoted text" : "Show quoted text", isExpanded: $quoteExpanded)
+                if quoteExpanded { subdued(quoted, font: .callout) }
             }
         }
         .padding(.horizontal, 12)
@@ -2023,6 +2013,27 @@ private struct MessageBubble: View {
             loadingWithImages = nil
             if let body { onShowWeb(body, showImages) }
         }
+    }
+
+    private func foldControl(_ title: LocalizedStringKey, isExpanded: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) { isExpanded.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: isExpanded.wrappedValue ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11))
+            }
+            .foregroundStyle(isOwn ? AnyShapeStyle(Color.white.opacity(0.6)) : AnyShapeStyle(.tertiary))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func subdued(_ text: String, font: Font) -> some View {
+        Text(text)
+            .font(font)
+            .foregroundStyle(isOwn ? Color.white.opacity(0.85) : .secondary)
     }
 
     /// Whether there's real text to show above the attachments: not a blank body,

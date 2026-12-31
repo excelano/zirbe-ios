@@ -51,19 +51,26 @@ final class QuotedTextTests: XCTestCase {
         XCTAssertEqual(folded.quoted, "-----Original Message-----\nFrom: Pat")
     }
 
-    func testFoldDropsTrailingSignature() {
-        // A `-- ` delimited signature is split off the bubble's visible text; the
-        // delimiter and the lines under it do not show. No quote here.
+    func testFoldSplitsOffTheSignature() {
         let body = "Sounds good, shipping it.\n\n--\nDavid Anderson\nConsultant"
         let folded = QuotedText.fold(body)
         XCTAssertEqual(folded.visible, "Sounds good, shipping it.")
+        XCTAssertEqual(folded.signature, "David Anderson\nConsultant")
         XCTAssertNil(folded.quoted)
     }
 
-    func testFoldDropsMobileFooterSignature() {
+    func testFoldTellsTheSignatureFromTheHistoryUnderIt() {
+        let folded = QuotedText.fold("Yes.\n\n--\nPat\n\nOn Jan 1, 1970, at 12:00 AM, Ana <ana@x.com> wrote:\n> Lunch?")
+        XCTAssertEqual(folded.visible, "Yes.")
+        XCTAssertEqual(folded.signature, "Pat")
+        XCTAssertEqual(folded.quoted, "On Jan 1, 1970, at 12:00 AM, Ana <ana@x.com> wrote:\n> Lunch?")
+    }
+
+    func testFoldSplitsOffAMobileFooter() {
         let body = "On my way.\n\nSent from my iPhone"
         let folded = QuotedText.fold(body)
         XCTAssertEqual(folded.visible, "On my way.")
+        XCTAssertEqual(folded.signature, "Sent from my iPhone")
         XCTAssertNil(folded.quoted)
     }
 
