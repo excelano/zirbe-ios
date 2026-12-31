@@ -86,6 +86,7 @@ actor FakeMailServer: IMAPTransport {
     private var failInFolder: [Operation: Set<String>] = [:]
     private var idle: AsyncStream<Void>.Continuation?
     private var rejectsPassword = false
+    private var isBusy = false
     private var holdingMailboxState = false
     private var heldMailboxState: CheckedContinuation<Void, Never>?
     private var holdingConnect = false
@@ -120,6 +121,8 @@ actor FakeMailServer: IMAPTransport {
     func fail(_ operation: Operation, in mailbox: String) { failInFolder[operation, default: []].insert(mailbox) }
 
     func rejectPassword() { rejectsPassword = true }
+
+    func refuseConnections() { isBusy = true }
 
     /// Park the next sync at its first server call until `release()`.
     func holdNextSync() { holdingMailboxState = true }
@@ -258,6 +261,7 @@ actor FakeMailServer: IMAPTransport {
         case .accessToken(let token): secret = try await token()
         }
         if rejectsPassword { throw MailEngineError.authenticationRejected }
+        if isBusy { throw MailEngineError.serverBusy }
         try check(.connect)
         session = (username, secret)
     }

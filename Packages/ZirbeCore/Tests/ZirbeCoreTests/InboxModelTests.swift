@@ -159,6 +159,16 @@ final class InboxModelTests: XCTestCase {
         XCTAssertFalse(model.isSyncing)
     }
 
+    func testABusyServerOnRefreshStaysConnected() async throws {
+        await model.resume(password: "pw")
+        await server.refuseConnections()
+
+        await model.refresh()
+
+        XCTAssertTrue(model.isConnected)
+        XCTAssertEqual(model.errorMessage, MailEngineError.serverBusy.errorDescription)
+    }
+
     func testAnUnreachableServerOnRefreshStaysConnected() async throws {
         await model.resume(password: "pw")
         await server.fail(.connect)

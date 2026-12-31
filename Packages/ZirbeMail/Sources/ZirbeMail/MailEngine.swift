@@ -25,6 +25,8 @@ public enum MailEngineError: Error {
     /// The server turned the username and password away at login, as opposed to
     /// being unreachable, so the caller can ask for the password again.
     case authenticationRejected
+    /// The server turned the login away for a reason other than the password.
+    case serverBusy
     /// The server stopped answering partway through connecting or signing in.
     case timedOut
     case mailboxNotFound
@@ -34,6 +36,7 @@ extension MailEngineError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .authenticationRejected: "The mail server didn't accept that password."
+        case .serverBusy: "The mail server isn't taking another connection right now. Try again in a moment."
         case .timedOut: "The mail server stopped answering. Try again in a moment."
         case .notConnected, .partNotFound, .decodeFailed, .mailboxNotFound: nil
         }
@@ -809,14 +812,31 @@ public actor MailEngine {
                     await server.setXOAUTH2AccessTokenProvider(email: credentials.username, accessTokenProvider: token)
                 }
             }
-        } catch IMAPError.loginFailed, IMAPError.authFailed {
-            throw MailEngineError.authenticationRejected
+        } catch IMAPError.loginFailed(let answer), IMAPError.authFailed(let answer) {
+            guard Self.isBusy(answer) else { throw MailEngineError.authenticationRejected }
+            try? await server.disconnect()
+            throw MailEngineError.serverBusy
         } catch MailEngineError.timedOut {
             try? await server.disconnect()
             throw MailEngineError.timedOut
         }
         isLoggedIn = true
         logger.debug("session ready for \(LogRedaction.address(credentials.username))")
+    }
+
+    /// Whether a server refused a login for a reason other than the password, by
+    /// the response codes of RFC 5530 and RFC 9051 or, from a server that sends
+    /// none, by its words.
+    private static func isBusy(_ answer: String) -> Bool {
+        let answer = answer.uppercased()
+        return [
+            "[LIMIT]",
+            "[UNAVAILABLE]",
+            "[INUSE]",
+            "[SERVERBUG]",
+            "MAXIMUM NUMBER OF CONNECTIONS",
+            "TOO MANY SIMULTANEOUS CONNECTIONS",
+        ].contains { answer.contains($0) }
     }
 
     /// Run an operation against the warm session. If the connection has died by

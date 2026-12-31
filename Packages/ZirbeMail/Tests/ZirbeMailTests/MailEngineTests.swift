@@ -22,6 +22,47 @@ final class MailEngineTests: XCTestCase {
         )
     }
 
+    private func refusal(_ answer: any Error, login: MailLogin = .password("secret")) async -> (error: MailEngineError?, connected: Bool) {
+        let fake = FakeIMAP()
+        await fake.fail("login", with: answer)
+        do {
+            try await MailEngine(server: fake).connect(username: "me@example.org", login: login)
+            return (nil, await fake.isConnected)
+        } catch {
+            return (error as? MailEngineError, await fake.isConnected)
+        }
+    }
+
+    func testALoginRefusedByABusyServerIsNotAWrongPassword() async {
+        for answer in [
+            "no([LIMIT] Maximum number of connections from user+IP exceeded (mail_max_userip_connections=20))",
+            "no([ALERT] Too many simultaneous connections. (Failure))",
+            "no([unavailable] Temporary authentication failure.)",
+            "no([INUSE] Mailbox in use)",
+            "no([SERVERBUG] Internal error)",
+        ] {
+            let refused = await refusal(IMAPError.loginFailed(answer))
+            XCTAssertEqual(refused.error, .serverBusy, answer)
+            XCTAssertFalse(refused.connected, "a connection left open counts against the server's limit")
+        }
+    }
+
+    func testATokenRefusedByABusyServerIsNotAWrongPassword() async {
+        let refused = await refusal(IMAPError.authFailed("no([UNAVAILABLE] Try later)"), login: .accessToken { "token" })
+        XCTAssertEqual(refused.error, .serverBusy)
+    }
+
+    func testAnyOtherRefusedLoginIsAWrongPassword() async {
+        for answer in [
+            "no([AUTHENTICATIONFAILED] Authentication failed.)",
+            "no([ALERT] Invalid credentials (Failure))",
+            "no(LOGIN failed.)",
+        ] {
+            let refused = await refusal(IMAPError.loginFailed(answer))
+            XCTAssertEqual(refused.error, .authenticationRejected, answer)
+        }
+    }
+
     func testAMoveWithoutMOVECopiesOnceWhenTheDeleteDropsTheConnection() async throws {
         let fake = FakeIMAP()
         await fake.add("Trash", as: .trash)

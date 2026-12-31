@@ -128,6 +128,15 @@ final class BackgroundRefreshTests: XCTestCase {
         XCTAssertEqual(credentials.stored[home.id], .password("pw"))
     }
 
+    func testAPasswordIsKeptWhenTheServerIsBusy() async throws {
+        await servers[work.id]!.refuseConnections()
+        let credentials = FakeCredentials([work.id: "pw", home.id: "pw"])
+
+        _ = await poll(credentials)
+
+        XCTAssertEqual(credentials.stored[work.id], .password("pw"))
+    }
+
     func testAnAccountWithNoPasswordIsSkipped() async throws {
         await deliver("Standup", id: "<w@x>", to: work)
         await deliver("Dinner", id: "<h@x>", to: home)
