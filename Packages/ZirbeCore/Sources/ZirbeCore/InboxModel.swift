@@ -1060,8 +1060,9 @@ public final class InboxModel {
             errorMessage = "Connect an account first."
             return
         }
+        let fromSent = isViewing(.sent)
         await bulkMutate(threadIDs, removingRows: !isViewing(.trash), cancelingRepliesWith: login) { ids in
-            try await self.sync.trash(threadIDs: ids, login: login)
+            try await self.sync.trash(threadIDs: ids, fromSent: fromSent, login: login)
         }
     }
 
@@ -1079,8 +1080,9 @@ public final class InboxModel {
             errorMessage = "Connect an account first."
             return
         }
+        let fromSent = isViewing(.sent)
         await bulkMutate(threadIDs, removingRows: !isViewing(.archive)) { ids in
-            try await self.sync.archive(threadIDs: ids, login: login)
+            try await self.sync.archive(threadIDs: ids, fromSent: fromSent, login: login)
         }
     }
 
@@ -1097,8 +1099,9 @@ public final class InboxModel {
             errorMessage = "Connect an account first."
             return
         }
+        let fromSent = isViewing(.sent)
         await bulkMutate(threadIDs, removingRows: !isViewing(.junk), cancelingRepliesWith: login) { ids in
-            try await self.sync.junk(threadIDs: ids, login: login)
+            try await self.sync.junk(threadIDs: ids, fromSent: fromSent, login: login)
         }
     }
 
@@ -1169,8 +1172,9 @@ public final class InboxModel {
             errorMessage = "Connect an account first."
             return
         }
+        let fromSent = isViewing(.sent)
         await bulkMutate(threadIDs, removingRows: destination != currentMailbox.name) { ids in
-            try await self.sync.move(threadIDs: ids, to: destination, login: login)
+            try await self.sync.move(threadIDs: ids, to: destination, fromSent: fromSent, login: login)
         }
     }
 

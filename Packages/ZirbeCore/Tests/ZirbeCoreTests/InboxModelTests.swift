@@ -788,6 +788,72 @@ final class InboxModelTests: XCTestCase {
         XCTAssertEqual(projects, ["M"])
     }
 
+    /// The conversation from `signInWithPlan` with a reply filed in Sent.
+    private func signInWithAnsweredPlan() async throws -> String {
+        let thread = try await signInWithPlan()
+        _ = await model.sendReply(to: thread, body: "See you there")
+        await model.refresh()
+        let sent = await server.messages(in: "Sent")
+        XCTAssertEqual(sent.count, 1)
+        return thread.id
+    }
+
+    func testTheUsersRepliesStayInSentWhenTheirConversationLeavesTheInbox() async throws {
+        let changes: [(folder: String, make: (InboxModel, String) async -> Void)] = [
+            ("Archive", { await $0.archive(threadIDs: [$1]) }),
+            ("Trash", { await $0.trash(threadIDs: [$1]) }),
+            ("Junk", { await $0.junk(threadIDs: [$1]) }),
+            ("Projects", { await $0.move(threadIDs: [$1], to: "Projects") }),
+        ]
+        for change in changes {
+            try await setUp()
+            let id = try await signInWithAnsweredPlan()
+
+            await change.make(model, id)
+
+            XCTAssertNil(model.errorMessage)
+            XCTAssertTrue(model.summaries.isEmpty, change.folder)
+            let moved = await server.messages(in: change.folder).map(\.subject)
+            XCTAssertEqual(moved, ["Plan"], change.folder)
+            let sent = await server.messages(in: "Sent")
+            XCTAssertEqual(sent.count, 1, change.folder)
+            let listed = try await store.threadSummaries(accountID: account.id, mailboxName: "Sent")
+            XCTAssertEqual(listed.count, 1, "the reply is still listed in Sent after \(change.folder)")
+
+            await model.selectMailbox(Mailbox(accountID: account.id, name: change.folder))
+            let filed = try await openFirstConversation()
+            XCTAssertEqual(filed.messages.count, 2, "\(change.folder) shows the whole conversation")
+        }
+    }
+
+    func testTrashingFromSentTakesTheReplyToo() async throws {
+        let id = try await signInWithAnsweredPlan()
+        await model.selectMailbox(Mailbox(accountID: account.id, name: "Sent", role: .sent))
+
+        await model.trash(threadIDs: [id])
+
+        XCTAssertTrue(model.summaries.isEmpty)
+        let sent = await server.messages(in: "Sent")
+        XCTAssertTrue(sent.isEmpty)
+        let trashed = await server.messages(in: "Trash")
+        XCTAssertEqual(trashed.count, 2)
+    }
+
+    func testTrashingAnUnansweredMessageAndAnAnsweredConversationTogetherTakesTheUnansweredOneFromSent() async throws {
+        let id = try await signInWithAnsweredPlan()
+        _ = await model.sendNew(to: [pat], subject: "Hello", body: "Anyone there?")
+        await model.refresh()
+        let inSent = try await store.threadSummaries(accountID: account.id, mailboxName: "Sent")
+        let unanswered = try XCTUnwrap(inSent.first { $0.subject == "Hello" }?.id)
+
+        await model.trash(threadIDs: [id, unanswered])
+
+        let trashed = await server.messages(in: "Trash").map(\.subject)
+        XCTAssertEqual(Set(trashed), ["Plan", "Hello"])
+        let sent = await server.messages(in: "Sent")
+        XCTAssertEqual(sent.count, 1)
+    }
+
     func testNotJunkInTheInboxKeepsTheRowAndTrainsGood() async throws {
         let junk = JunkFilterStore()
         let sync = SyncService(account: account, store: store, engine: server, sender: sender, junkFilter: junk)

@@ -633,8 +633,8 @@ public actor SyncService {
     /// Trash conversations: their server-backed messages go to the server's
     /// Trash, then the local copies are dropped. See `relocate` for the batching
     /// and the partial-failure rule.
-    public func trash(threadIDs: [String], login: MailLogin) async throws {
-        try await relocate(threadIDs: threadIDs, login: login) { mailbox, uids in
+    public func trash(threadIDs: [String], fromSent: Bool = false, login: MailLogin) async throws {
+        try await relocate(threadIDs: threadIDs, fromSent: fromSent, login: login) { mailbox, uids in
             try await self.engine.trash(in: mailbox, uids: uids)
         }
     }
@@ -642,27 +642,27 @@ public actor SyncService {
     /// Move conversations' server-backed messages to `destination`. The
     /// destination folder shows them on its next sync (a moved message gets a new
     /// UID there, so it is re-fetched rather than carried over with a stale one).
-    public func move(threadIDs: [String], to destination: String, login: MailLogin) async throws {
-        try await relocate(threadIDs: threadIDs, login: login) { mailbox, uids in
+    public func move(threadIDs: [String], to destination: String, fromSent: Bool = false, login: MailLogin) async throws {
+        try await relocate(threadIDs: threadIDs, fromSent: fromSent, login: login) { mailbox, uids in
             try await self.engine.move(in: mailbox, uids: uids, to: destination)
         }
     }
 
     /// Archive conversations: the server's Archive folder (resolved by the
     /// engine), read state preserved.
-    public func archive(threadIDs: [String], login: MailLogin) async throws {
-        try await relocate(threadIDs: threadIDs, login: login) { mailbox, uids in
+    public func archive(threadIDs: [String], fromSent: Bool = false, login: MailLogin) async throws {
+        try await relocate(threadIDs: threadIDs, fromSent: fromSent, login: login) { mailbox, uids in
             try await self.engine.archive(in: mailbox, uids: uids)
         }
     }
 
     /// Mark conversations as junk: the server's Junk folder (resolved by the
     /// engine, with a name fallback).
-    public func junk(threadIDs: [String], login: MailLogin) async throws {
+    public func junk(threadIDs: [String], fromSent: Bool = false, login: MailLogin) async throws {
         if let samples = try? await store.junkSamples(threadIDs: threadIDs, accountID: account.id) {
             await train(samples, as: .junk, login: login)
         }
-        try await relocate(threadIDs: threadIDs, login: login) { mailbox, uids in
+        try await relocate(threadIDs: threadIDs, fromSent: fromSent, login: login) { mailbox, uids in
             try await self.engine.markJunk(in: mailbox, uids: uids)
         }
     }
@@ -694,12 +694,22 @@ public actor SyncService {
     /// with no server copy (a never-delivered bubble) are simply dropped. A true
     /// rollback would need the destination UIDs, which the engine doesn't return,
     /// so a half-applied move is reported rather than reversed.
+    ///
+    /// The user's own messages stay in Sent, as they do in zirbe-desktop, unless
+    /// the conversation was picked there (`fromSent`) or has no message in any
+    /// other folder.
     private func relocate(
         threadIDs: [String],
+        fromSent: Bool,
         login: MailLogin,
         _ move: (_ mailbox: String, _ uids: [UInt32]) async throws -> Void
     ) async throws {
-        let refs = try await store.messageRefs(threadIDs: threadIDs, accountID: account.id)
+        let held = try await store.messageRefs(threadIDs: threadIDs, accountID: account.id)
+        let sent = fromSent ? nil : try await store.mailboxName(role: .sent, accountID: account.id)
+        let filedElsewhere = Set(held.filter { $0.mailbox != sent }.map(\.threadID))
+        let staysInSent = { (mailbox: String, threadID: String) in mailbox == sent && filedElsewhere.contains(threadID) }
+        let refs = held.filter { !staysInSent($0.mailbox, $0.threadID) }
+        let kept = held.filter { staysInSent($0.mailbox, $0.threadID) }.map(\.id)
         var accepted: [String] = []
         var refusal: Error?
         if !refs.isEmpty {
@@ -715,7 +725,7 @@ public actor SyncService {
             }
         }
         if refusal == nil {
-            try await store.deleteThreads(threadIDs: threadIDs, accountID: account.id)
+            try await store.deleteThreads(threadIDs: threadIDs, keeping: kept, accountID: account.id)
         } else {
             try await store.deleteMessages(ids: accepted, accountID: account.id)
         }

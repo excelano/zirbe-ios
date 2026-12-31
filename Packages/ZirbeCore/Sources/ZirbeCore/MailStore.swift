@@ -982,14 +982,14 @@ public final class MailStore: @unchecked Sendable {
     /// local id so the sync can drop exactly the rows the server acted on. A
     /// locally-composed copy with no UID is omitted; it has nothing to act on
     /// server-side.
-    public func messageRefs(threadIDs: [String], accountID: String) async throws -> [(id: String, uid: UInt32, mailbox: String)] {
+    public func messageRefs(threadIDs: [String], accountID: String) async throws -> [(id: String, uid: UInt32, mailbox: String, threadID: String)] {
         guard !threadIDs.isEmpty else { return [] }
         return try await database.read { db in
             try Row.fetchAll(db, sql: """
-                SELECT id, uid, mailboxName FROM message
+                SELECT id, uid, mailboxName, threadID FROM message
                 WHERE accountID = ? AND threadID IN (\(databaseQuestionMarks(count: threadIDs.count))) AND uid IS NOT NULL
                 """, arguments: StatementArguments([accountID] + threadIDs))
-                .map { (id: $0["id"], uid: UInt32(truncatingIfNeeded: $0["uid"] as Int64), mailbox: $0["mailboxName"]) }
+                .map { (id: $0["id"], uid: UInt32(truncatingIfNeeded: $0["uid"] as Int64), mailbox: $0["mailboxName"], threadID: $0["threadID"]) }
         }
     }
 
@@ -1105,14 +1105,18 @@ public final class MailStore: @unchecked Sendable {
         }
     }
 
-    /// Delete every message in the given threads, locally. Used when
+    /// Delete every message in the given threads, locally, except the messages in
+    /// `keeping`. Used when
     /// conversations are trashed or moved: after the server move, the local copies
     /// go too. The caller rethreads after, which drops the now-empty threads from
     /// the list.
-    public func deleteThreads(threadIDs: [String], accountID: String) async throws {
+    public func deleteThreads(threadIDs: [String], keeping: [String] = [], accountID: String) async throws {
         guard !threadIDs.isEmpty else { return }
         try await database.write { db in
-            try Self.drop(MessageRow.filter(Column("accountID") == accountID && threadIDs.contains(Column("threadID"))), accountID: accountID, in: db)
+            let rows = MessageRow.filter(
+                Column("accountID") == accountID && threadIDs.contains(Column("threadID")) && !keeping.contains(Column("id"))
+            )
+            try Self.drop(rows, accountID: accountID, in: db)
         }
     }
 
