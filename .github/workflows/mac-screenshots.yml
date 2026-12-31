@@ -1,0 +1,34 @@
+# Author: David M. Anderson
+# Built with AI assistance (Claude, Anthropic)
+#
+# Takes the Mac App Store screenshots of the branch it is started on, from the
+# demo mail of a Debug build. They come back as the artifact mac-screenshots, to
+# go in packaging/macos/screenshots/en-us, where ship-appstore reads them.
+name: mac-screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          xcodebuild -project Zirbe/Zirbe.xcodeproj -scheme Zirbe -configuration Debug \
+            -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet build
+      - name: Take the screenshots
+        run: ./packaging/macos/shots.sh --app "$RUNNER_TEMP/derived/Build/Products/Debug-maccatalyst/Zirbe.app" --outdir "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: mac-screenshots
+          path: ${{ runner.temp }}/shots

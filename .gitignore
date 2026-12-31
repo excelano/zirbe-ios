@@ -39,6 +39,7 @@ next.txt
 # The release apps' per-repo configuration and the screenshots they take
 ship.toml
 packaging/ios/screenshots/
+packaging/macos/screenshots/
 
 # The packages build-release collects for a release
 /target/
