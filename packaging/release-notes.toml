@@ -2,27 +2,24 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.20.1"
+version = "1.21.0"
 
 [locales."en-us"]
 whats-new = """
+Moving a conversation to Trash or Junk cancels a reply in it that is still \
+waiting to send and keeps that reply in Drafts. Your own replies stay in Sent \
+when you archive, move or trash a conversation or mark it as junk.
+
 Zirbe now runs on the Mac, with your folders in a sidebar beside your \
 conversations. It needs macOS 26.
 
 Web View shows all of a formatted message sent from Apple Mail, not only \
 the text before its first picture.
 
-Hardens the address Zirbe shows beside a link: a font hidden inside a \
-drawing in a message can no longer change how that address looks.
-
-A message sent only as HTML no longer shows the words it hides.
-
 Mail that claims to come from your own domain, but that no one signed in \
-to your mail server sent, now carries a warning, even when that domain is \
-on your Known senders. Zirbe turns this on for an account once it has seen \
-your own mail arrive signed in, so it stays off on servers that don't \
-record sign-ins. Text an email hides between its words, such as zero-size \
-or invisible lettering, no longer hides junk from the junk filter.
+to your mail server sent, now carries a warning, once Zirbe has seen your \
+own mail arrive signed in. Text an email hides between its words no longer \
+hides junk from the junk filter.
 
 The filter menu has Text Messages: conversations people wrote, without \
 newsletters or designed mail.
