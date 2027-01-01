@@ -112,7 +112,8 @@ written as an API spec. Transport stays here; content parsing stays there.
   new SDK or a new import, build it on the runner, which uploads nothing:
   `gh workflow run ios.yml -R excelano/build -f repo=excelano/zirbe-ios
   -f ref=<sha> -f version=<x>-test -f bundle_id=com.excelano.zirbe
-  -f project=Zirbe/Zirbe.xcodeproj -f scheme=Zirbe -f catalyst=true`.
+  -f project=Zirbe/Zirbe.xcodeproj -f scheme=Zirbe`. Add `-f catalyst=true`
+  for the Mac app in place of the iPhone one.
 - The app icons (light, dark, tinted) are drawn in `Zirbe/Icon/AppIcon.svg`,
   `AppIcon-dark.svg` and `AppIcon-tinted.svg`; change one there and render it into
   `Zirbe/Zirbe/Assets.xcassets/AppIcon.appiconset/` with
