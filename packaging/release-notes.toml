@@ -19,6 +19,4 @@ Mail that claims to come from your own domain, but that no one signed in to your
 The filter menu has Text Messages: conversations people wrote, without newsletters or designed mail.
 
 Zirbe learns junk from your own mail. Move to Junk and Not Junk teach a filter that runs on this device and keeps its words there. New mail it judges junk stays in your inbox marked Likely junk, with no notification and no count on the badge. Mail from people you know or have written to is never marked.
-
-Zirbe talks only to your own mail servers, the sites that hold the pictures you let load, and, when you sign in through your mail provider, its sign-in service. No backend, no analytics, no third-party SDKs.
 """
