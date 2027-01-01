@@ -107,6 +107,12 @@ written as an API spec. Transport stays here; content parsing stays there.
   check is `xcremote test Packages/ZirbeCore`, `xcremote test Packages/ZirbeMail`,
   `xcremote test Packages/ZirbeTrust` and `xcremote build`, run from this box
   against the Mac's simulator.
+- The Mac has Xcode 26 and releases are built with Xcode 27 on a hosted runner,
+  so code can pass here and fail there. Before releasing a change that uses a
+  new SDK or a new import, build it on the runner, which uploads nothing:
+  `gh workflow run ios.yml -R excelano/build -f repo=excelano/zirbe-ios
+  -f ref=<sha> -f version=<x>-test -f bundle_id=com.excelano.zirbe
+  -f project=Zirbe/Zirbe.xcodeproj -f scheme=Zirbe -f catalyst=true`.
 - The app icons (light, dark, tinted) are drawn in `Zirbe/Icon/AppIcon.svg`,
   `AppIcon-dark.svg` and `AppIcon-tinted.svg`; change one there and render it into
   `Zirbe/Zirbe/Assets.xcassets/AppIcon.appiconset/` with
