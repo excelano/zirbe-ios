@@ -1002,24 +1002,24 @@ public final class MailStore: @unchecked Sendable {
         account: TrustAccount
     ) async throws -> [(id: String, uid: UInt32?, mailbox: String)] {
         guard !threadIDs.isEmpty else { return [] }
-        let rows: [Row] = try await database.read { db in
+        typealias Message = (id: String, uid: UInt32?, mailbox: String, thread: String?, from: String?, date: Date)
+        let messages: [Message] = try await database.read { db in
             try Row.fetchAll(db, sql: """
                 SELECT id, uid, mailboxName, threadID, fromAddress, date FROM message
                 WHERE accountID = ? AND threadID IN (\(databaseQuestionMarks(count: threadIDs.count))) AND reaction IS NULL
                 """, arguments: StatementArguments([accountID] + threadIDs))
+                .map { row in
+                    (id: row["id"], uid: (row["uid"] as Int64?).map { UInt32(truncatingIfNeeded: $0) }, mailbox: row["mailboxName"],
+                     thread: row["threadID"], from: row["fromAddress"], date: row["date"] ?? .distantPast)
+                }
         }
-        var newest: [String: Row] = [:]
-        for row in rows {
-            guard let from: String = row["fromAddress"],
-                  !account.owns(from),
-                  let thread: String = row["threadID"] else { continue }
-            let date: Date = row["date"] ?? .distantPast
-            if let known = newest[thread], (known["date"] as Date? ?? .distantPast) >= date { continue }
-            newest[thread] = row
+        var newest: [String: Message] = [:]
+        for message in messages {
+            guard let from = message.from, !account.owns(from), let thread = message.thread else { continue }
+            if let known = newest[thread], known.date >= message.date { continue }
+            newest[thread] = message
         }
-        return newest.values.map { row in
-            (id: row["id"], uid: (row["uid"] as Int64?).map { UInt32(truncatingIfNeeded: $0) }, mailbox: row["mailboxName"])
-        }
+        return newest.values.map { (id: $0.id, uid: $0.uid, mailbox: $0.mailbox) }
     }
 
     /// Set or clear the `\Seen` flag on every message in the given threads,
