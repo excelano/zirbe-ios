@@ -17,9 +17,9 @@ let package = Package(
         .library(name: "ZirbeMail", targets: ["ZirbeMail"]),
     ],
     dependencies: [
-        // SwiftMail 1.18.0, by its commit: it pins swift-nio-imap to an unreleased
-        // revision, which SwiftPM refuses beneath a version requirement.
-        .package(url: "https://github.com/Cocoanetics/SwiftMail", revision: "3b09f6e7de8273c19fb5c8f296cd2bdecc55c99e"),
+        // SwiftMail after 1.19.1, by its commit: no release yet has the fix that
+        // keeps an IDLE session's event loop until its start has ended (#39).
+        .package(url: "https://github.com/Cocoanetics/SwiftMail", revision: "a61ab1df9e489ac3fb2b27626ceebc15ff1809f8"),
         // Klartext reduces an HTML body to text (MailEngine's fetch path). Content
         // only, on-device, SwiftSoup-backed.
         .package(url: "https://github.com/excelano/klartext", from: "1.13.2"),
