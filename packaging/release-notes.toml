@@ -2,21 +2,9 @@
 # against the release being cut, so notes left from last time stop the release
 # rather than reaching the listing.
 
-version = "1.22.0"
+version = "1.22.1"
 
 [locales."en-us"]
 whats-new = """
-A guided setup suggests people you know, organizations that write often and likely spam, and changes nothing until you finish. A message's signature folds behind a small Signature control under its text. An account stays signed in when its mail server has too many connections open or is briefly unavailable.
-
-Moving a conversation to Trash or Junk cancels a reply in it that is still waiting to send and keeps that reply in Drafts. Your own replies stay in Sent when you archive, move or trash a conversation or mark it as junk.
-
-Zirbe now runs on the Mac, with your folders in a sidebar beside your conversations. It needs macOS 26.
-
-Web View shows all of a formatted message sent from Apple Mail, not only the text before its first picture.
-
-Mail that claims to come from your own domain, but that no one signed in to your mail server sent, now carries a warning, once Zirbe has seen your own mail arrive signed in. Text an email hides between its words no longer hides junk from the junk filter.
-
-The filter menu has Text Messages: conversations people wrote, without newsletters or designed mail.
-
-Zirbe learns junk from your own mail. Move to Junk and Not Junk teach a filter that runs on this device and keeps its words there. New mail it judges junk stays in your inbox marked Likely junk, with no notification and no count on the badge. Mail from people you know or have written to is never marked.
+Watching for new mail is more reliable when an account connects or disconnects.
 """
